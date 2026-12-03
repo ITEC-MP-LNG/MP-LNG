@@ -1,0 +1,576 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { supabase } from '@/lib/supabase';
+
+ type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
+ type TaskType = 'DAILY' | 'DAILY_OTHER';
+
+ interface EmployeeTask {
+  id: string;
+  title: string;
+  description?: string | null;
+  start_date: string;
+  end_date?: string | null;
+  time_slot?: string | null;
+  assigned_names: string[];
+  day_workers: string[];
+  night_workers: string[];
+  evening_workers?: string[];
+  status: TaskStatus;
+  task_type: TaskType | string;
+  created_by_id?: string | null;
+  created_by_name?: string | null;
+  category?: string | null;
+  cargo_hold?: string | null;
+  remarks?: string | null;
+  completion_pending_review?: boolean;
+}
+
+interface EmployeeUser {
+  id: string;
+  name: string;
+  role: string;
+}
+
+interface EmployeeContact {
+  name: string;
+  phone?: string | null;
+}
+
+interface WorkManagementEmployeeProps {
+  currentUser?: EmployeeUser | null;
+}
+
+const NAVY = '#243B5A';
+const BORDER = '#E2E5E9';
+const MUTED = '#64748B';
+
+const formatDate = (date: Date) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const getTomorrow = () => {
+  const date = new Date();
+  date.setDate(date.getDate() + 1);
+  return formatDate(date);
+};
+
+const normalizeTaskDate = (value?: string | null) => String(value || '').slice(0, 10);
+
+const normalizeNames = (value: unknown): string[] => {
+  if (Array.isArray(value)) return value.map(String).map(name => name.trim()).filter(Boolean);
+  if (typeof value === 'string') return value.split(',').map(name => name.trim()).filter(Boolean);
+  return [];
+};
+
+const statusText: Record<TaskStatus, string> = {
+  PENDING: '대기',
+  IN_PROGRESS: '진행중',
+  COMPLETED: '완료',
+};
+
+export default function WorkManagementEmployee({ currentUser }: WorkManagementEmployeeProps) {
+  const [tasks, setTasks] = useState<EmployeeTask[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [taskView, setTaskView] = useState<'MINE' | 'ALL'>('MINE');
+  const [employeeContacts, setEmployeeContacts] = useState<EmployeeContact[]>([]);
+  const [phoneConfirm, setPhoneConfirm] = useState<{ name: string; phone: string } | null>(null);
+  const [loadError, setLoadError] = useState('');
+
+  // 안전 안내는 직원이 '내 업무'를 직접 선택할 때 표시합니다.
+  // 오늘 숨기기 설정은 사용자·날짜별 브라우저 저장소에만 보관하며 DB는 변경하지 않습니다.
+  const [safetyConfirmed, setSafetyConfirmed] = useState(true);
+  const [safetyPromptShown, setSafetyPromptShown] = useState(false);
+  const [hideSafetyToday, setHideSafetyToday] = useState(false);
+  const [selectedTask, setSelectedTask] = useState<EmployeeTask | null>(null);
+  const [statusModal, setStatusModal] = useState<{
+    task: EmployeeTask;
+    status: TaskStatus;
+    remarks: string;
+  } | null>(null);
+  const [nightEditor, setNightEditor] = useState<{
+    task: EmployeeTask | null;
+    title: string;
+    description: string;
+    date: string;
+  } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  const today = useMemo(() => formatDate(new Date()), []);
+  const tomorrow = useMemo(() => getTomorrow(), []);
+  const userName = String(currentUser?.name || '').trim();
+  const normalizedUserName = userName.toLowerCase();
+  const safetyHideKey = `work-safety-hidden:${currentUser?.id || normalizedUserName}:${today}`;
+
+  const handleMineViewClick = () => {
+    setTaskView('MINE');
+    if (safetyPromptShown) return;
+
+    let hiddenToday = false;
+    try {
+      hiddenToday = window.localStorage.getItem(safetyHideKey) === '1';
+    } catch {
+      // 브라우저 저장소를 사용할 수 없어도 안전 안내 자체는 정상 표시합니다.
+    }
+    setSafetyPromptShown(true);
+    if (hiddenToday) {
+      setSafetyConfirmed(true);
+      return;
+    }
+
+    setHideSafetyToday(false);
+    setSafetyConfirmed(false);
+  };
+
+  const confirmSafety = () => {
+    if (hideSafetyToday) {
+      try {
+        window.localStorage.setItem(safetyHideKey, '1');
+      } catch {
+        // 저장소 사용이 제한된 경우 이번 화면에서만 확인 상태를 유지합니다.
+      }
+    }
+    setSafetyConfirmed(true);
+  };
+
+  const fetchTasks = useCallback(async () => {
+    if (!currentUser?.id || !userName) {
+      setTasks([]);
+      setIsLoading(false);
+      return;
+    }
+
+    setIsLoading(true);
+    setLoadError('');
+    try {
+      // QR/GPS 및 관리자 전용 필드는 조회하지 않습니다.
+      const { data, error } = await supabase
+        .from('tasks')
+        .select('id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, completion_pending_review')
+        .order('start_date', { ascending: true });
+      if (error) throw error;
+
+      const formatted: EmployeeTask[] = (data || []).map((row: any) => ({
+        ...row,
+        status: (row.status || 'PENDING') as TaskStatus,
+        assigned_names: normalizeNames(row.assigned_names),
+        day_workers: normalizeNames(row.day_workers),
+        night_workers: normalizeNames(row.night_workers),
+        evening_workers: normalizeNames(row.evening_workers),
+        completion_pending_review: row.completion_pending_review === true,
+      }));
+
+      // 전체 업무를 한 번만 받아두고, 내 업무/전체 업무는 화면에서 필터링합니다.
+      // 주간 업무 등은 아래 화면 필터에서 제외하며, 야간 자율업무는 작성자 본인에게만 표시합니다.
+      setTasks(formatted);
+    } catch (error: any) {
+      setLoadError(error?.message || '업무를 불러오지 못했습니다.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentUser?.id, userName, normalizedUserName]);
+
+  useEffect(() => {
+    void fetchTasks();
+  }, [fetchTasks]);
+
+  // 기존 업무 화면의 전화 연결과 동일하게 app_users의 등록 전화번호를 사용합니다.
+  // 화면 진입 시 한 번만 조회하며, 업무 보기 전환 때는 추가 조회하지 않습니다.
+  useEffect(() => {
+    let cancelled = false;
+    const fetchEmployeeContacts = async () => {
+      const { data, error } = await supabase.from('app_users').select('name, phone');
+      if (!cancelled && !error && data) {
+        setEmployeeContacts(data.map((row: any) => ({ name: String(row.name || '').trim(), phone: row.phone || null })));
+      }
+    };
+    void fetchEmployeeContacts();
+    return () => { cancelled = true; };
+  }, []);
+
+  const isAssignedToCurrentUser = useCallback((task: EmployeeTask) => [
+    ...task.assigned_names,
+    ...task.day_workers,
+    ...task.night_workers,
+    ...(task.evening_workers || []),
+  ].some(name => name.trim().toLowerCase() === normalizedUserName), [normalizedUserName]);
+
+  const isOwnNightTask = useCallback((task: EmployeeTask) => {
+    const isCreator = task.created_by_id && currentUser?.id
+      ? task.created_by_id === currentUser.id
+      : String(task.created_by_name || '').trim().toLowerCase() === normalizedUserName;
+    return Boolean(isCreator);
+  }, [currentUser?.id, normalizedUserName]);
+
+  const visibleTasks = useMemo(() => tasks.filter(task => {
+    if (task.task_type === 'DAILY_OTHER') return isOwnNightTask(task);
+    if (task.task_type !== 'DAILY') return false;
+    return taskView === 'ALL' || isAssignedToCurrentUser(task);
+  }), [tasks, taskView, isAssignedToCurrentUser, isOwnNightTask]);
+
+  const todayTasks = useMemo(() => visibleTasks.filter(task =>
+    task.task_type === 'DAILY' && normalizeTaskDate(task.start_date) === today &&
+    task.status !== 'COMPLETED'
+  ), [visibleTasks, today]);
+
+  const tomorrowTasks = useMemo(() => visibleTasks.filter(task =>
+    task.task_type === 'DAILY' && normalizeTaskDate(task.start_date) === tomorrow &&
+    task.status !== 'COMPLETED'
+  ), [visibleTasks, tomorrow]);
+
+  const nightTasks = useMemo(() => visibleTasks.filter(task =>
+    task.task_type === 'DAILY_OTHER' && task.start_date === today && task.status !== 'COMPLETED'
+  ), [visibleTasks, today]);
+
+  const groupedToday = useMemo(() => ({
+    morning: todayTasks.filter(task => String(task.time_slot || '').includes('오전')),
+    afternoon: todayTasks.filter(task => String(task.time_slot || '').includes('오후')),
+    allDay: todayTasks.filter(task => String(task.time_slot || '').includes('종일')),
+    other: todayTasks.filter(task => !['오전', '오후', '종일'].some(slot => String(task.time_slot || '').includes(slot))),
+  }), [todayTasks]);
+
+  const canEditNightTask = useCallback((task: EmployeeTask) => {
+    if (task.task_type !== 'DAILY_OTHER') return false;
+    if (task.created_by_id && currentUser?.id) return task.created_by_id === currentUser.id;
+    return String(task.created_by_name || '').trim().toLowerCase() === normalizedUserName;
+  }, [currentUser?.id, normalizedUserName]);
+
+  const updateStatus = async () => {
+    if (!statusModal || !currentUser?.id) return;
+    const { task, status, remarks } = statusModal;
+    const isAssigned = [
+      ...task.assigned_names,
+      ...task.day_workers,
+      ...task.night_workers,
+      ...(task.evening_workers || []),
+    ].some(name => name.trim().toLowerCase() === normalizedUserName);
+    if (task.task_type === 'DAILY' && !isAssigned) {
+      setNotice('배정된 직원만 업무 상태를 변경할 수 있습니다.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (task.task_type === 'DAILY' && status === 'COMPLETED') {
+        const { error } = await supabase.from('tasks').update({
+          status: 'COMPLETED',
+          remarks,
+          completion_pending_review: true,
+          completed_by_id: null,
+          completed_by_name: null,
+          completed_at: null,
+        }).eq('id', task.id);
+        if (error) throw error;
+        setNotice('업무가 완료 상태로 저장되었습니다. 관리자 확인 후 완료 이력으로 이동됩니다.');
+      } else {
+        const { error } = await supabase.from('tasks').update({
+          status,
+          remarks,
+          ...(task.task_type === 'DAILY' ? { completion_pending_review: false } : {}),
+        }).eq('id', task.id);
+        if (error) throw error;
+        setNotice('업무 상태 및 비고가 저장되었습니다.');
+      }
+      setStatusModal(null);
+      setSelectedTask(null);
+      await fetchTasks();
+    } catch (error: any) {
+      setNotice(`상태 저장 실패: ${error?.message || '알 수 없는 오류'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveNightTask = async () => {
+    if (!nightEditor || !currentUser?.id || !userName || !nightEditor.title.trim()) return;
+    setSaving(true);
+    try {
+      const payload = {
+        title: nightEditor.title.trim(),
+        description: nightEditor.description.trim(),
+        start_date: nightEditor.date,
+        end_date: nightEditor.date,
+        time_slot: '야간',
+        task_type: 'DAILY_OTHER',
+        assigned_names: [userName],
+        day_workers: null,
+        night_workers: null,
+        category: null,
+        cargo_hold: null,
+      };
+
+      if (nightEditor.task) {
+        if (!canEditNightTask(nightEditor.task)) throw new Error('작성자 본인의 야간업무만 수정할 수 있습니다.');
+        const { error } = await supabase.from('tasks').update(payload).eq('id', nightEditor.task.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from('tasks').insert([{
+          ...payload,
+          status: 'PENDING',
+          created_by_id: currentUser.id,
+          created_by_name: userName,
+        }]);
+        if (error) throw error;
+      }
+      setNightEditor(null);
+      setNotice('야간업무가 저장되었습니다.');
+      await fetchTasks();
+    } catch (error: any) {
+      setNotice(`야간업무 저장 실패: ${error?.message || '알 수 없는 오류'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const getTaskWorkers = (task: EmployeeTask) => Array.from(new Set([
+    ...task.assigned_names,
+    ...task.day_workers,
+    ...(task.evening_workers || []),
+    ...task.night_workers,
+  ].map(name => name.trim()).filter(Boolean)));
+
+  const handleCallWorker = (workerName: string) => {
+    const worker = employeeContacts.find(contact =>
+      contact.name.trim().toLowerCase() === workerName.trim().toLowerCase()
+    );
+    const phone = worker?.phone?.trim();
+    if (!phone) {
+      setNotice(`${workerName}님의 전화번호가 등록되어 있지 않습니다.`);
+      return;
+    }
+    setPhoneConfirm({ name: workerName, phone: phone.replace(/[^0-9+]/g, '') });
+  };
+
+  const renderTask = (task: EmployeeTask, isNight = false) => (
+    <div
+      key={task.id}
+      role="button"
+      tabIndex={0}
+      onClick={() => setSelectedTask(task)}
+      onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedTask(task); } }}
+      className="w-full rounded-xl border bg-white p-3 text-left shadow-sm transition-colors hover:bg-slate-50"
+      style={{ borderColor: BORDER }}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+            {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{isNight ? '야간' : task.time_slot}</span>}
+            {task.completion_pending_review && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">관리자 확인 대기</span>}
+          </div>
+          <p className="break-words text-sm font-bold text-slate-800">{task.title}</p>
+          {task.description && <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-500">{task.description}</p>}
+          {taskView === 'ALL' && !isNight && (
+            <div className="mt-2 border-t border-slate-100 pt-2">
+              <p className="mb-1 text-[10px] font-bold text-slate-400">담당 인원 · {getTaskWorkers(task).length}명</p>
+              {getTaskWorkers(task).length ? (
+                <div className="flex flex-wrap gap-x-2 gap-y-1">
+                  {getTaskWorkers(task).map(name => (
+                    <button
+  key={`${task.id}-${name}`}
+  type="button"
+  onClick={event => { event.stopPropagation(); handleCallWorker(name); }}
+  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#243B5A] hover:text-blue-600"
+  title="전화 연결"
+  aria-label={`${name}님에게 전화 연결`}
+>
+  {name}
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="h-3.5 w-3.5 text-slate-400"
+    aria-hidden="true"
+  >
+    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+  </svg>
+</button>
+                  ))}
+                </div>
+              ) : <span className="text-[11px] text-slate-400">미지정</span>}
+            </div>
+          )}
+        </div>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${task.status === 'IN_PROGRESS' ? 'bg-emerald-100 text-emerald-700' : task.status === 'COMPLETED' ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>
+          {statusText[task.status] || '대기'}
+        </span>
+      </div>
+    </div>
+  );
+
+  const renderSection = (title: string, list: EmployeeTask[], emptyText: string) => (
+    <section className="space-y-2">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-bold text-slate-800">{title}</h3>
+        <span className="text-[11px] text-slate-400">{list.length}건</span>
+      </div>
+      {list.length ? <div className="space-y-2">{list.map(task => renderTask(task))}</div> : <p className="rounded-xl border border-dashed bg-white px-3 py-4 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>{emptyText}</p>}
+    </section>
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-5 p-3 sm:p-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-lg font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '전체 업무' : '내 업무'}</h2>
+          <p className="mt-0.5 text-xs" style={{ color: MUTED }}>{userName ? `${userName}님 업무 현황` : '로그인 사용자 확인 필요'}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="flex rounded-lg border bg-white p-1" style={{ borderColor: BORDER }}>
+            <button type="button" onClick={handleMineViewClick} className={`rounded-md px-3 py-2 text-xs font-bold ${taskView === 'MINE' ? 'text-white' : 'text-slate-500'}`} style={{ background: taskView === 'MINE' ? NAVY : 'transparent' }}>내 업무</button>
+            <button type="button" onClick={() => setTaskView('ALL')} className={`rounded-md px-3 py-2 text-xs font-bold ${taskView === 'ALL' ? 'text-white' : 'text-slate-500'}`} style={{ background: taskView === 'ALL' ? NAVY : 'transparent' }}>전체 업무</button>
+          </div>
+          <button type="button" onClick={() => void fetchTasks()} disabled={isLoading} className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-50" style={{ borderColor: BORDER }}>새로고침</button>
+        </div>
+      </div>
+
+      {notice && (
+        <div className="flex items-start justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice('')} className="font-bold text-slate-500">닫기</button>
+        </div>
+      )}
+
+      {loadError && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">업무 조회 오류: {loadError}</p>}
+      {isLoading && <p className="py-8 text-center text-xs text-slate-400">업무를 불러오는 중입니다.</p>}
+
+      {!isLoading && safetyConfirmed && (
+        <>
+          <div className="space-y-5">
+            <div className="rounded-2xl border bg-white p-3 sm:p-4" style={{ borderColor: BORDER }}>
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '오늘 전체 업무' : '오늘 업무'}</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-400">{today}</p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{todayTasks.length}건</span>
+              </div>
+              <div className="space-y-4">
+                {renderSection('오전 업무', groupedToday.morning, '등록된 오전 업무가 없습니다.')}
+                {renderSection('오후 업무', groupedToday.afternoon, '등록된 오후 업무가 없습니다.')}
+                {renderSection('종일 업무', groupedToday.allDay, '등록된 종일 업무가 없습니다.')}
+                {renderSection('기타 시간대 업무', groupedToday.other, '등록된 기타 시간대 업무가 없습니다.')}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border bg-white p-3 sm:p-4" style={{ borderColor: BORDER }}>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '내일 전체 업무' : '내일 업무'}</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-400">{tomorrow}</p>
+                </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{tomorrowTasks.length}건</span>
+              </div>
+              {tomorrowTasks.length ? <div className="space-y-2">{tomorrowTasks.map(task => renderTask(task))}</div> : <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>등록된 내일 업무가 없습니다.</p>}
+            </div>
+
+            <div className="rounded-2xl border bg-white p-3 sm:p-4" style={{ borderColor: BORDER }}>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-extrabold" style={{ color: NAVY }}>야간 자율업무</h3>
+                  <p className="mt-0.5 text-[11px] text-slate-400">본인이 작성한 야간업무만 표시됩니다.</p>
+                </div>
+                <button type="button" onClick={() => setNightEditor({ task: null, title: '', description: '', date: today })} className="rounded-lg px-3 py-2 text-xs font-bold text-white" style={{ background: NAVY }}>+ 야간 등록</button>
+              </div>
+              {nightTasks.length ? <div className="space-y-2">{nightTasks.map(task => (
+                <div key={task.id} className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">{renderTask(task, true)}</div>
+                  {canEditNightTask(task) && <button type="button" onClick={() => setNightEditor({ task, title: task.title, description: task.description || '', date: task.start_date })} className="shrink-0 rounded-lg border bg-white px-3 py-2 text-xs font-semibold text-slate-600" style={{ borderColor: BORDER }}>수정</button>}
+                </div>
+              ))}</div> : <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>작성한 야간업무가 없습니다.</p>}
+            </div>
+          </div>
+        </>
+      )}
+
+      {selectedTask && safetyConfirmed && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-3" onClick={() => setSelectedTask(null)}>
+          <div role="dialog" aria-modal="true" className="max-h-[88dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl" onClick={event => event.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <div><h3 className="text-base font-bold" style={{ color: NAVY }}>{selectedTask.title}</h3><p className="mt-1 text-xs text-slate-400">{selectedTask.start_date} {selectedTask.time_slot || ''}</p></div>
+              <button type="button" onClick={() => setSelectedTask(null)} className="rounded-lg px-2 py-1 text-lg text-slate-400">×</button>
+            </div>
+            {selectedTask.description && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{selectedTask.description}</p>}
+            {selectedTask.remarks && <div><p className="mb-1 text-xs font-bold text-slate-500">비고</p><p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{selectedTask.remarks}</p></div>}
+            {selectedTask.completion_pending_review && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-700">완료 처리되었으며 관리자 최종 확인을 기다리고 있습니다.</p>}
+            {selectedTask.task_type !== 'DAILY' || isAssignedToCurrentUser(selectedTask) ? (
+              <button type="button" onClick={() => setStatusModal({ task: selectedTask, status: selectedTask.status, remarks: selectedTask.remarks || '' })} className="w-full rounded-lg py-3 text-sm font-bold text-white" style={{ background: NAVY }}>업무 상태 변경</button>
+            ) : (
+              <p className="rounded-lg bg-slate-50 p-3 text-center text-xs text-slate-500">다른 직원에게 배정된 업무입니다. 담당 인원 확인 및 전화 연결만 가능합니다.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {statusModal && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/45 p-3" onClick={() => !saving && setStatusModal(null)}>
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-4 shadow-2xl" onClick={event => event.stopPropagation()}>
+            <h3 className="text-base font-bold" style={{ color: NAVY }}>업무 상태 변경</h3>
+            <div className="grid grid-cols-3 gap-2">
+              {(['PENDING', 'IN_PROGRESS', 'COMPLETED'] as TaskStatus[]).map(status => <button key={status} type="button" onClick={() => setStatusModal(prev => prev ? { ...prev, status } : prev)} className={`rounded-lg border py-2 text-xs font-bold ${statusModal.status === status ? 'text-white' : 'bg-white text-slate-600'}`} style={{ backgroundColor: statusModal.status === status ? NAVY : undefined, borderColor: BORDER }}>{statusText[status]}</button>)}
+            </div>
+            <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">비고</span><textarea value={statusModal.remarks} onChange={event => setStatusModal(prev => prev ? { ...prev, remarks: event.target.value } : prev)} rows={3} className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-slate-400" placeholder="특이사항이나 전달할 내용을 입력하세요." /></label>
+            <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setStatusModal(null)} className="flex-1 rounded-lg border py-2.5 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving} onClick={() => void updateStatus()} className="flex-1 rounded-lg py-2.5 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
+          </div>
+        </div>
+      )}
+
+      {nightEditor && safetyConfirmed && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 p-3" onClick={() => !saving && setNightEditor(null)}>
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-4 shadow-2xl" onClick={event => event.stopPropagation()}>
+            <h3 className="text-base font-bold" style={{ color: NAVY }}>{nightEditor.task ? '야간업무 수정' : '야간업무 등록'}</h3>
+            <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">업무명</span><input value={nightEditor.title} onChange={event => setNightEditor(prev => prev ? { ...prev, title: event.target.value } : prev)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-slate-400" placeholder="야간업무 내용을 입력하세요." /></label>
+            <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">업무일</span><input type="date" value={nightEditor.date} onChange={event => setNightEditor(prev => prev ? { ...prev, date: event.target.value } : prev)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm" /></label>
+            <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">상세 내용</span><textarea value={nightEditor.description} onChange={event => setNightEditor(prev => prev ? { ...prev, description: event.target.value } : prev)} rows={4} className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-slate-400" placeholder="필요한 내용을 입력하세요." /></label>
+            <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setNightEditor(null)} className="flex-1 rounded-lg border py-2.5 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving || !nightEditor.title.trim()} onClick={() => void saveNightTask()} className="flex-1 rounded-lg py-2.5 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
+          </div>
+        </div>
+      )}
+
+      {phoneConfirm && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/45 p-3" onClick={() => setPhoneConfirm(null)}>
+          <div role="dialog" aria-modal="true" className="w-full max-w-sm space-y-4 rounded-2xl bg-white p-4 shadow-2xl" onClick={event => event.stopPropagation()}>
+            <div><h3 className="text-base font-bold" style={{ color: NAVY }}>전화 연결</h3><p className="mt-2 text-sm text-slate-600">{phoneConfirm.name}님에게 전화 연결하시겠습니까?</p></div>
+            <div className="flex gap-2"><button type="button" onClick={() => setPhoneConfirm(null)} className="flex-1 rounded-lg border py-2.5 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" onClick={() => { window.location.href = `tel:${phoneConfirm.phone}`; setPhoneConfirm(null); }} className="flex-1 rounded-lg py-2.5 text-xs font-bold text-white" style={{ background: NAVY }}>전화하기</button></div>
+          </div>
+        </div>
+      )}
+
+      {!safetyConfirmed && !isLoading && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/60 p-3">
+          <div role="dialog" aria-modal="true" aria-label="작업 시작 전 안전 확인" className="w-full max-w-lg space-y-4 rounded-2xl border bg-white p-5 shadow-2xl" style={{ borderColor: BORDER }}>
+            <div className="border-b pb-3" style={{ borderColor: BORDER }}>
+              <h3 className="text-base font-extrabold" style={{ color: NAVY }}>작업 시작 전 안전 확인</h3>
+              <p className="mt-1 text-xs text-slate-500">오늘 업무를 확인하기 전에 아래 안전 안내를 읽어주세요.</p>
+            </div>
+            <ul className="space-y-3 text-sm leading-relaxed text-slate-700">
+              <li className="rounded-lg border p-3" style={{ borderColor: BORDER }}>안전 관련 사진(허가서, 레일거치 신고서)을 안전 관리자에게 전송 확인</li>
+              <li className="rounded-lg border p-3" style={{ borderColor: BORDER }}>안전벨트 후크 상태 점검 확인</li>
+              <li className="rounded-lg border p-3" style={{ borderColor: BORDER }}>안전줄 상태 점검 확인</li>
+              <li className="rounded-lg border p-3" style={{ borderColor: BORDER }}>개인 안전보호구(보안경, 마스크 등) 착용 확인</li>
+            </ul>
+            <p className="text-[11px] text-slate-500">이 화면은 안전 안내를 표시하기 위한 것으로, 서명이나 별도 확인 기록은 저장하지 않습니다.</p>
+            <label className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-600">
+              <input
+                type="checkbox"
+                checked={hideSafetyToday}
+                onChange={event => setHideSafetyToday(event.target.checked)}
+                className="h-4 w-4 accent-[#243B5A]"
+              />
+              오늘 보이지 않기
+            </label>
+            <button type="button" onClick={confirmSafety} className="w-full rounded-lg py-3 text-sm font-bold text-white" style={{ background: NAVY }}>확인</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
