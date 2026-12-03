@@ -19,7 +19,9 @@ import {
   AlertCircle,
   CheckCircle2,
   Bell,
-  Home
+  Home,
+  Ship,
+  CarFront
 } from 'lucide-react';
 
 import { supabase } from '@/lib/supabase';
@@ -33,10 +35,14 @@ import {
 } from '@/lib/types';
 
 import WorkManagement from '@/components/WorkManagement';
+import WorkManagementEmployee from '@/components/WorkManagementEmployee';
+import VehicleManagementEmployee from '@/components/VehicleManagementEmployee';
 import MaterialManagement from '@/components/MaterialManagement';
+import MaterialEmployee from '@/components/materialemployee';
 import EducationManagement from '@/components/EducationManagement';
 import HRManagement from '@/components/HRManagement';
 import ShipInfo from '@/components/ShipInfo';
+import ShipLocationEmployee from '@/components/ShipLocationEmployee';
 import NoticeBoard from '@/components/NoticeBoard';
 
 function calculateCareerDetails(startDateStr?: string) {
@@ -168,7 +174,7 @@ export default function MainPage() {
     if (!currentUser) return undefined;
     return { id: currentUser.id, name: currentUser.name, email: currentUser.email };
   }, [currentUser?.id, currentUser?.name, currentUser?.email]);
-  const [mainTab, setMainTab] = useState<'NOTICE' | 'TASKS' | 'INVENTORY' | 'SHIP' | 'EDUCATION' | 'HR'>('NOTICE');
+   const [mainTab, setMainTab] = useState<'NOTICE' | 'TASKS' | 'INVENTORY' | 'SHIP' | 'EDUCATION' | 'HR' | 'SHIP_LOCATION' | 'VEHICLE'>('NOTICE');
   const mainTabRef = useRef(mainTab);
   mainTabRef.current = mainTab;
 
@@ -615,6 +621,12 @@ if (!targetUser) {
 
         setCurrentUser(targetUser);
 
+         setMainTab(
+          String(targetUser.role || '').trim().toUpperCase() === 'ADMIN'
+            ? 'NOTICE'
+            : 'TASKS'
+        );
+
         const userKey = targetUser.id || targetUser.email || targetUser.name || 'guest';
         await checkUnreadNotices(String(userKey));
         await checkDormitoryMembership(String(targetUser.id));
@@ -892,6 +904,30 @@ if (!targetUser) {
     { id: 'HR', label: '인사 관리', icon: Users },
   ];
 
+  const employeeMenuItems = [
+  { id: 'TASKS', label: '업무', icon: ListTodo },
+  { id: 'VEHICLE', label: '차량', icon: CarFront },
+  { id: 'SHIP_LOCATION', label: '호선 위치', icon: Ship },
+  { id: 'EDUCATION', label: '교육·이벤트', icon: GraduationCap },
+  { id: 'INVENTORY', label: '자재', icon: Package },
+];
+
+  const employeeBottomMenuItems = [
+  { id: 'TASKS', label: '업무', icon: ListTodo },
+  { id: 'VEHICLE', label: '차량', icon: CarFront },
+  { id: 'SHIP_LOCATION', label: '호선 위치', icon: Ship },
+  { id: 'EDUCATION', label: '교육·이벤트', icon: GraduationCap },
+  { id: 'INVENTORY', label: '자재', icon: Package },
+];
+
+const desktopMenuItems = isAdmin
+  ? menuItems
+  : employeeMenuItems;
+
+const bottomMenuItems = isAdmin
+  ? menuItems
+  : employeeBottomMenuItems;
+
   return (
     <div className="min-h-screen bg-[#F5F6F8] text-[#1F2937] flex flex-col pb-20 md:pb-0 font-sans relative">
       <header className="bg-white border-b border-[#E2E5E9] sticky top-0 z-30 shadow-2xs">
@@ -937,6 +973,21 @@ if (!targetUser) {
             >
               <Bell className="h-4 w-4" />
             </button>
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => setMainTab('NOTICE')}
+                className={`hidden md:flex items-center justify-center p-2 rounded-lg border transition shrink-0 ${
+                  hasUnreadNotice
+                    ? 'bg-red-50 text-red-600 border-red-200'
+                    : 'bg-sky-50 text-sky-400 border-sky-200'
+                }`}
+                title={hasUnreadNotice ? '읽지 않은 새 공지가 있습니다.' : '모든 공지를 확인했습니다.'}
+                aria-label="게시판"
+              >
+                <Bell className="h-4 w-4" />
+              </button>
+            )}
 {toastMessage && (
  <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[9999] bg-[#243B5A] text-white px-6 py-5 rounded-2xl shadow-xl flex items-start gap-3 text-sm sm:text-base font-semibold border border-slate-600 min-w-[280px] max-w-[90vw]">
   <CheckCircle2 className="h-5 w-5 text-emerald-300 shrink-0 mt-0.5" />
@@ -1002,7 +1053,7 @@ if (!targetUser) {
           <div className="px-3 py-2 text-[10px] font-bold text-[#64748B] uppercase tracking-wider">
             통합 현장관리 Navigation
           </div>
-          {menuItems.map((item) => {
+          {desktopMenuItems.map((item) => {
             const Icon = item.icon;
             const isActive = mainTab === item.id;
             return (
@@ -1034,24 +1085,50 @@ if (!targetUser) {
           )}
 
           {mainTab === 'TASKS' && (
-            <WorkManagement
+            isAdmin ? (
+              <WorkManagement
+                currentUser={currentUser}
+              />
+            ) : (
+              <WorkManagementEmployee
+                currentUser={currentUser}
+              />
+            )
+          )}
+
+  {mainTab === 'VEHICLE' && !isAdmin && (
+            <VehicleManagementEmployee
               currentUser={currentUser}
             />
           )}
 
+{mainTab === 'SHIP_LOCATION' && !isAdmin && (
+  <ShipLocationEmployee />
+)}
+
           {mainTab === 'INVENTORY' && (
-            <MaterialManagement
-              currentUser={currentUser}
-              isAdmin={isAdmin}
-              inventoryList={inventoryList}
-              inventoryLogs={inventoryLogs}
-              loadingInventory={loadingInventory}
-              showMinStockAlert={showMinStockAlert}
-              setShowMinStockAlert={setShowMinStockAlert}
-              lowStockItems={lowStockItems}
-              fetchInventory={fetchInventory}
-              fetchInventoryLogs={fetchInventoryLogs}
-            />
+            isAdmin ? (
+              <MaterialManagement
+                currentUser={currentUser}
+                isAdmin={isAdmin}
+                inventoryList={inventoryList}
+                inventoryLogs={inventoryLogs}
+                loadingInventory={loadingInventory}
+                showMinStockAlert={showMinStockAlert}
+                setShowMinStockAlert={setShowMinStockAlert}
+                lowStockItems={lowStockItems}
+                fetchInventory={fetchInventory}
+                fetchInventoryLogs={fetchInventoryLogs}
+              />
+            ) : (
+              <MaterialEmployee
+                currentUser={currentUser}
+                inventoryList={inventoryList}
+                loadingInventory={loadingInventory}
+                fetchInventory={fetchInventory}
+                fetchInventoryLogs={fetchInventoryLogs}
+              />
+            )
           )}
 
           {mainTab === 'SHIP' && (
@@ -1095,7 +1172,7 @@ if (!targetUser) {
       </div>
 
       <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#E2E5E9] z-40 px-1 py-1.5 flex justify-between items-center shadow-lg">
-        {menuItems.map((item) => {
+        {bottomMenuItems.map((item) => {
           const Icon = item.icon;
           const isActive = mainTab === item.id;
           return (
