@@ -379,13 +379,13 @@ export default function MaterialEmployee({
       } else {
         for (const row of selected) await returnOne(row);
 
-        const { count, error: countError } = await supabase
+        const { data: remainingRows, error: countError } = await supabase
           .from('inventory_batch_items')
-          .select('inventory_id', { count: 'exact', head: true })
+          .select('inventory_id')
           .eq('batch_id', batchId)
           .eq('status', 'ISSUED');
         if (countError) throw countError;
-        if (count === 0) {
+        if (!remainingRows || remainingRows.length === 0) {
           const { error: logError } = await supabase
             .from('inventory_logs')
             .update({ type: '불출, 반납완료', returned_by: me, is_new: true, updated_at: new Date().toISOString() })
