@@ -63,8 +63,9 @@ async function changeStock(id: string | number, delta: number, label: string) {
     .from('inventory')
     .select('quantity, initial_quantity')
     .eq('id', id)
-    .single();
+    .maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error(`${label}: 자재 정보를 찾을 수 없습니다.`);
 
   const current = Number(data.quantity || 0);
   const next = current + delta;
@@ -129,14 +130,15 @@ export default function MaterialEmployee({
     if (batchIds.length > 0) {
       const { data: logs, error: logError } = await supabase
         .from('inventory_logs')
-        .select('batch_id')
-        .in('batch_id', batchIds)
-        .ilike('type', '%교정 반출%');
+        .select('batch_id, type')
+        .in('batch_id', batchIds);
       if (logError) {
         setMessage({ text: `교정 이력 조회 실패: ${logError.message}`, error: true });
         return;
       }
-      calibrationIds = new Set((logs || []).map((log: any) => String(log.batch_id)));
+      calibrationIds = new Set((logs || [])
+        .filter((log: any) => String(log.type || '').includes('교정 반출'))
+        .map((log: any) => String(log.batch_id)));
     }
 
     setOutRows((data || []).map((row: any) => ({ ...row, calibration: calibrationIds.has(String(row.batch_id)) })));
@@ -379,13 +381,13 @@ export default function MaterialEmployee({
       } else {
         for (const row of selected) await returnOne(row);
 
-        const { count, error: countError } = await supabase
+        const { data: remaining, error: remainingError } = await supabase
           .from('inventory_batch_items')
-          .select('inventory_id', { count: 'exact', head: true })
+          .select('inventory_id')
           .eq('batch_id', batchId)
           .eq('status', 'ISSUED');
-        if (countError) throw countError;
-        if (count === 0) {
+        if (remainingError) throw remainingError;
+        if ((remaining || []).length === 0) {
           const { error: logError } = await supabase
             .from('inventory_logs')
             .update({ type: '불출, 반납완료', returned_by: me, is_new: true, updated_at: new Date().toISOString() })
