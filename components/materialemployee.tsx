@@ -379,13 +379,13 @@ export default function MaterialEmployee({
       } else {
         for (const row of selected) await returnOne(row);
 
-        const { data: remainingRows, error: countError } = await supabase
+        const { count, error: countError } = await supabase
           .from('inventory_batch_items')
-          .select('inventory_id')
+          .select('inventory_id', { count: 'exact', head: true })
           .eq('batch_id', batchId)
           .eq('status', 'ISSUED');
         if (countError) throw countError;
-        if (!remainingRows || remainingRows.length === 0) {
+        if (count === 0) {
           const { error: logError } = await supabase
             .from('inventory_logs')
             .update({ type: '불출, 반납완료', returned_by: me, is_new: true, updated_at: new Date().toISOString() })
@@ -430,7 +430,7 @@ export default function MaterialEmployee({
   return (
     <div className={`w-full max-w-xl mx-auto space-y-3 px-3 pt-3 text-[#1F2937] ${hasAction ? 'pb-40' : 'pb-4'}`}>
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#E9ECF1] p-1">
-        {([['take', '반 출'], ['back', '반 납']] as [Mode, string][]).map(([value, label]) => (
+        {([['take', '가져가기'], ['back', '돌려놓기']] as [Mode, string][]).map(([value, label]) => (
           <button key={value} type="button" disabled={busy} aria-pressed={mode === value}
             onClick={() => { setMode(value); setMemo(''); resetView(); if (value === 'back') void fetchOutRows(); }}
             className={`min-h-[52px] rounded-xl text-base font-bold ${mode === value ? 'bg-[#243B5A] text-white' : 'text-[#374151]'}`}>
@@ -522,7 +522,11 @@ export default function MaterialEmployee({
             ) : (
               <div className="flex shrink-0 items-center gap-1.5">
                 <button type="button" aria-label="수량 줄이기" disabled={busy || quantity === 0} onClick={() => setQuantity(item, quantity - 1)} className={`${stepper} bg-white text-[#243B5A]`}>−</button>
-                <span className="min-w-7 text-center text-base font-bold">{quantity}</span>
+                <input type="text" inputMode="numeric" pattern="[0-9]*" aria-label={`${item.name || item.code} 수량 입력`}
+                  value={quantity || ''} placeholder="0" disabled={busy || stock < 1}
+                  onFocus={e => e.target.select()}
+                  onChange={e => setQuantity(item, Number(e.target.value.replace(/\D/g, '')))}
+                  className="h-11 w-16 rounded-lg border border-[#CBD5E1] bg-white text-center text-base font-bold" />
                 <button type="button" aria-label="수량 늘리기" disabled={busy || quantity >= stock} onClick={() => setQuantity(item, quantity + 1)} className={`${stepper} bg-[#243B5A] text-white`}>+</button>
               </div>
             )}
@@ -570,8 +574,8 @@ export default function MaterialEmployee({
             <button type="button" disabled={busy} onClick={() => void submit()}
               className="min-h-[52px] flex-1 rounded-xl bg-[#243B5A] text-base font-bold text-white disabled:opacity-50">
               {busy ? '처리 중...' : mode === 'take'
-                ? `${cartIds.length}개 품목 불출하기`
-                : `${checkedRows.length}건 반납하기${proxyCount ? ` (대리 ${proxyCount}건)` : ''}`}
+                ? `${cartIds.length}개 품목 가져가기`
+                : `${checkedRows.length}건 돌려놓기${proxyCount ? ` (대리 ${proxyCount}건)` : ''}`}
             </button>
           </div>
         </div>

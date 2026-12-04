@@ -248,6 +248,9 @@ export default function MaterialManagement({
   fetchInventoryLogs,
 }: MaterialManagementProps) {
   const [inventoryTab, setInventoryTab] = useState<MainTab>('고정');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showCategoryHome, setShowCategoryHome] = useState(true);
+  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
   const [showExcelDownloadMenu, setShowExcelDownloadMenu] = useState(false);
   const [cabinInventoryList, setCabinInventoryList] = useState<any[]>([]);
   const [loadingCabin, setLoadingCabin] = useState<boolean>(false);
@@ -646,7 +649,6 @@ export default function MaterialManagement({
   const [itemSubCategoryRows, setItemSubCategoryRows] = useState<any[]>([]);
   const [selectedItemSubCategory, setSelectedItemSubCategory] = useState<string>('전체 보기');
   const [isItemSubCatModalOpen, setIsItemSubCatModalOpen] = useState<boolean>(false);
-  const [isInventoryListOpen, setIsInventoryListOpen] = useState<boolean>(false);
   const [inventoryListPage, setInventoryListPage] = useState<number>(1);
   const [newItemSubCatName, setNewItemSubCatName] = useState<string>('');
   const [newItemSubCatMaterialNames, setNewItemSubCatMaterialNames] = useState<string[]>([]);
@@ -2657,6 +2659,14 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
   const filteredInventory = useMemo(() => {
     let result: any[] = [];
 
+    // 검색 중에는 분류와 관계없이 현재 탭 전체에서 찾습니다.
+    const keyword = searchQuery.trim().toLowerCase();
+    if (keyword) {
+      const source: any[] = inventoryTab === 'CABIN' ? cabinInventoryList : inventoryList.filter(i => i.type === inventoryTab);
+      return source.filter(item =>
+        [item.name, item.item, item.code, item.no, item.serial_number].filter(Boolean).join(' ').toLowerCase().includes(keyword));
+    }
+
     if (inventoryTab === 'CABIN') {
       result = cabinInventoryList.filter(item => {
         const itemCleanSheet = cleanSheetName(item.sheet_name);
@@ -2728,14 +2738,15 @@ if (cat !== 'VBT') return false;
     selectedCabinSheet,
     cabinCalibrationOnly,
     selectedItemSubCategory,
-    currentItemSubCategoryEntries
+    currentItemSubCategoryEntries,
+    searchQuery
   ]);
 
   const inventoryListPageSize = 20;
   const inventoryListPageCount = Math.max(1, Math.ceil(filteredInventory.length / inventoryListPageSize));
   const paginatedInventory = filteredInventory.slice((inventoryListPage - 1) * inventoryListPageSize, inventoryListPage * inventoryListPageSize);
 
-  useEffect(() => { setInventoryListPage(1); }, [inventoryTab, selectedFixedSubCategory, selectedConsumableCategory, selectedCabinSheet, selectedItemSubCategory, selectedVbtSubCategory, cabinCalibrationOnly]);
+  useEffect(() => { setInventoryListPage(1); }, [inventoryTab, selectedFixedSubCategory, selectedConsumableCategory, selectedCabinSheet, selectedItemSubCategory, selectedVbtSubCategory, cabinCalibrationOnly, searchQuery]);
   useEffect(() => { if (inventoryListPage > inventoryListPageCount) setInventoryListPage(inventoryListPageCount); }, [inventoryListPage, inventoryListPageCount]);
 
   const toggleSelectAllConsumable = () => {
@@ -2777,6 +2788,42 @@ if (cat !== 'VBT') return false;
   };
 
   const currentActiveSubCatName = getCurrentSelectedCategory();
+
+  const isSearching = searchQuery.trim() !== '';
+  const isHome = showCategoryHome && !isSearching;
+
+  const categoryTiles = inventoryTab === 'CABIN'
+    ? customCabinSheets.map(name => ({
+        name,
+        count: cabinInventoryList.filter(item => cleanSheetName(item.sheet_name) === name).length,
+      }))
+    : [...(inventoryTab === '고정' ? fixedSubCategories : consumableSubCategories), '전체 보기'].map(name => {
+        const items = inventoryList.filter(item => item.type === inventoryTab);
+        const count = name === '전체 보기' ? items.length
+          : name === '교정' && inventoryTab === '고정'
+            ? items.filter(item => { const d = parseCalDates(item.sub_equipment); return Boolean(d.calDate || d.nextCalDate); }).length
+            : items.filter(item => item.category === name).length;
+        return { name, count };
+      });
+
+  const openCategory = (name: string) => {
+    if (inventoryTab === 'CABIN') {
+      handleSelectCabinSheet(name);
+    } else {
+      setCurrentSelectedCategory(name);
+      setSelectedItemSubCategory('전체 보기');
+      if (name === 'VBT') setSelectedVbtSubCategory('1L');
+    }
+    setShowCategoryHome(false);
+  };
+
+  const switchTab = (tab: MainTab) => {
+    setInventoryTab(tab);
+    setSelectedItemSubCategory('전체 보기');
+    setSearchQuery('');
+    setShowCategoryHome(true);
+    setExpandedItemId(null);
+  };
   // 반납완료 건은 별도 반납 이력 화면에서 확인합니다. 화면 필터는 이미 받아온 데이터에만 적용해 추가 Supabase 호출을 만들지 않습니다.
   const recentInventoryLogs = useMemo(
     () => inventoryLogs.filter(log => !log.type.includes('반납완료')),
@@ -2897,7 +2944,7 @@ if (cat !== 'VBT') return false;
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <input
-                            type="number"
+                            type="number" inputMode="numeric" onFocus={e => e.target.select()}
                             min={available > 0 ? 1 : 0}
                             max={available}
                             step={1}
@@ -2959,7 +3006,7 @@ if (cat !== 'VBT') return false;
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <input
-                            type="number"
+                            type="number" inputMode="numeric" onFocus={e => e.target.select()}
                             min={available > 0 ? 1 : 0}
                             max={available}
                             step={1}
@@ -3102,7 +3149,7 @@ if (cat !== 'VBT') return false;
               <div>
                 <label className="block text-[#64748B] font-semibold mb-1">반납 수량 확인</label>
                 <input 
-                  type="number" 
+                  type="number" inputMode="numeric" onFocus={e => e.target.select()} 
                   min="1" 
                   required
                   value={returnQty} 
@@ -3187,7 +3234,7 @@ if (cat !== 'VBT') return false;
               <div>
                 <label className="block text-[#64748B] font-semibold mb-1">수량 수정</label>
                 <input 
-                  type="number" 
+                  type="number" inputMode="numeric" onFocus={e => e.target.select()} 
                   min="1" 
                   required 
                   value={editLogQty} 
@@ -3617,16 +3664,18 @@ if (cat !== 'VBT') return false;
         </div>
       )}
 
-      <div className="bg-white p-3 rounded-lg border border-[#E2E5E9] shadow-2xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 overflow-hidden">
-        <div className="flex items-center space-x-2.5 min-w-0">
-          <div className="p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-[#243B5A] shrink-0">
-            <Package className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xs sm:text-sm font-bold text-[#1F2937] truncate">기자재 및 소모성 자재 관리 시스템</h1>
-            <p className="text-[10px] sm:text-[11px] text-[#64748B] truncate">고정 기자재, 소모품 및 CABIN 자재 통합 관리</p>
-          </div>
+      <div className="space-y-2">
+        <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#E9ECF1] p-1">
+          {([['고정', '기자재'], ['소모성', '소모품'], ['CABIN', 'CABIN']] as [MainTab, string][]).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={inventoryTab === value} onClick={() => switchTab(value)}
+              className={`min-h-12 rounded-xl text-sm font-bold ${inventoryTab === value ? 'bg-[#243B5A] text-white' : 'text-[#374151]'}`}>
+              {label}
+            </button>
+          ))}
         </div>
+        <input type="search" value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setSelectedItemSubCategory('전체 보기'); }}
+          aria-label="품명 또는 번호 검색" placeholder="품명·번호·S/N으로 바로 찾기"
+          className="h-12 w-full rounded-xl border border-[#CBD5E1] bg-white px-4 text-base" />
       </div>
 
       {calibrationAlertItems.length > 0 && (
@@ -3678,37 +3727,24 @@ if (cat !== 'VBT') return false;
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2">
-        <div className="flex bg-[#E2E5E9]/60 p-1 rounded-lg border border-[#E2E5E9] w-full sm:w-auto">
-          <button
-            onClick={() => { setInventoryTab('고정'); setSelectedItemSubCategory('전체 보기'); }}
-            className={`flex-1 sm:flex-none flex items-center justify-center space-x-1 px-3 py-1.5 rounded-md text-xs font-semibold transition ${
-              inventoryTab === '고정' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'
-            }`}
-          >
-            <Lock className="h-3.5 w-3.5 shrink-0" />
-            <span>기자재</span>
-          </button>
-          <button
-            onClick={() => { setInventoryTab('소모성'); setSelectedItemSubCategory('전체 보기'); }}
-            className={`flex-1 sm:flex-none flex items-center justify-center space-x-1 px-3 py-1.5 rounded-md text-xs font-semibold transition ${
-              inventoryTab === '소모성' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'
-            }`}
-          >
-            <Box className="h-3.5 w-3.5 shrink-0" />
-            <span>소모성 자재</span>
-          </button>
-          <button
-            onClick={() => { setInventoryTab('CABIN'); setSelectedItemSubCategory('전체 보기'); }}
-            className={`flex-1 sm:flex-none flex items-center justify-center space-x-1 px-3 py-1.5 rounded-md text-xs font-semibold transition ${
-              inventoryTab === 'CABIN' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'
-            }`}
-          >
-            <Compass className="h-3.5 w-3.5 shrink-0" />
-            <span>CABIN</span>
-          </button>
-        </div>
-
+      {isHome && (
+        <>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+            {categoryTiles.map(tile => (
+              <button key={tile.name} type="button" onClick={() => openCategory(tile.name)}
+                className="flex min-h-[84px] flex-col justify-between rounded-2xl border border-[#E2E5E9] bg-white p-3.5 text-left hover:border-[#243B5A]">
+                <span className="break-words text-base font-bold">{tile.name === '교정' ? '교정 대상' : tile.name}</span>
+                <span className="text-[13px] text-[#56616F]">{loadingCabin && inventoryTab === 'CABIN' ? '불러오는 중' : `${tile.count}건`}</span>
+              </button>
+            ))}
+          </div>
+          {isAdmin && (
+            <button type="button" onClick={() => inventoryTab === 'CABIN' ? setIsCabinSheetModalOpen(true) : setIsSubCatModalOpen(true)}
+              className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[#E2E5E9] bg-white text-xs font-semibold text-[#64748B]">
+              <Settings className="h-4 w-4" /> 분류 추가 · 수정 · 삭제
+            </button>
+          )}
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
         <div className="relative w-full sm:w-auto">
           <button
             type="button"
@@ -3740,95 +3776,27 @@ if (cat !== 'VBT') return false;
             <span>신규 자재 등록</span>
           </button>
         )}
-      </div>
-
-      {inventoryTab === 'CABIN' ? (
-        <div className="bg-white px-2.5 py-2 rounded-lg border border-[#E2E5E9] shadow-2xs flex items-center justify-between gap-2 overflow-hidden">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] shrink-0">
-            <Package className="h-3.5 w-3.5 text-[#243B5A]" />
-            <span>종류별:</span>
           </div>
-          <div 
-            className="flex items-center gap-1.5 overflow-x-auto flex-1 py-0.5 min-w-0"
-            style={{ scrollbarWidth: 'thin', scrollbarColor: '#CBD5E1 transparent' }}
-          >
-            {customCabinSheets.map((sheet) => {
-              const isSelected = selectedCabinSheet === sheet;
-              return (
-                <button
-                  key={sheet}
-                  onClick={() => handleSelectCabinSheet(sheet)}
-                  className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition shrink-0 ${
-                    isSelected
-                      ? 'bg-[#243B5A] text-white font-semibold shadow-2xs'
-                      : 'bg-[#F5F6F8] text-[#64748B] hover:bg-[#E2E5E9] hover:text-[#1F2937]'
-                  }`}
-                >
-                  {sheet}
-                </button>
-              );
-            })}
-          </div>
+        </>
+      )}
 
-          <div className="flex items-center space-x-1 shrink-0">
-            <button
+      {!isHome && !isSearching && (
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => { setShowCategoryHome(true); setExpandedItemId(null); }}
+            className="min-h-11 min-w-0 truncate rounded-xl bg-[#E9ECF1] px-4 text-sm font-bold text-[#243B5A]">
+            ← {inventoryTab === 'CABIN' ? selectedCabinSheet : currentActiveSubCatName === '교정' ? '교정 대상' : currentActiveSubCatName}
+          </button>
+          {inventoryTab === 'CABIN' && (
+            <button type="button" aria-pressed={cabinCalibrationOnly}
               onClick={() => { setCabinCalibrationOnly(!cabinCalibrationOnly); setSelectedItemSubCategory('전체 보기'); }}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold transition flex items-center gap-1 ${
-                cabinCalibrationOnly 
-                  ? 'bg-amber-600 text-white shadow-2xs' 
-                  : 'bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100'
-              }`}
-              title="교정일이 등록된 품목만 필터링합니다"
-            >
-              <span>🔬 교정 대상</span>
-            </button>
-
-            {isAdmin && (
-              <button
-                onClick={() => setIsCabinSheetModalOpen(true)}
-                className="p-1.5 bg-[#F5F6F8] text-[#64748B] hover:text-[#1F2937] hover:bg-[#E2E5E9] rounded-md border border-[#E2E5E9] shrink-0 transition"
-                title="종류 추가/수정/관리"
-              >
-                <Settings className="h-4 w-4 shrink-0" />
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="bg-white px-2.5 py-2 rounded-lg border border-[#E2E5E9] shadow-2xs flex items-center justify-between gap-2 overflow-hidden">
-          <div className="flex items-center gap-2 flex-1 min-w-0">
-            <label className="text-xs font-semibold text-[#64748B] shrink-0">카테고리</label>
-            <Select
-              value={getCurrentSelectedCategory() || '전체 보기'}
-              onValueChange={value => {
-                setCurrentSelectedCategory(value);
-                setSelectedItemSubCategory('전체 보기');
-                if (value === 'VBT') setSelectedVbtSubCategory('1L');
-              }}
-            >
-              <SelectTrigger aria-label="카테고리 선택" className="h-9 min-w-0 flex-1 border-[#E2E5E9] bg-white text-xs font-medium text-[#1F2937] shadow-sm focus:ring-[#243B5A]/10">
-                <SelectValue placeholder="카테고리 선택" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="전체 보기">전체 보기</SelectItem>
-                {getCurrentSubCategories().map(cat => <SelectItem key={cat} value={cat}>{cat === '교정' ? '🔬 교정 대상' : cat}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {isAdmin && (
-            <button
-              onClick={() => setIsSubCatModalOpen(true)}
-              className="p-1.5 bg-[#F5F6F8] text-[#64748B] hover:text-[#1F2937] hover:bg-[#E2E5E9] rounded-md border border-[#E2E5E9] shrink-0 transition"
-              title="서브 카테고리 추가/수정/관리"
-            >
-              <Settings className="h-4 w-4 shrink-0" />
+              className={`ml-auto min-h-11 shrink-0 rounded-xl border px-3 text-xs font-semibold ${cabinCalibrationOnly ? 'border-amber-600 bg-amber-600 text-white' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+              교정 대상만
             </button>
           )}
         </div>
       )}
 
-      {inventoryTab === 'CABIN' && (
+      {!isHome && !isSearching && inventoryTab === 'CABIN' && (
         <div className="bg-white px-2.5 py-2 rounded-lg border border-[#E2E5E9] shadow-2xs flex items-center justify-between gap-2 overflow-hidden">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] shrink-0">
             <Package className="h-3.5 w-3.5 text-[#243B5A]" />
@@ -3857,7 +3825,7 @@ if (cat !== 'VBT') return false;
         </div>
       )}
 
-      {inventoryTab === '고정' && selectedFixedSubCategory === 'VBT' && (
+      {!isHome && !isSearching && inventoryTab === '고정' && selectedFixedSubCategory === 'VBT' && (
         <div className="bg-white p-1.5 rounded-lg border border-[#E2E5E9] flex overflow-x-auto gap-1 shadow-2xs">
           {(['1L', '1S', '2L', '2S', 'FLAT', '기타'] as VbtSubCategory[]).map((subCat) => (
             <button
@@ -3873,7 +3841,7 @@ if (cat !== 'VBT') return false;
         </div>
       )}
 
-      {inventoryTab !== 'CABIN' && !(inventoryTab === '고정' && selectedFixedSubCategory === 'VBT') && (
+      {!isHome && !isSearching && inventoryTab !== 'CABIN' && !(inventoryTab === '고정' && selectedFixedSubCategory === 'VBT') && (
         <div className="bg-white px-2.5 py-2 rounded-lg border border-[#E2E5E9] shadow-2xs flex items-center justify-between gap-2 overflow-hidden">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B] shrink-0">
             <Package className="h-3.5 w-3.5 text-[#243B5A]" />
@@ -3902,18 +3870,9 @@ if (cat !== 'VBT') return false;
         </div>
       )}
 
-      <div className="bg-white rounded-lg border border-[#E2E5E9] p-3 flex items-center justify-between gap-2 shadow-2xs">
-        <div className="flex items-center space-x-2 text-xs font-bold text-[#1F2937] min-w-0 truncate">
-          <Package className="h-4 w-4 text-[#243B5A] shrink-0" />
-          <span className="truncate">
-            {inventoryTab === 'CABIN'
-              ? `종류 [${selectedCabinSheet || '전체'}]${selectedItemSubCategory !== '전체 보기' ? ` > ${selectedItemSubCategory}` : ''} 목록`
-              : `[${currentActiveSubCatName}]${selectedItemSubCategory ? ` > ${selectedItemSubCategory}` : ''} 목록`}
-          </span>
-          <span className="text-[10px] bg-[#F5F6F8] border border-[#E2E5E9] px-2 py-0.5 rounded-full text-[#64748B] shrink-0 font-normal">
-            총 {filteredInventory.length}건
-          </span>
-        </div>
+      {!isHome && (<>
+      <div className="flex items-center justify-between gap-2 px-1">
+        <span className="text-xs font-bold text-[#64748B]">{isSearching ? '검색 결과' : '목록'} {filteredInventory.length}건</span>
 
         {(inventoryTab === '고정' || inventoryTab === '소모성' || inventoryTab === 'CABIN') && filteredInventory.length > 0 && (
           <button
@@ -3929,18 +3888,8 @@ if (cat !== 'VBT') return false;
       </div>
 
       {/* 전체 목록 표시 구역 */}
-      <div className="bg-white rounded-lg border border-[#E2E5E9] overflow-hidden shadow-2xs">
-        <button
-          type="button"
-          onClick={() => setIsInventoryListOpen(!isInventoryListOpen)}
-          className="w-full px-3.5 py-2.5 bg-[#F5F6F8] flex items-center justify-between text-left hover:bg-[#EEF0F3] transition"
-        >
-          <span className="text-xs font-bold text-[#1F2937]">전체 목록</span>
-          {isInventoryListOpen ? <ChevronUp className="h-4 w-4 text-[#64748B]" /> : <ChevronDown className="h-4 w-4 text-[#64748B]" />}
-        </button>
-
-        {isInventoryListOpen && (
-          <div className="p-2.5 space-y-2">
+      <div>
+          <div className="space-y-2">
         {inventoryTab !== 'CABIN' && filteredInventory.length > 0 && (() => {
           const totalQuantity = filteredInventory.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
           const quantityGroups = new Map<string, number>();
@@ -3951,19 +3900,19 @@ if (cat !== 'VBT') return false;
             quantityGroups.set(groupName, (quantityGroups.get(groupName) || 0) + (Number(item.quantity) || 0));
           });
           return (
-            <div className="rounded-lg border border-blue-100 bg-blue-50/60 p-2.5">
-              <div className="flex flex-wrap items-center gap-2 mb-1.5">
+            <details className="rounded-lg border border-blue-100 bg-blue-50/60 p-2.5">
+              <summary className="flex cursor-pointer flex-wrap items-center gap-2">
                 <span className="text-[11px] font-bold text-[#243B5A]">현재 목록 총 수량</span>
                 <span className="text-xs font-bold text-[#243B5A]">{totalQuantity.toLocaleString()} EA</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
+              </summary>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {Array.from(quantityGroups.entries()).map(([name, quantity]) => (
                   <span key={name} className="inline-flex items-center gap-1 rounded-md border border-[#E2E5E9] bg-white px-2 py-1 text-[10px] text-[#475569]">
                     <span>{name}</span><strong className="text-[#1F2937]">{quantity.toLocaleString()}</strong>
                   </span>
                 ))}
               </div>
-            </div>
+            </details>
           );
         })()}
         {paginatedInventory.map((item) => {
@@ -4017,11 +3966,11 @@ if (cat !== 'VBT') return false;
                       </>
                     ) : (
                       <>
-                        {item.serial_number && <span>S/N: <strong className="text-[#1F2937] font-semibold">{item.serial_number}</strong></span>}
+                        {(item.serial_number || item.category === '압력계' || item.category === 'VBT') && <span>S/N: <strong className="text-[#1F2937] font-semibold">{item.serial_number || item.code || '미등록'}</strong></span>}
                         {item.location && <span>보관장소: <strong className="text-[#1F2937] font-semibold">{item.location}</strong></span>}
                         {item.sub_equipment && (
                           <span className="text-amber-700 bg-amber-50 px-1.5 py-0.2 rounded border border-amber-200">
-                            교정일자: <strong>{item.sub_equipment}</strong>
+                            교정일자: <strong>{parseCalDates(item.sub_equipment).calDate || '미등록'}</strong>{parseCalDates(item.sub_equipment).nextCalDate && ` · 차기 ${parseCalDates(item.sub_equipment).nextCalDate}`}
                           </span>
                         )}
                       </>
@@ -4037,7 +3986,7 @@ if (cat !== 'VBT') return false;
                     <span className="font-bold text-sm text-[#1F2937]">
                       {item.quantity} <span className="text-xs font-normal text-[#64748B]">{item.unit}</span>
                     </span>
-                    {(() => {
+                    {expandedItemId === String(item.id) && (() => {
                       const itemLogs = inventoryLogs.filter((log: any) => String(log.inventory_id ?? '') === String(item.id));
                       const issuedQty = itemLogs.filter((log: any) => {
                         const type = String(log.type || '');
@@ -4059,7 +4008,7 @@ if (cat !== 'VBT') return false;
                 )}
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-full">
-                  {isAdmin && !isCabin && (
+                  {isAdmin && !isCabin && expandedItemId === String(item.id) && (
                     <button
                       type="button"
                       onClick={() => handleOpenInboundModal(item)}
@@ -4088,7 +4037,7 @@ if (cat !== 'VBT') return false;
                           <span>반납</span>
                         </button>
                       )}
-                      {item.type !== '소모성' && isCalibrationItem(item) && (
+                      {expandedItemId === String(item.id) && item.type !== '소모성' && isCalibrationItem(item) && (
                         <Select value="" onValueChange={(value) => handleOpenLogModal(item, value as '교정 반출' | '교정 반입')}>
                           <SelectTrigger aria-label="교정 작업 선택" className="h-8 w-[76px] sm:w-[92px] max-w-full border-blue-200 bg-blue-50 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold text-blue-700 shadow-none focus:ring-blue-200">
                             <SelectValue placeholder="교정 ▾" />
@@ -4123,7 +4072,15 @@ if (cat !== 'VBT') return false;
                     </>
                   )}
 
-                  {isAdmin && (
+                  {!isCabin && (isAdmin || isCalibrationItem(item)) && (
+                    <button type="button" aria-expanded={expandedItemId === String(item.id)}
+                      onClick={() => setExpandedItemId(current => current === String(item.id) ? null : String(item.id))}
+                      className="rounded border border-[#E2E5E9] bg-white px-2.5 py-1 text-xs font-semibold text-[#64748B]">
+                      {expandedItemId === String(item.id) ? '접기' : '더보기'}
+                    </button>
+                  )}
+
+                  {isAdmin && (isCabin || expandedItemId === String(item.id)) && (
                     <button
                       onClick={() => handleOpenInventoryEdit(item)}
                       className="p-1 text-[#64748B] hover:text-[#1F2937] hover:bg-[#F5F6F8] rounded transition"
@@ -4157,8 +4114,8 @@ if (cat !== 'VBT') return false;
           </div>
         )}
           </div>
-        )}
       </div>
+      </>)}
 
       {/* 최근 불출/반납 이력 섹션 */}
       <div className="bg-white rounded-lg border border-[#E2E5E9] overflow-hidden shadow-2xs mt-4">
@@ -4519,7 +4476,7 @@ if (cat !== 'VBT') return false;
             <form onSubmit={handleSubmitInbound} className="space-y-3 text-xs">
               <div>
                 <label className="block text-[#64748B] font-semibold mb-1">추가 입고 수량</label>
-                <input type="number" min="1" step="1" required autoFocus value={inboundQty} onChange={e => setInboundQty(Number(e.target.value))} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
+                <input type="number" inputMode="numeric" onFocus={e => e.target.select()} min="1" step="1" required autoFocus value={inboundQty} onChange={e => setInboundQty(Number(e.target.value))} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
                 <p className="text-[11px] text-emerald-700 mt-1">입고 후 보유수량: {Number(inboundItem.quantity || 0) + (Number(inboundQty) > 0 ? Number(inboundQty) : 0)} {inboundItem.unit || 'EA'}</p>
               </div>
               <div>
@@ -4742,7 +4699,7 @@ if (cat !== 'VBT') return false;
                     <div>
                       <label className="block text-[#64748B] font-semibold mb-1">초기 / 보유 수량</label>
                       <input 
-                        type="number" 
+                        type="number" inputMode="numeric" onFocus={e => e.target.select()} 
                         min="0" 
                         required 
                         value={itemQuantity} 
@@ -4821,7 +4778,7 @@ if (cat !== 'VBT') return false;
               <div>
                 <label className="block text-[#64748B] font-semibold mb-1">수량</label>
                 <input 
-                  type="number" 
+                  type="number" inputMode="numeric" onFocus={e => e.target.select()} 
                   min="1" 
                   max={(logType === '반납' || logType === '교정 반입') ? undefined : Math.max(1, Number(targetItem.quantity) || 0)}
                   required 
@@ -4871,6 +4828,8 @@ if (cat !== 'VBT') return false;
                       setSelectedConsumableCategory(value);
                     }
                     setSelectedItemSubCategory('전체 보기');
+                    setSearchQuery('');
+                    setShowCategoryHome(false);
                     // 선택된 품목과 수량은 카테고리 이동 후에도 유지합니다.
                   }}
                 >
