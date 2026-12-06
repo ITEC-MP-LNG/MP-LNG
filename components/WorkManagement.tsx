@@ -2993,6 +2993,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [chipRows, setChipRows] = useState<ChipRow[]>([]);
   const [chipsLoaded, setChipsLoaded] = useState(false);
   const [chipTableReady, setChipTableReady] = useState(false);
+  const [chipTableError, setChipTableError] = useState('');
 
   useEffect(() => {
     if (!isModalOpen || chipsLoaded) return;
@@ -3002,8 +3003,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         if (error) throw error;
         setChipRows((data || []) as ChipRow[]);
         setChipTableReady(true);
-      } catch {
+      } catch (error: any) {
         setChipTableReady(false); // 테이블이 없으면 기본값만 사용
+        setChipTableError(String(error?.message || error?.code || ''));
       } finally {
         setChipsLoaded(true);
       }
@@ -3015,12 +3017,28 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     if (rows.length === 0) return defaults;
     return rows.filter(r => r.label !== CHIP_SEED).sort((a, b) => a.sort_order - b.sort_order).map(r => r.label);
   };
-  const chipTableMissingAlert = () => showCustomAlert('칩 저장 불가', 'task_chip_options 테이블이 아직 없습니다.\nSupabase SQL Editor에서 안내드린 SQL을 한 번 실행해 주세요.');
+  // 테이블을 나중에 만든 경우에도 새로고침 없이 다시 확인해 봅니다. 실패하면 실제 오류 내용을 보여줍니다.
+  const ensureChipTable = async (): Promise<boolean> => {
+    if (chipTableReady) return true;
+    try {
+      const { data, error } = await supabase.from('task_chip_options').select('id, kind, label, sort_order').order('sort_order', { ascending: true });
+      if (error) throw error;
+      setChipRows((data || []) as ChipRow[]);
+      setChipTableReady(true);
+      setChipTableError('');
+      return true;
+    } catch (error: any) {
+      const detail = String(error?.message || error?.code || chipTableError || '알 수 없는 오류');
+      setChipTableError(detail);
+      showCustomAlert('칩 저장 불가', `task_chip_options 테이블을 사용할 수 없습니다.\n\n오류: ${detail}\n\nSQL 실행 후에도 같은 오류면 SQL 마지막 줄(스키마 새로고침)을 실행해 주세요.`);
+      return false;
+    }
+  };
 
   const addChip = async (kind: ChipKind, defaults: string[], raw: string) => {
     const label = raw.trim();
     if (!label) return;
-    if (!chipTableReady) { chipTableMissingAlert(); return; }
+    if (!(await ensureChipTable())) return;
     if (chipList(kind, defaults).includes(label)) return;
     const kindRows = chipRows.filter(r => r.kind === kind);
     const seeds = kindRows.length === 0 ? [CHIP_SEED, ...defaults] : [];
@@ -3032,7 +3050,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   };
 
   const removeChip = async (kind: ChipKind, defaults: string[], label: string) => {
-    if (!chipTableReady) { chipTableMissingAlert(); return; }
+    if (!(await ensureChipTable())) return;
     const kindRows = chipRows.filter(r => r.kind === kind);
     if (kindRows.length === 0) {
       // 처음 편집하는 경우: 기본 목록에서 해당 칩만 뺀 채로 저장
@@ -3059,7 +3077,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const templateKey = (t: Task) => `${t.title.trim()}|${t.category || ''}|${t.cargo_hold || ''}`;
   const [editRecent, setEditRecent] = useState(false);
   const hideRecent = async (t: Task) => {
-    if (!chipTableReady) { chipTableMissingAlert(); return; }
+    if (!(await ensureChipTable())) return;
     const { data, error } = await supabase.from('task_chip_options').insert({ kind: 'hidden_recent', label: templateKey(t), sort_order: 0 }).select('id, kind, label, sort_order');
     if (error) { showCustomAlert('저장 오류', error.message); return; }
     setChipRows(prev => [...prev, ...((data || []) as ChipRow[])]);
