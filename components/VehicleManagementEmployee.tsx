@@ -37,7 +37,8 @@ const USAGE_LIMIT = 150;
 // 차량별 사용이력은 최근 N건만 보관하고, 넘으면 오래된 것부터 자동 삭제합니다.
 const HISTORY_KEEP = 10;
 
-// 자주 쓰는 항목 칩. 현장에 맞게 자유롭게 수정하세요.
+// 자주 쓰는 항목 칩. 현장에 맞게 자유롭게 수정하세요. (개수 제한 없음 — 사용장소 15개, 사용목적 10개 정도도 그대로 표시됩니다)
+// 최근에 내가 입력한 항목(최대 4개)이 맨 앞에 먼저 나오고, 그 뒤에 아래 목록이 이어집니다.
 const DEFAULT_DESTINATIONS = ['야드', '사무실', '외부 업체', '항만'];
 const DEFAULT_PURPOSES = ['현장 점검', '자재 운반', '인원 이동', '업무 출장'];
 
@@ -452,8 +453,8 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
           busy={busy}
           safetyOk={safetyOk}
           onSafety={confirmSafety}
-          destChips={[...recent.dest, ...DEFAULT_DESTINATIONS.filter((d) => !recent.dest.includes(d))].slice(0, 6)}
-          purposeChips={[...recent.purp, ...DEFAULT_PURPOSES.filter((p) => !recent.purp.includes(p))].slice(0, 6)}
+          destChips={[...recent.dest, ...DEFAULT_DESTINATIONS.filter((d) => !recent.dest.includes(d))]}
+          purposeChips={[...recent.purp, ...DEFAULT_PURPOSES.filter((p) => !recent.purp.includes(p))]}
           onClose={() => setStartFor(null)}
           onSubmit={(destination, purpose) => void startUsage(startFor, destination, purpose)}
         />
@@ -491,7 +492,7 @@ function Sheet({ title, onClose, children, footer }: { title: string; onClose: (
 
 function Chips({ items, value, onPick }: { items: string[]; value: string; onPick: (v: string) => void }) {
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto">
       {items.map((item) => (
         <button key={item} type="button" onClick={() => onPick(item)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${value === item ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>{item}</button>
       ))}
