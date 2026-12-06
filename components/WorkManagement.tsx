@@ -11,6 +11,8 @@ import {
 import { supabase } from '@/lib/supabase';
 import * as ExcelJS from 'exceljs';
 import QrScanModal from '@/components/QrScanModal';
+import { useAppDialog } from '@/components/AppDialog';
+import VehicleParkingMap, { MapPin as ParkingMapPin, MapPoint } from '@/components/VehicleParkingMap';
 
 export interface Task {
   id: string;
@@ -300,6 +302,8 @@ type VehicleUsageRow = {
   parking_remarks: string | null;
   parking_updated_by_id?: string | null;
   parking_updated_by_name?: string | null;
+  parking_map_x?: number | null;
+  parking_map_y?: number | null;
   companions?: string[];
   speed_rule_confirmed_at?: string | null;
   created_at?: string;
@@ -726,6 +730,21 @@ function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCus
   // Yard 구역별 속도기준 사전 확인 모달 State
   const [isSpeedRuleModalOpen, setIsSpeedRuleModalOpen] = useState(false);
   const [speedRuleConfirmed, setSpeedRuleConfirmed] = useState(false);
+  const [safetyChecked, setSafetyChecked] = useState(false);
+  const [showVehicleMap, setShowVehicleMap] = useState(false);
+  const [showSafetyGuide, setShowSafetyGuide] = useState(false);
+  const [parkingPoint, setParkingPoint] = useState<MapPoint | null>(null);
+  // 안전 안내 확인은 하루 한 번만 (기기 저장)
+  useEffect(() => {
+    try { if (localStorage.getItem('vehicleSafetyOk') === new Date().toLocaleDateString('sv-SE')) setSafetyChecked(true); } catch { /* ignore */ }
+  }, []);
+  const confirmSafety = (checked: boolean) => {
+    setSafetyChecked(checked);
+    try {
+      if (checked) localStorage.setItem('vehicleSafetyOk', new Date().toLocaleDateString('sv-SE'));
+      else localStorage.removeItem('vehicleSafetyOk');
+    } catch { /* ignore */ }
+  };
 
   const [parkingRow, setParkingRow] = useState<VehicleUsageRow | null>(null);
   const [isParkedCheck, setIsParkedCheck] = useState(false);
@@ -777,8 +796,8 @@ function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCus
     try {
       const [vehicleResult, usageResult, driverResult] = await Promise.all([
         supabase.from('work_vehicles').select('id, vehicle_number, created_at').order('vehicle_number', {ascending:true}),
-        supabase.from('work_vehicle_usage').select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at').order('used_at', {ascending:false}),
-        supabase.from('app_users').select('id, name, yard_cert_details')
+        supabase.from('work_vehicle_usage').select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, parking_map_x, parking_map_y, speed_rule_confirmed_at, created_at').order('used_at', {ascending:false}),
+        supabase.from('app_users').select('id, name, yard_cert_details, is_suspended')
       ]);
       if (vehicleResult.error) throw vehicleResult.error;
       if (usageResult.error) throw usageResult.error;
@@ -786,7 +805,7 @@ function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCus
       const vehicleList = (vehicleResult.data || []) as VehicleRow[];
       setVehicles(vehicleList);
       setUsageRows((usageResult.data || []) as VehicleUsageRow[]);
-      setDrivers(((driverResult.data || []) as any[]).map(d => ({...d, id:String(d.id), name:String(d.name || ''), yard_cert_details:Array.isArray(d.yard_cert_details) ? d.yard_cert_details : []})));
+      setDrivers(((driverResult.data || []) as any[]).filter(d => !d.is_suspended).map(d => ({...d, id:String(d.id), name:String(d.name || ''), yard_cert_details:Array.isArray(d.yard_cert_details) ? d.yard_cert_details : []})));
       setActiveVehicleId(prev => vehicleList.some(v => v.id === prev) ? prev : (vehicleList[0]?.id || ''));
     } catch (error: any) {
       showCustomAlert('차량 정보 조회 오류', `차량 정보를 불러오지 못했습니다.\n${error?.message || ''}`);
@@ -934,9 +953,23 @@ function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCus
   };
 
   // [차량 사용 등록] 버튼 클릭 시 -> 속도기준 서약창 먼저 오픈
+  const lastPosByVehicle = useMemo(() => {
+    const m = new Map<string, MapPoint>();
+    visibleUsage.forEach(row => {
+      if (!m.has(row.vehicle_id) && row.parking_map_x != null && row.parking_map_y != null) m.set(row.vehicle_id, { x: row.parking_map_x, y: row.parking_map_y });
+    });
+    return m;
+  }, [visibleUsage]);
+
+  const mapPins: ParkingMapPin[] = useMemo(() => vehicles.flatMap(vehicle => {
+    const pos = lastPosByVehicle.get(vehicle.id);
+    if (!pos) return [];
+    return [{ id: vehicle.id, x: pos.x, y: pos.y, vehicleNumber: vehicle.vehicle_number, muted: getVehicleStatus(vehicle.id).label !== '주차완료' }];
+  }), [vehicles, lastPosByVehicle, getVehicleStatus]);
+
   const handleOpenVehicleUsage = () => {
-    setSpeedRuleConfirmed(false);
-    setIsSpeedRuleModalOpen(true);
+    if (!safetyChecked) { showCustomAlert('차량 안전 안내', '차량 안전 안내를 확인하고 체크해주세요.'); return; }
+    openUsage();
   };
 
   // 속도기준 서약 [확인] 클릭 시 -> 실제 차량 사용 등록 모달 오픈
@@ -946,11 +979,11 @@ function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCus
     openUsage(); // 기존 openUsage 호출
   };
   
-  const openUsage = () => {
+  const openUsage = (targetVehicleId = activeVehicleId) => {
     if (vehicles.length === 0) { showCustomAlert('차량 선택','먼저 관리자에게 차량 등록을 요청해주세요.'); return; }
     if (!currentName) { showCustomAlert('사용자 확인','로그인 사용자 이름을 확인할 수 없습니다.'); return; }
     
-    const currentStatus = getVehicleStatus(activeVehicleId);
+    const currentStatus = getVehicleStatus(targetVehicleId);
     if (['운행중', '정비중', '출장중'].includes(currentStatus.label)) {
       showCustomAlert('차량 사용 불가', `해당 차량은 현재 [${currentStatus.label}] 상태입니다. 주차 완료 처리 후 사용할 수 있습니다.`);
       return;
@@ -1030,7 +1063,7 @@ function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCus
           .from('work_vehicle_usage')
           .update({ companions: nextCompanions, ...(speedRuleConfirmed ? { speed_rule_confirmed_at: new Date().toISOString() } : {}), updated_at: new Date().toISOString() })
           .eq('id', activeOngoingUsageForSelected.id)
-          .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at')
+          .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, parking_map_x, parking_map_y, speed_rule_confirmed_at, created_at')
           .single();
 
         if (error) throw error;
@@ -1072,7 +1105,7 @@ function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCus
         speed_rule_confirmed_at: speedRuleConfirmed ? new Date().toISOString() : null
       };
 
-      const {data,error} = await supabase.from('work_vehicle_usage').insert(payload).select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at').single();
+      const {data,error} = await supabase.from('work_vehicle_usage').insert(payload).select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, parking_map_x, parking_map_y, speed_rule_confirmed_at, created_at').single();
       if (error) throw error;
       setUsageRows(prev=>[data as VehicleUsageRow,...prev]);
       setSpeedRuleConfirmed(false);
@@ -1116,8 +1149,8 @@ function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCus
     if (status.latestUsage && !status.latestUsage.is_parked) {
       openSettingsModal(status.latestUsage);
     } else {
-      setSpeedRuleConfirmed(false);
-      setIsSpeedRuleModalOpen(true); // 차량 등록 전 속도 서약 모달 오픈
+      if (!safetyChecked) { showCustomAlert('차량 안전 안내', '차량 안전 안내를 확인하고 체크해주세요.'); return; }
+      openUsage(vehicleId);
     }
   };
 
@@ -1128,6 +1161,7 @@ const openSettingsModal = (row: VehicleUsageRow) => {
     return;
   }
   setParkingRow(row);
+  setParkingPoint(row.parking_map_x != null && row.parking_map_y != null ? { x: row.parking_map_x, y: row.parking_map_y } : (lastPosByVehicle.get(row.vehicle_id) || null));
   setIsParkedCheck(!!row.is_parked);
   setParkingRemarks(row.parking_remarks || '');
 };
@@ -1187,7 +1221,7 @@ const saveDriverChange = async (event: React.FormEvent) => {
         updated_at: new Date().toISOString(),
       })
       .eq('id', driverChangeRow.id)
-      .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at')
+      .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, parking_map_x, parking_map_y, speed_rule_confirmed_at, created_at')
       .single();
 
     if (error) throw error;
@@ -1385,6 +1419,7 @@ if (existingCompanions.includes(currentName.trim())) {
         is_parked: isParkedCheck,
         purpose: updatedPurpose,
         parking_remarks: parkingRemarks.trim() || null,
+        ...(isParkedCheck && parkingPoint ? { parking_map_x: parkingPoint.x, parking_map_y: parkingPoint.y } : {}),
         parking_updated_by_id: currentId || null,
         parking_updated_by_name: currentName || null,
         updated_at: new Date().toISOString()
@@ -1394,14 +1429,14 @@ if (existingCompanions.includes(currentName.trim())) {
         .from('work_vehicle_usage')
         .update(patch)
         .eq('id', parkingRow.id)
-        .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at')
+        .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, parking_map_x, parking_map_y, speed_rule_confirmed_at, created_at')
         .single();
       if (error) throw error;
 
       setUsageRows(prev => prev.map(row => row.id === parkingRow.id ? data as VehicleUsageRow : row));
       setParkingRow(null);
       setParkingRemarks('');
-      notify(isParkedCheck ? '주차 완료 및 위치 비고가 저장되었습니다.' : '차량 상태 설정이 저장되었습니다.');
+      notify(isParkedCheck ? '차량 운행완료 및 위치 정보가 저장되었습니다.' : '차량 상태 설정이 저장되었습니다.');
     } catch (error: any) {
       showCustomAlert('저장 오류', `저장에 실패했습니다.\n${error?.message || ''}`);
     } finally {
@@ -1409,11 +1444,34 @@ if (existingCompanions.includes(currentName.trim())) {
     }
   };
 
-  return <div className="space-y-3 p-2 sm:p-3">
+  return <div className="space-y-2 p-1 sm:p-2">
     {notice && <div role="status" className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${notice.type==='error'?'border-red-200 bg-red-50 text-red-700':notice.type==='warning'?'border-amber-200 bg-amber-50 text-amber-800':'border-emerald-200 bg-emerald-50 text-emerald-700'}`}><span className="whitespace-pre-wrap">{notice.message}</span><button type="button" onClick={()=>setNotice(null)} aria-label="알림 닫기"><X className="h-3.5 w-3.5"/></button></div>}
+    <div className="rounded-xl border border-[#E2E5E9] bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+        <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#243B5A]">
+          <input type="checkbox" checked={safetyChecked} onChange={(event) => confirmSafety(event.target.checked)} className="h-4 w-4 shrink-0 accent-[#243B5A]" />
+          <span>과속·일방통행 안전수칙 확인 <span className="font-normal text-[#94A3B8]">(오늘 하루 유지)</span></span>
+        </label>
+        <div className="flex gap-1.5">
+          <button type="button" onClick={() => setShowSafetyGuide(v => !v)} className={`h-8 rounded-lg border px-3 text-[11px] font-bold ${showSafetyGuide ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#243B5A]'}`}>안내 그림</button>
+          <button type="button" onClick={() => setShowVehicleMap(v => !v)} className={`h-8 rounded-lg border px-3 text-[11px] font-bold ${showVehicleMap ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#243B5A]'}`}>차량 지도</button>
+        </div>
+      </div>
+      {showSafetyGuide && (
+        <div className="border-t border-[#E2E5E9] p-2">
+          <img src="/yard_road.webp" alt="Yard 차량 운행 및 제한속도·일방통행 안전 안내" loading="lazy" className="block h-auto max-h-[70vh] w-full max-w-full rounded-lg object-contain" />
+        </div>
+      )}
+      {showVehicleMap && (
+        <div className="space-y-1.5 border-t border-[#E2E5E9] p-2">
+          <VehicleParkingMap pins={mapPins} />
+          <p className="px-1 text-[11px] text-[#64748B]">흐린 배지는 운행 중인 차량의 마지막 주차 위치입니다.</p>
+        </div>
+      )}
+    </div>
     <div className="rounded-xl border border-[#E2E5E9] bg-white p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="text-sm font-bold text-[#243B5A]">차량 관리</h3><p className="mt-0.5 text-[11px] text-[#64748B]">배지를 클릭하여 차량 사용 등록 또는 운전자 인계·주차 처리를 진행할 수 있습니다.</p></div>
+        <div><h3 className="text-sm font-bold text-[#243B5A]">차량 관리</h3><p className="mt-0.5 text-[11px] text-[#64748B]">차량 카드 아래 버튼으로 사용 등록 또는 주차(위치 저장)를 진행합니다.</p></div>
         {isAdmin && <button type="button" onClick={()=>setManagerOpen(true)} className="flex items-center gap-1 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-xs font-bold text-[#243B5A] hover:bg-[#EEF2F7] transition-colors"><Settings className="h-3.5 w-3.5"/> 차량 등록·수정·삭제</button>}
       </div>
       
@@ -1437,9 +1495,9 @@ if (existingCompanions.includes(currentName.trim())) {
                   className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition hover:opacity-80 shadow-xs ${
                     isSelected ? 'border-white/30 bg-white/20 text-white' : status.badgeClass
                   }`}
-                  title="클릭하여 차량 사용 등록 또는 상태 설정"
+                  title={status.latestUsage && !status.latestUsage.is_parked ? '주차·상태 설정' : '차량 사용 등록'}
                 >
-                  {status.label} ⚙️
+                  {status.label}
                 </button>
               </div>
               <span className={`w-full truncate text-[11px] font-medium ${isSelected ? 'text-blue-100' : 'text-[#64748B]'}`} onClick={() => { setActiveVehicleId(vehicle.id); setSelectedUsageIds([]); }}>
@@ -1476,6 +1534,18 @@ if (existingCompanions.includes(currentName.trim())) {
                   )}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => handleBadgeClick(vehicle.id)}
+                className={`mt-1 flex h-11 w-full items-center justify-center rounded-lg text-xs font-bold transition-colors ${
+                  isSelected ? 'bg-white text-[#243B5A] hover:bg-slate-100' : 'bg-[#243B5A] text-white hover:bg-[#1B2F49]'
+                }`}
+              >
+                {status.latestUsage && !status.latestUsage.is_parked
+                  ? (status.label === '사용예약' ? '예약 확인 · 수정' : '주차하기 · 상태 설정')
+                  : '사용 등록'}
+              </button>
             </div>
           );
         })}
@@ -1489,155 +1559,7 @@ if (existingCompanions.includes(currentName.trim())) {
       </div>
     </div>
     
-    <div className="rounded-xl border border-[#E2E5E9] bg-white p-3 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="text-sm font-bold text-[#243B5A]">최근 사용 내역 · 전체 차량</h3><p className="text-[11px] text-[#64748B]">운전자 변경 이력이 있는 경우 기존 운전자와 현재 운전자가 함께 표시됩니다.</p></div>
-        
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-[#243B5A] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={visibleUsage.length > 0 && visibleUsage.every(row => selectedUsageIds.includes(row.id))}
-                onChange={e => setSelectedUsageIds(e.target.checked ? visibleUsage.map(r => r.id) : [])}
-                className="accent-[#243B5A]"
-              />
-              전체 선택
-            </label>
-            <button
-              type="button"
-              onClick={deleteUsageSelected}
-              className="flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> 선택 삭제 ({selectedUsageIds.length})
-            </button>
-            <button
-              type="button"
-              onClick={deleteAllUsage}
-              className="flex items-center gap-1 rounded-lg border border-red-300 bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 transition-colors"
-            >
-              전체 삭제
-            </button>
-          </div>
-        )}
-      </div>
 
-      {loading ? <div className="py-10 text-center text-xs text-[#64748B]">로딩 중...</div> : visibleUsage.length===0 ? <div className="py-10 text-center text-xs text-[#64748B]">사용 이력이 없습니다.</div> :
-        <div className="space-y-2">
-          {visibleUsage.map(row => {
-            const isRowReservation = !row.is_parked && /\[예약\]/.test(row.purpose) && new Date(row.used_at).getTime() > Date.now();
-            const isRowMaintenance = /\[정비\]/.test(row.purpose);
-            const isRowTrip = row.is_business_trip || /\[출장\]/.test(row.purpose);
-            
-            const isRowDriver = row.user_name.replace(/\(동승\)/g, '').trim() === currentName;
-            const isRowCompanionEducated = Array.isArray(row.companions) && row.companions.includes(currentName) && currentIsEligible;
-            const canShowSettings = isAdmin || isRowDriver || isRowCompanionEducated;
-
-            return (
-              <div key={row.id} className="rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3">
-                <div className="flex items-start gap-2">
-                  {isAdmin && (
-                    <input
-                      type="checkbox"
-                      checked={selectedUsageIds.includes(row.id)}
-                      onChange={e => setSelectedUsageIds(prev => e.target.checked ? [...prev, row.id] : prev.filter(id => id !== row.id))}
-                      className="mt-1 accent-[#243B5A]"
-                      aria-label={`${row.user_name} 사용 이력 선택`}
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-[10px] font-bold text-[#243B5A]">{row.vehicle_number}</span>
-                      <span className="text-xs font-bold text-[#243B5A]">
-                        운전자: {row.driver_changed_from ? <span className="text-blue-600 font-extrabold">{row.driver_changed_from} (변경됨)</span> : row.user_name}
-                      </span>
-                      <span className="text-[11px] text-[#64748B]">{new Date(row.used_at).toLocaleString('ko-KR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>
-                      <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                        row.is_parked
-                          ? 'bg-slate-100 text-slate-700'
-                          : isRowMaintenance
-                            ? 'bg-red-100 text-red-700'
-                            : isRowTrip
-                              ? 'bg-purple-100 text-purple-800'
-                              : isRowReservation
-                                ? 'bg-blue-100 text-blue-800'
-                                : 'bg-amber-100 text-amber-800'
-                      }`}>
-                        {row.is_parked ? '주차완료' : isRowMaintenance ? '정비중' : isRowTrip ? '출장중' : isRowReservation ? '사용예약' : '운행중'}
-                      </span>
-                    </div>
-
-                    <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
-                      <div><span className="text-[#64748B]">이동장소: </span><span className="font-medium">{row.destination}</span></div>
-                      <div><span className="text-[#64748B]">사용목적: </span><span className="font-medium">{row.purpose}</span></div>
-                      <div className="sm:col-span-2 flex flex-wrap items-center gap-1">
-                        <span className="text-[#64748B]">동승자: </span>
-                        {row.companions && row.companions.length > 0 ? (
-                          row.companions.map((compName, idx) => {
-                            const educated = isPersonEligibleDriver(compName);
-                            return (
-                              <span key={`${row.id}-comp-${idx}`} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${educated ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-600'}`}>
-                                {compName} ({educated ? '교육이수' : '미이수'})
-                              </span>
-                            );
-                          })
-                        ) : (
-                          <span className="font-medium text-[#64748B]">없음</span>
-                        )}
-                      </div>
-                      <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-                        {row.speed_rule_confirmed_at && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                            <CheckCircle2 className="h-3 w-3" /> 속도 준수 서약 확인완료
-                          </span>
-                        )}
-                       {isAdmin ? (
-  <button
-    type="button"
-    onClick={() => handleOpenPassengerModal(row)}
-    className="rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-[10px] font-bold text-[#243B5A]"
-  >
-    동승자 추가 / 수정
-  </button>
-) : (
-  (() => {
-    const isMyCompanion = Array.isArray(row.companions) &&
-      row.companions.some(name => String(name).trim() === currentName.trim());
-
-    return (
-      <button
-        type="button"
-        onClick={() => isMyCompanion
-          ? handleCancelSelfPassenger(row)
-          : handleOpenSelfPassengerModal(row)
-        }
-        disabled={saving}
-        className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-bold ${
-          isMyCompanion
-            ? 'border-red-200 bg-red-50 text-red-700'
-            : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-        }`}
-      >
-        {isMyCompanion ? '동승자 등록 해제' : '동승자 등록'}
-      </button>
-    );
-  })()
-)}
-                      </div>
-                      {(row.maintenance_start_date || row.maintenance_end_date) && <div><span className="text-[#64748B]">기간: </span><span>{row.maintenance_start_date} ~ {row.maintenance_end_date}</span></div>}
-                    </div>
-                    {row.parking_remarks && <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-xs"><span className="font-bold text-amber-900">주차 위치 / 비고: </span>{row.parking_remarks}</div>}
-                  </div>
-                  
-                  {canShowSettings && (
-                    <button type="button" onClick={() => openSettingsModal(row)} className="shrink-0 rounded-lg border border-[#E2E5E9] bg-white px-2.5 py-2 text-xs font-bold text-[#243B5A] hover:bg-[#F5F6F8]">설정</button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>}
-    </div>
 
     {passengerModalLog && (
       <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setPassengerModalLog(null)}>
@@ -1776,7 +1698,7 @@ if (existingCompanions.includes(currentName.trim())) {
     </div>}
 
     {parkingRow && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/25 p-4" onClick={()=>setParkingRow(null)}>
-      <form onSubmit={saveParkingOrChangeDriver} onClick={e=>e.stopPropagation()} className="w-full max-w-md space-y-4 rounded-2xl border bg-white p-4 shadow-xl">
+      <form onSubmit={saveParkingOrChangeDriver} onClick={e=>e.stopPropagation()} className="max-h-[92dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border bg-white p-4 shadow-xl">
         <div className="flex items-center justify-between border-b pb-3">
           <div>
             <h3 className="text-sm font-bold text-[#243B5A]">차량 상태 설정</h3>
@@ -1793,17 +1715,24 @@ if (existingCompanions.includes(currentName.trim())) {
               onChange={e => setIsParkedCheck(e.target.checked)}
               className="h-4 w-4 accent-[#243B5A]"
             />
-            <span>주차 완료 (체크 시 차량 상태가 '주차완료'로 전환됩니다)</span>
+            <span>운행완료 (체크 시 차량 상태가 '운행완료'로 전환됩니다)</span>
           </label>
         </div>
 
+        {isParkedCheck && (
+          <div className="space-y-1.5">
+            <p className="text-[11px] text-[#64748B]">{parkingPoint ? '지도를 누르거나 배지를 끌어 주차 위치를 조정하세요.' : '지도에서 주차한 곳을 눌러주세요. (선택)'}</p>
+            <VehicleParkingMap pins={mapPins.filter(pin => pin.id !== parkingRow.vehicle_id)} draft={parkingPoint} draftVehicleNumber={parkingRow.vehicle_number} onDraftChange={setParkingPoint} />
+          </div>
+        )}
+
         <div className="space-y-1">
-          <label className="block text-[11px] font-semibold text-[#1F2937]">주차 위치 / 비고</label>
+          <label className="block text-[11px] font-semibold text-[#1F2937]">차량 위치 / 비고 (선택)</label>
           <textarea
             rows={3}
             value={parkingRemarks}
             onChange={e=>setParkingRemarks(e.target.value)}
-            placeholder="주차 위치를 작성해주세요 (예: 사무실 앞 주차 / 3도크 안벽 앞)"
+            placeholder="차량 위치를 선택 입력할 수 있습니다."
             className="w-full resize-y p-3 border rounded-lg text-xs bg-[#F5F6F8] outline-none focus:border-[#243B5A] focus:bg-white"
           />
         </div>
@@ -1875,12 +1804,8 @@ if (existingCompanions.includes(currentName.trim())) {
 }}><X className="h-4 w-4" /></button>
           </div>
 
-          <div className="rounded-xl border bg-slate-100 overflow-hidden max-h-[50vh] flex items-center justify-center">
-            <img src="/yard_road.png" alt="Yard 제한속도" className="w-full h-auto object-contain" />
-          </div>
-
           <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-center">
-            <p className="text-xs font-bold text-red-700">속도 및 일반통행 위반 시 절대수칙이 적용됩니다. 확인하셨습니까?</p>
+            <p className="text-xs font-bold text-red-700">차량 안전 안내를 확인하고 안전수칙을 준수해주세요.</p>
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t">
@@ -1906,6 +1831,18 @@ if (existingCompanions.includes(currentName.trim())) {
     )}
   </div>;
 }
+
+/** 하단 메뉴의 '차량'에서 바로 여는 관리자 차량 화면 */
+export function AdminVehicleManagement({ currentUser }: { currentUser?: { id: string; name: string; role: string } | null }) {
+  const { alert: showAlert, confirm: showConfirm, dialog } = useAppDialog();
+  return (
+    <div className="p-0">
+      <VehicleManagementPanel currentUser={currentUser} isAdmin showCustomAlert={showAlert} showCustomConfirm={(title, message, onConfirm) => showConfirm(title, message, onConfirm)} />
+      {dialog}
+    </div>
+  );
+}
+
 export default function WorkManagement({ currentUser }: { currentUser?: { id: string; name: string; role: string } | null }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [vessels, setVessels] = useState<CabinVessel[]>([]);
@@ -2187,9 +2124,11 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   const fetchAppUsers = useCallback(async () => {
     try {
-      const { data, error } = await supabase.from('app_users').select('id, name, department, position, job_title, field, phone, work_status');
+      const { data: rows, error } = await supabase.from('app_users').select('id, name, department, position, job_title, field, phone, work_status, is_suspended');
       if (error) throw error;
-      if (data) {
+      if (rows) {
+        // 계정 정지 인원은 인원 수, 배정 목록에서 제외
+        const data = rows.filter((user: any) => !user.is_suspended);
         const today = formatDateToYYYYMMDD(new Date());
         let absenceRows: any[] = [];
         try {
@@ -3239,8 +3178,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     return null;
   }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask]);
 
-  const handleAddWorkerSingle = useCallback((target: 'ASSIGNED' | 'DAY' | 'EVENING' | 'NIGHT') => {
-    const names = Array.from(new Set(singleWorkerInput.split(',').map(name => name.trim()).filter(Boolean)));
+  const handleAddWorkerSingle = useCallback((target: 'ASSIGNED' | 'DAY' | 'EVENING' | 'NIGHT', override?: string) => {
+    const names = Array.from(new Set((override ?? singleWorkerInput).split(',').map(name => name.trim()).filter(Boolean)));
     if (names.length === 0) return;
 
     const accepted: string[] = [];
@@ -4092,102 +4031,77 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     });
   }, [isAdmin, selectedTaskIds, filteredTasks, showCustomAlert, showCustomConfirm, fetchTasks]);
 
+  const getMyPendingTasks = () => {
+    const myName = String(currentUser?.name || '').trim().toLowerCase();
+    return tasks.filter(t => t.status !== 'COMPLETED' && t.task_type !== 'DAILY_OTHER' && (
+      !myName ||
+      (t.assigned_names || []).some(name => name.trim().toLowerCase() === myName) ||
+      (t.day_workers || []).some(name => name.trim().toLowerCase() === myName) ||
+      (t.night_workers || []).some(name => name.trim().toLowerCase() === myName)
+    ));
+  };
+
   return (
     <div className="bg-[#F5F6F8] min-h-screen w-full text-[#1F2937] p-0 m-0">
       <div className="w-full bg-white border-b border-[#E2E5E9] p-2.5 sm:p-4 space-y-3">
         
         {/* Header */}
         <div className="flex flex-col gap-2.5 pb-2.5 border-b border-[#E2E5E9]">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <div className="p-1.5 bg-[#243B5A]/10 text-[#243B5A] rounded-lg shrink-0">
-                <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5" />
-              </div>
-              <div>
-                <h2 className="text-sm sm:text-base font-bold">업무 및 차량 관리</h2>
-                <p className="text-[11px] sm:text-xs text-[#64748B]">일일 · 주간 · CABIN 업무 및 차량 관리</p>
-              </div>
-            </div>
-
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold">업무</h2>
             <div className="flex items-center gap-1.5">
+              {(() => {
+                const pendingCount = getMyPendingTasks().length;
+                return (
+                  <button
+                    type="button"
+                    aria-label="미완료 알림"
+                    onClick={() => { setMyAssignedTasks(getMyPendingTasks()); setIsAlertOpen(true); }}
+                    className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8]"
+                  >
+                    <Bell className="h-4 w-4" />
+                    {pendingCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-white">{pendingCount}</span>}
+                  </button>
+                );
+              })()}
+              <button type="button" aria-label="새로고침" onClick={() => void fetchTasks()} disabled={isLoading}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
+                <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              </button>
               {isAdmin && taskTab === 'DAILY' && dailySubTab === 'ACTIVE' && (
                 <button
                   onClick={() => {
                     setImportTargetDate(formatDateToYYYYMMDD(new Date()));
                     setIsWeeklyImportModalOpen(true);
                   }}
-                  className="flex items-center space-x-1 bg-blue-50 text-[#2563EB] border border-blue-200 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-lg text-xs font-semibold shadow-2xs shrink-0 hover:bg-blue-100 transition"
+                  className="flex h-9 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100 transition"
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  <span>주간불러오기</span>
+                  <span>주간 불러오기</span>
                 </button>
               )}
-
-              {taskTab !== 'VEHICLE' && (isAdmin || (taskTab === 'DAILY' && dailySubTab === 'OTHER')) && (
+              {(isAdmin || (taskTab === 'DAILY' && dailySubTab === 'OTHER')) && (
                 <button
                   onClick={() => handleOpenCreateModal(undefined, taskTab === 'DAILY' && dailySubTab === 'OTHER' ? 'DAILY_OTHER' : undefined)}
-                  className="flex items-center space-x-1 bg-[#243B5A] text-white px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg text-xs font-semibold shadow-xs shrink-0 hover:bg-[#1B2F49] transition-colors"
+                  className="flex h-9 items-center gap-1 rounded-lg bg-[#243B5A] px-3.5 text-xs font-bold text-white shadow-xs hover:bg-[#1B2F49] transition-colors"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-4 w-4" />
                   <span>{taskTab === 'DAILY' && dailySubTab === 'OTHER' ? '야간등록' : '등록'}</span>
                 </button>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-0.5">
-            <button
-              onClick={() => {
-                const myName = String(currentUser?.name || '').trim().toLowerCase();
-                const pending = tasks.filter(t => t.status !== 'COMPLETED' && t.task_type !== 'DAILY_OTHER' && (
-                  !myName ||
-                  (t.assigned_names || []).some(name => name.trim().toLowerCase() === myName) ||
-                  (t.day_workers || []).some(name => name.trim().toLowerCase() === myName) ||
-                  (t.night_workers || []).some(name => name.trim().toLowerCase() === myName)
-                ));
-                setMyAssignedTasks(pending);
-                setIsAlertOpen(true);
-              }}
-              className="col-span-2 sm:col-span-1 flex items-center justify-center space-x-1.5 bg-amber-50 text-amber-900 border border-amber-300 px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-amber-100 transition h-8 shrink-0"
-            >
-              <Bell className="h-3.5 w-3.5 text-amber-600 animate-pulse shrink-0" />
-              <span className="truncate">미완료 알림 ({myAssignedTasks.length})</span>
-            </button>
-
-            <div className="col-span-2 sm:col-span-auto bg-[#F5F6F8] p-1 rounded-lg border border-[#E2E5E9] grid grid-cols-4 gap-1 h-8 items-center shrink-0">
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-1">
+            {([['DAILY', '일일업무'], ['WEEKLY', '주간업무'], ['CABIN', 'CABIN']] as const).map(([key, label]) => (
               <button
-                onClick={() => { setTaskTab('DAILY'); setSelectedTaskIds([]); }}
-                className={`px-2.5 py-0.5 text-xs font-semibold rounded-md text-center transition ${taskTab === 'DAILY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
+                key={key}
+                onClick={() => { setTaskTab(key); setSelectedTaskIds([]); }}
+                className={`h-9 rounded-lg text-xs font-bold text-center transition ${taskTab === key ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
               >
-                일일업무
+                {label}
               </button>
-              <button
-                onClick={() => { setTaskTab('WEEKLY'); setSelectedTaskIds([]); }}
-                className={`px-2.5 py-0.5 text-xs font-semibold rounded-md text-center transition ${taskTab === 'WEEKLY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
-              >
-                주간업무
-              </button>
-              <button
-                onClick={() => { setTaskTab('CABIN'); setSelectedTaskIds([]); }}
-                className={`px-2.5 py-0.5 text-xs font-semibold rounded-md flex items-center justify-center gap-1 transition ${taskTab === 'CABIN' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
-              >
-                <Home className="h-3 w-3 shrink-0" />
-                <span>CABIN</span>
-              </button>
-              <button
-                onClick={() => { setTaskTab('VEHICLE'); setSelectedTaskIds([]); }}
-                className={`px-2.5 py-0.5 text-xs font-semibold rounded-md flex items-center justify-center gap-1 transition ${taskTab === 'VEHICLE' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
-              >
-                <span>차량</span>
-              </button>
-            </div>
-            {taskTab === 'DAILY' && (
-              <button type="button" onClick={() => void fetchTasks()} disabled={isLoading}
-                className="col-span-2 sm:col-span-auto inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
-                <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-                {isLoading ? '불러오는 중...' : '일일업무 새로고침'}
-              </button>
-            )}
+            ))}
           </div>
         </div>
 
@@ -4195,38 +4109,35 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           <VehicleManagementPanel currentUser={currentUser} isAdmin={isAdmin} showCustomAlert={showCustomAlert} showCustomConfirm={showCustomConfirm} />
         ) : (
           <>
-        {(() => {
-          return (
-            <div className="bg-[#F8FAFC] border border-[#E2E5E9] rounded-xl p-2.5 space-y-2 text-xs shadow-2xs">
-              <div className="flex items-center space-x-3 flex-wrap gap-y-1">
-                <span className="font-bold text-[#243B5A] flex items-center gap-1">
-                  <Users className="h-3.5 w-3.5" /> 인원 현황:
-                </span>
-                <span>전체: <strong className="text-[#1F2937]">{activeUsers.length}명</strong></span>
-                <span>근무중: <strong className="text-emerald-600">{workingUsers.length}명 (Cabin 주간: {cabinDayWorkers.length}명, Cabin 야간: {cabinNightWorkers.length}명, 공정: {processWorkers.length}명)</strong></span>
-                <span>휴무: <strong className="text-blue-600">{offUsers.length}명</strong></span>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E5E9] pt-1.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-[#64748B]">
-                  <span className="font-semibold text-[#1F2937]">휴무자 명단:</span>
-                  {offUsers.length > 0 ? (
-                    <span className="text-blue-700 font-medium">{offUsers.map(u => u.name).join(', ')}</span>
-                  ) : (
-                    <span>없음</span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { setOffUserViewMode('TODAY_TOMORROW'); setOffUserSelectedDate(todayForUserStatus); setIsOffUserModalOpen(true); }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#243B5A] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#243B5A] transition-colors hover:bg-[#F5F6F8]"
-                >
-                  <CalendarIcon className="h-3.5 w-3.5" /> 휴무자 조회
-                </button>
-              </div>
+        <details className="group rounded-xl border border-[#E2E5E9] bg-[#F8FAFC] text-xs shadow-2xs">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span className="flex items-center gap-1 font-bold text-[#243B5A]"><Users className="h-3.5 w-3.5" /> 인원 현황</span>
+              <span>근무 <strong className="text-emerald-600">{workingUsers.length}</strong></span>
+              <span>휴무 <strong className="text-blue-600">{offUsers.length}</strong></span>
+              <span className="text-[#94A3B8]">전체 {activeUsers.length}</span>
+            </span>
+            <ChevronDown className="h-4 w-4 shrink-0 text-[#64748B] transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-2 border-t border-[#E2E5E9] px-3 py-2.5">
+            <div className="text-[11px] text-[#475569]">
+              근무중 {workingUsers.length}명 (Cabin 주간 {cabinDayWorkers.length} · Cabin 야간 {cabinNightWorkers.length} · 공정 {processWorkers.length})
             </div>
-          );
-        })()}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-[#64748B]">
+                <span className="font-semibold text-[#1F2937]">휴무자:</span>
+                {offUsers.length > 0 ? <span className="font-medium text-blue-700">{offUsers.map(u => u.name).join(', ')}</span> : <span>없음</span>}
+              </div>
+              <button
+                type="button"
+                onClick={() => { setOffUserViewMode('TODAY_TOMORROW'); setOffUserSelectedDate(todayForUserStatus); setIsOffUserModalOpen(true); }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#243B5A] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#243B5A] transition-colors hover:bg-[#F5F6F8]"
+              >
+                <CalendarIcon className="h-3.5 w-3.5" /> 휴무자 조회
+              </button>
+            </div>
+          </div>
+        </details>
 
         {isOffUserModalOpen && (() => {
           const today = todayForUserStatus;
@@ -4439,7 +4350,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
         {(taskTab === 'WEEKLY' || taskTab === 'DAILY' || taskTab === 'CABIN') && isAdmin && (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#E2E5E9] bg-white/70 px-3 py-2 text-[11px] text-[#64748B]">
-            <span>업무를 선택하면 화면 하단에 작업 메뉴가 표시됩니다.</span>
+            <span>{selectedTaskIds.length > 0 ? `${selectedTaskIds.length}개 선택됨 · 하단 메뉴에서 작업` : '업무를 선택하면 하단에 작업 메뉴가 표시됩니다.'}</span>
             <label className="flex shrink-0 items-center gap-1.5 font-semibold text-[#243B5A]">
               <input type="checkbox" checked={filteredTasks.length > 0 && filteredTasks.every((task) => selectedTaskIds.includes(task.id))} onChange={(e) => handleSelectAllVisible(e.target.checked)} className="accent-[#243B5A]" />
               전체 선택
@@ -5696,8 +5607,8 @@ const canChangeStatus =
         )}
 
         {isModalOpen && (isAdmin || formData.task_type === 'DAILY_OTHER') && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4">
-            <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-[0_12px_32px_rgba(15,23,42,0.18)] space-y-4 border border-[#E2E5E9] max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4">
+            <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-[0_12px_32px_rgba(15,23,42,0.18)] space-y-4 border border-[#E2E5E9] max-h-[94dvh] sm:max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-3">
                 <h3 className="text-sm font-bold text-[#243B5A]">
                   {formData.task_type === 'CABIN' ? `CABIN 근무 등록/수정 (${formData.category || '호선미정'})` : '업무 등록/수정'}
@@ -5923,7 +5834,13 @@ const canChangeStatus =
                               선택한 날짜·시간대에 다른 일일업무로 배정되지 않은 공정인원입니다. 운영·관리 파트, 휴무자 및 CABIN 주간·야간 인원은 제외합니다. 종일 업무는 오전·오후 모두 배정된 것으로 계산합니다.
                             </p>
                             <div className="mt-1.5 text-[11px] leading-relaxed text-[#1F2937] break-words">
-                              {unassignedWorkersForForm.length > 0 ? unassignedWorkersForForm.join(', ') : '미배정 공정인원이 없습니다.'}
+                              {unassignedWorkersForForm.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {unassignedWorkersForForm.filter(name => !assignedList.includes(name)).map(name => (
+                                    <button key={name} type="button" onClick={() => handleAddWorkerSingle('ASSIGNED', name)} className="rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#243B5A] active:bg-amber-100">+ {name}</button>
+                                  ))}
+                                </div>
+                              ) : '미배정 공정인원이 없습니다.'}
                             </div>
                           </div>
                         )}
@@ -5932,6 +5849,9 @@ const canChangeStatus =
                   </>
                 )}
 
+                <details open={qrScanEnabled || requireAllAssigneesConsent} className="rounded-xl border border-[#E2E5E9] bg-white">
+                  <summary className="cursor-pointer list-none px-3 py-2.5 text-xs font-bold text-[#243B5A] [&::-webkit-details-marker]:hidden">추가 옵션 (QR SCAN · 전원 동의)</summary>
+                  <div className="space-y-2 p-2">
                 {formData.task_type === 'DAILY' && (
                   <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-1.5">
                     <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-blue-900">
@@ -5956,6 +5876,9 @@ const canChangeStatus =
                     체크하면 배정된 모든 인원이 각각 동의해야 대기·진행중·완료 상태로 변경됩니다. 체크하지 않으면 기존 방식과 동일합니다.
                   </p>
                 </div>
+
+                  </div>
+                </details>
 
                 <div>
                   <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">상세 설명 / 업무 내용</label>
@@ -6026,9 +5949,9 @@ const canChangeStatus =
                   </div>
                 )}
 
-                <div className="flex justify-end space-x-2 pt-3 border-t border-[#E2E5E9]">
-                  <button type="button" onClick={() => setIsModalOpen(false)} className="px-3.5 py-1.5 text-xs border border-[#E2E5E9] rounded-lg font-semibold hover:bg-[#F5F6F8]">취소</button>
-                  <button type="submit" className="px-4 py-1.5 text-xs bg-[#243B5A] text-white rounded-lg font-semibold hover:bg-[#1B2F49] transition-colors">저장</button>
+                <div className="sticky bottom-0 -mx-4 -mb-4 flex gap-2 border-t border-[#E2E5E9] bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:-mx-5 sm:-mb-5 sm:px-5">
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="h-11 flex-1 rounded-lg border border-[#E2E5E9] text-sm font-semibold hover:bg-[#F5F6F8]">취소</button>
+                  <button type="submit" className="h-11 flex-[2] rounded-lg bg-[#243B5A] text-sm font-bold text-white hover:bg-[#1B2F49] transition-colors">저장</button>
                 </div>
               </form>
             </div>

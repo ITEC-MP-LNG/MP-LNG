@@ -41,7 +41,8 @@ export async function GET(request: NextRequest) {
         join_date,
         career_start_date,
         work_status,
-        must_change_password
+        must_change_password,
+        is_suspended
       `)
       .eq('id', session.sub)
       .maybeSingle();
@@ -54,7 +55,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if (!data || data.department === '퇴사자') {
+    if (!data || data.department === '퇴사자' || data.is_suspended) {
       const response = NextResponse.json(
         { success: false, error: '사용할 수 없는 계정입니다.' },
         { status: 401 }

@@ -21,7 +21,8 @@ import {
   Bell,
   Home,
   Ship,
-  CarFront
+  CarFront,
+  Menu
 } from 'lucide-react';
 
 import { supabase } from '@/lib/supabase';
@@ -34,7 +35,7 @@ import {
   EducationRecord
 } from '@/lib/types';
 
-import WorkManagement from '@/components/WorkManagement';
+import WorkManagement, { AdminVehicleManagement } from '@/components/WorkManagement';
 import WorkManagementEmployee from '@/components/WorkManagementEmployee';
 import VehicleManagementEmployee from '@/components/VehicleManagementEmployee';
 import MaterialManagement from '@/components/MaterialManagement';
@@ -44,6 +45,7 @@ import HRManagement from '@/components/HRManagement';
 import ShipInfo from '@/components/ShipInfo';
 import ShipLocationEmployee from '@/components/ShipLocationEmployee';
 import NoticeBoard from '@/components/NoticeBoard';
+import { useAppDialog } from '@/components/AppDialog';
 
 function calculateCareerDetails(startDateStr?: string) {
   if (!startDateStr) return null;
@@ -168,6 +170,7 @@ function CompactTimeSelect({
 }
 
 export default function MainPage() {
+  const appDialog = useAppDialog();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<ExtendedAppUser | null>(null);
   const noticeBoardUser = useMemo(() => {
@@ -206,6 +209,7 @@ export default function MainPage() {
 };
   const [showExitModal, setShowExitModal] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [pushSettingsOpen, setPushSettingsOpen] = useState(false);
   const [pushSettingsEnabled, setPushSettingsEnabled] = useState(true);
 const [pushSettingsHour, setPushSettingsHour] = useState('07');
@@ -269,7 +273,7 @@ const handleSavePushSettings = async () => {
   if (pushSettingsSaving || pushSettingsLoading) return;
 
   if (!pushNotificationTitle.trim() || !pushNotificationBody.trim()) {
-    alert('알림 제목과 내용을 입력해 주세요.');
+    appDialog.alert('입력 확인', '알림 제목과 내용을 입력해 주세요.');
     return;
   }
 
@@ -301,7 +305,8 @@ const handleSavePushSettings = async () => {
   } catch (error) {
     console.error('[Push Settings] 저장 오류:', error);
 
-    alert(
+    appDialog.alert(
+      '저장 실패',
       error instanceof Error
         ? error.message
         : '푸시 알림 설정 저장에 실패했습니다.'
@@ -595,6 +600,14 @@ useEffect(() => {
 
           const { data: appUserData } = await query.maybeSingle();
 
+          // 이미 로그인한 상태에서 정지된 계정은 다시 들어올 때 로그아웃
+          if (appUserData?.is_suspended) {
+            await supabase.auth.signOut();
+            localStorage.removeItem('currentUser');
+            router.replace('/login');
+            return;
+          }
+
           if (appUserData) {
             targetUser = {
               id: appUserData.id,
@@ -621,11 +634,7 @@ if (!targetUser) {
 
         setCurrentUser(targetUser);
 
-         setMainTab(
-          String(targetUser.role || '').trim().toUpperCase() === 'ADMIN'
-            ? 'NOTICE'
-            : 'TASKS'
-        );
+        setMainTab('TASKS');
 
         const userKey = targetUser.id || targetUser.email || targetUser.name || 'guest';
         await checkUnreadNotices(String(userKey));
@@ -647,19 +656,19 @@ if (!targetUser) {
 
     if (mainTab === 'INVENTORY' && !hasLoadedInventoryRef.current) {
       fetchInventory();
-      fetchInventoryLogs();
+      // 이력은 관리자 화면에서만 사용
+      if (isAdmin) fetchInventoryLogs();
     } else if (mainTab === 'EDUCATION' && !hasLoadedEducationRef.current) {
       fetchEducations();
       fetchEducationRecords();
     }
-  }, [mainTab, currentUser, fetchInventory, fetchInventoryLogs, fetchEducations, fetchEducationRecords]);
+  }, [mainTab, currentUser, isAdmin, fetchInventory, fetchInventoryLogs, fetchEducations, fetchEducationRecords]);
 
   useEffect(() => {
     if (!currentUser) return;
 
     const userKey = currentUser.id || currentUser.email || currentUser.name || 'guest';
     let noticeCheckTimer: ReturnType<typeof setTimeout> | null = null;
-    let tasksRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let inventoryRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let educationRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -693,9 +702,6 @@ if (!targetUser) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => {
         if (document.hidden) return;
         setNavNewFlags(prev => ({ ...prev, TASKS: true }));
-        if (mainTabRef.current === 'TASKS') {
-          tasksRefreshTimer = schedule(tasksRefreshTimer, () => fetchTasks(currentUser));
-        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory' }, () => {
         if (document.hidden) return;
@@ -716,7 +722,6 @@ if (!targetUser) {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (noticeCheckTimer) clearTimeout(noticeCheckTimer);
-      if (tasksRefreshTimer) clearTimeout(tasksRefreshTimer);
       if (inventoryRefreshTimer) clearTimeout(inventoryRefreshTimer);
       if (educationRefreshTimer) clearTimeout(educationRefreshTimer);
       supabase.removeChannel(globalChannel as any);
@@ -886,7 +891,7 @@ if (!targetUser) {
       setAccountMenuOpen(false);
     } catch (error: any) {
       console.error('근무 상태 변경 실패:', error?.message || error);
-      window.alert(`근무 상태를 저장하지 못했습니다.\n${error?.message || 'app_users 권한 및 work_status 컬럼을 확인해주세요.'}`);
+      appDialog.alert('근무 상태 저장 실패', `근무 상태를 저장하지 못했습니다.\n${error?.message || 'app_users 권한 및 work_status 컬럼을 확인해주세요.'}`);
     }
   };
 
@@ -895,14 +900,19 @@ if (!targetUser) {
   const companyCareer = calculateCareerDetails(currentUser.join_date);
   const totalCareer = calculateCareerDetails(currentUser.career_start_date);
 
-  const menuItems = [
+  // 관리자: 자주 쓰는 3개는 하단에 바로, 나머지는 '더보기'
+  const adminMainItems = [
+    { id: 'TASKS', label: '업무', icon: ListTodo },
+    { id: 'INVENTORY', label: '자재', icon: Package },
+    { id: 'VEHICLE', label: '차량', icon: CarFront },
+  ];
+  const adminMoreItems = [
     { id: 'NOTICE', label: '게시판', icon: Bell },
-    { id: 'TASKS', label: '업무 현황', icon: ListTodo },
-    { id: 'INVENTORY', label: '자재/소모성', icon: Package },
     { id: 'SHIP', label: '호선 현황', icon: Anchor },
     { id: 'EDUCATION', label: '교육 & EVENT', icon: GraduationCap },
     { id: 'HR', label: '인사 관리', icon: Users },
   ];
+  const menuItems = [...adminMainItems, ...adminMoreItems];
 
   const employeeMenuItems = [
   { id: 'TASKS', label: '업무', icon: ListTodo },
@@ -925,11 +935,12 @@ const desktopMenuItems = isAdmin
   : employeeMenuItems;
 
 const bottomMenuItems = isAdmin
-  ? menuItems
+  ? adminMainItems
   : employeeBottomMenuItems;
 
   return (
     <div className="min-h-screen bg-[#F5F6F8] text-[#1F2937] flex flex-col pb-20 md:pb-0 font-sans relative">
+      {appDialog.dialog}
       <header className="bg-white border-b border-[#E2E5E9] sticky top-0 z-30 shadow-2xs">
         <div className="max-w-full mx-auto px-2 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
@@ -1096,6 +1107,10 @@ const bottomMenuItems = isAdmin
             )
           )}
 
+  {mainTab === 'VEHICLE' && isAdmin && (
+            <AdminVehicleManagement currentUser={currentUser} />
+          )}
+
   {mainTab === 'VEHICLE' && !isAdmin && (
             <VehicleManagementEmployee
               currentUser={currentUser}
@@ -1178,7 +1193,7 @@ const bottomMenuItems = isAdmin
           return (
             <button
               key={item.id}
-              onClick={() => { setMainTab(item.id as any); markNavigationAsRead(item.id); }}
+              onClick={() => { setMainTab(item.id as any); markNavigationAsRead(item.id); setMoreMenuOpen(false); }}
               className={`flex-1 flex flex-col items-center justify-center py-1.5 px-0.5 rounded-lg transition min-w-0 ${
                 isActive ? 'text-[#243B5A] font-bold' : 'text-[#64748B] font-medium'
               }`}
@@ -1193,7 +1208,48 @@ const bottomMenuItems = isAdmin
             </button>
           );
         })}
+        {isAdmin && (
+          <button
+            type="button"
+            aria-expanded={moreMenuOpen}
+            onClick={() => setMoreMenuOpen(open => !open)}
+            className={`flex-1 flex flex-col items-center justify-center py-1.5 px-0.5 rounded-lg min-w-0 ${
+              adminMoreItems.some(item => item.id === mainTab) ? 'text-[#243B5A] font-bold' : 'text-[#64748B] font-medium'
+            }`}
+          >
+            <Menu className="h-5 w-5 mb-1 shrink-0" />
+            <span className="flex items-center gap-1 text-[10px] sm:text-[11px] leading-tight">
+              더보기
+              {adminMoreItems.some(item => navNewFlags[item.id]) && <span className="text-[8px] font-black text-red-600">N</span>}
+            </span>
+          </button>
+        )}
       </nav>
+
+      {isAdmin && moreMenuOpen && (
+        <div className="md:hidden">
+          <button type="button" aria-label="더보기 닫기" onClick={() => setMoreMenuOpen(false)} className="fixed inset-0 z-[45] bg-slate-900/30" />
+          <div className="fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-[46] grid grid-cols-2 gap-2 rounded-2xl border border-[#E2E5E9] bg-white p-3 shadow-xl">
+            {adminMoreItems.map(item => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => { setMainTab(item.id as any); markNavigationAsRead(item.id); setMoreMenuOpen(false); }}
+                  className={`flex min-h-16 items-center gap-2 rounded-xl border px-3 text-sm font-bold ${
+                    mainTab === item.id ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] text-[#1F2937]'
+                  }`}
+                >
+                  <Icon className="h-5 w-5 shrink-0" />
+                  <span>{item.label}</span>
+                  {navNewFlags[item.id] && <span className="text-[9px] font-black text-red-600">N</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {showExitModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">

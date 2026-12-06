@@ -1,16 +1,13 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, CarFront, Loader2, MapPin, ParkingSquare, RefreshCw } from 'lucide-react';
+import { CarFront, ChevronDown, History, Loader2, Map as MapIcon, MapPin, ParkingSquare, RefreshCw, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import VehicleParkingMap, { MapPin as Pin, MapPoint } from '@/components/VehicleParkingMap';
 
-type VehicleRow = {
-  id: string;
-  vehicle_number: string;
-  created_at?: string;
-};
+type VehicleRow = { id: string; vehicle_number: string };
 
-type VehicleUsageRow = {
+type UsageRow = {
   id: string;
   vehicle_id: string;
   vehicle_number: string;
@@ -21,396 +18,424 @@ type VehicleUsageRow = {
   purpose: string | null;
   is_parked: boolean;
   parking_remarks: string | null;
-  parking_updated_by_id?: string | null;
-  parking_updated_by_name?: string | null;
-  created_at?: string;
-};
-
-type DriverRow = {
-  id: string;
-  name: string;
-  yard_cert_details?: Array<{ name?: string }>;
-};
-
-type VehicleForm = {
-  destination: string;
-  purpose: string;
-  parkingPlace: string;
-  parkNow: boolean;
+  parking_map_x: number | null;
+  parking_map_y: number | null;
 };
 
 type Props = {
   currentUser: { id: string; name: string; role?: string } | null;
 };
 
-const EMPTY_FORM: VehicleForm = {
-  destination: '',
-  purpose: '',
-  parkingPlace: '',
-  parkNow: false,
-};
+const SELECT_USAGE = 'id, vehicle_id, vehicle_number, user_id, user_name, used_at, destination, purpose, is_parked, parking_remarks, parking_map_x, parking_map_y';
 
-const SELECT_USAGE = 'id, vehicle_id, vehicle_number, user_id, user_name, used_at, destination, purpose, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, created_at';
+// 최근 N건만 조회합니다 (이력이 쌓여도 호출량이 늘지 않도록).
+const USAGE_LIMIT = 150;
+
+// 자주 쓰는 항목 칩. 현장에 맞게 자유롭게 수정하세요.
+const DEFAULT_DESTINATIONS = ['야드', '사무실', '외부 업체', '항만'];
+const DEFAULT_PURPOSES = ['현장 점검', '자재 운반', '인원 이동', '업무 출장'];
+
+// 주차 구역 바로가기(선택). 예: { name: 'A동 앞', x: 0.32, y: 0.41 }  — 비워두면 칩이 표시되지 않습니다.
+const PARKING_ZONES: Array<{ name: string; x: number; y: number }> = [];
+
+const todayKey = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD
 
 export default function VehicleManagementEmployee({ currentUser }: Props) {
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
-  const [usageRows, setUsageRows] = useState<VehicleUsageRow[]>([]);
-  const [drivers, setDrivers] = useState<DriverRow[]>([]);
-  const [forms, setForms] = useState<Record<string, VehicleForm>>({});
-  const [safetyChecked, setSafetyChecked] = useState(false);
+  const [usageRows, setUsageRows] = useState<UsageRow[]>([]);
+  const [eligible, setEligible] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [savingVehicleId, setSavingVehicleId] = useState('');
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'warning'; message: string } | null>(null);
+
+  const [safetyOk, setSafetyOk] = useState(false);
+  const [showMap, setShowMap] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [startFor, setStartFor] = useState<VehicleRow | null>(null);
+  const [parkFor, setParkFor] = useState<UsageRow | null>(null);
 
   const currentId = String(currentUser?.id || '');
   const currentName = String(currentUser?.name || '').trim();
 
-  const notify = useCallback((message: string, type: 'success' | 'error' | 'warning' = 'success') => {
-    setNotice({ message, type });
-  }, []);
+  const notify = useCallback((message: string, type: 'success' | 'error' | 'warning' = 'success') => setNotice({ message, type }), []);
 
-  const loadVehicleData = useCallback(async () => {
+  // 안전 안내 확인은 하루 한 번만 (기기에 저장)
+  useEffect(() => {
+    try { if (localStorage.getItem('vehicleSafetyOk') === todayKey()) setSafetyOk(true); } catch { /* ignore */ }
+  }, []);
+  const confirmSafety = (checked: boolean) => {
+    setSafetyOk(checked);
+    try { if (checked) localStorage.setItem('vehicleSafetyOk', todayKey()); else localStorage.removeItem('vehicleSafetyOk'); } catch { /* ignore */ }
+  };
+
+  const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [vehicleResult, usageResult, driverResult] = await Promise.all([
-        supabase
-          .from('work_vehicles')
-          .select('id, vehicle_number, created_at')
-          .order('vehicle_number', { ascending: true }),
-        supabase
-          .from('work_vehicle_usage')
-          .select(SELECT_USAGE)
-          .order('used_at', { ascending: false }),
-        supabase
-          .from('app_users')
-          .select('id, name, yard_cert_details'),
+      const [vehicleResult, usageResult] = await Promise.all([
+        supabase.from('work_vehicles').select('id, vehicle_number').order('vehicle_number', { ascending: true }),
+        supabase.from('work_vehicle_usage').select(SELECT_USAGE).order('used_at', { ascending: false }).limit(USAGE_LIMIT),
       ]);
-
       if (vehicleResult.error) throw vehicleResult.error;
       if (usageResult.error) throw usageResult.error;
-      if (driverResult.error) throw driverResult.error;
-
       setVehicles((vehicleResult.data || []) as VehicleRow[]);
-      setUsageRows((usageResult.data || []) as VehicleUsageRow[]);
-      setDrivers(((driverResult.data || []) as any[]).map((row) => ({
-        id: String(row.id),
-        name: String(row.name || ''),
-        yard_cert_details: Array.isArray(row.yard_cert_details) ? row.yard_cert_details : [],
-      })));
+      setUsageRows((usageResult.data || []) as UsageRow[]);
+
+      // 전체 직원 목록 대신 "내 정보 1건"만 조회해서 자격을 확인합니다.
+      let me: any = null;
+      if (currentId) {
+        const byId = await supabase.from('app_users').select('id, name, yard_cert_details, is_suspended').eq('id', currentId).maybeSingle();
+        me = byId.data || null;
+      }
+      if (!me && currentName) {
+        const byName = await supabase.from('app_users').select('id, name, yard_cert_details, is_suspended').eq('name', currentName).limit(1);
+        me = (byName.data || [])[0] || null;
+      }
+      const certs: Array<{ name?: string }> = Array.isArray(me?.yard_cert_details) ? me.yard_cert_details : [];
+      setEligible(Boolean(me && !me.is_suspended && certs.some((c) => String(c?.name || '').replace(/\s/g, '').includes('작업용차량운전자교육'))));
     } catch (error: any) {
       notify(`차량 정보를 불러오지 못했습니다. ${error?.message || ''}`, 'error');
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [currentId, currentName, notify]);
 
-  useEffect(() => {
-    void loadVehicleData();
-  }, [loadVehicleData]);
+  useEffect(() => { void load(); }, [load]);
 
-  const isEligibleDriver = useMemo(() => drivers.some((driver) => {
-    const matchesUser = (currentId && driver.id === currentId)
-      || (currentName && driver.name.trim() === currentName);
-    const hasTraining = (driver.yard_cert_details || []).some((cert) =>
-      String(cert?.name || '').replace(/\s/g, '').includes('작업용차량운전자교육')
-    );
-    return Boolean(matchesUser && hasTraining);
-  }), [drivers, currentId, currentName]);
-
-  // 차량별 가장 최근 사용 이력만 현재 상태 판정에 사용합니다.
-  const latestUsageByVehicle = useMemo(() => {
-    const latest = new Map<string, VehicleUsageRow>();
-    [...usageRows]
-      .sort((a, b) => String(b.used_at).localeCompare(String(a.used_at)))
-      .forEach((row) => {
-        if (!latest.has(row.vehicle_id)) latest.set(row.vehicle_id, row);
-      });
-    return latest;
+  // 차량별 최신 사용 기록 + 마지막으로 알려진 주차 좌표
+  const byVehicle = useMemo(() => {
+    const map = new Map<string, { latest: UsageRow; lastPos: MapPoint | null; lastPosRow: UsageRow | null }>();
+    usageRows.forEach((row) => { // usageRows 는 최신순
+      const entry = map.get(row.vehicle_id);
+      const hasPos = row.parking_map_x != null && row.parking_map_y != null;
+      if (!entry) map.set(row.vehicle_id, { latest: row, lastPos: hasPos ? { x: row.parking_map_x!, y: row.parking_map_y! } : null, lastPosRow: hasPos ? row : null });
+      else if (!entry.lastPos && hasPos) { entry.lastPos = { x: row.parking_map_x!, y: row.parking_map_y! }; entry.lastPosRow = row; }
+    });
+    return map;
   }, [usageRows]);
 
-  const updateForm = (vehicleId: string, patch: Partial<VehicleForm>) => {
-    setForms((previous) => ({
-      ...previous,
-      [vehicleId]: { ...(previous[vehicleId] || EMPTY_FORM), ...patch },
-    }));
-  };
+  const isMine = (row: UsageRow) => (row.user_id && row.user_id === currentId) || row.user_name.trim() === currentName;
 
-  const registerVehicle = async (vehicle: VehicleRow) => {
-    const form = forms[vehicle.id] || EMPTY_FORM;
+  // 최근 내가 입력한 장소/목적 (칩으로 재사용)
+  const recent = useMemo(() => {
+    const dest: string[] = [];
+    const purp: string[] = [];
+    usageRows.filter(isMine).forEach((row) => {
+      if (row.destination && !dest.includes(row.destination) && dest.length < 4) dest.push(row.destination);
+      if (row.purpose && !purp.includes(row.purpose) && purp.length < 4) purp.push(row.purpose);
+    });
+    return { dest, purp };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usageRows, currentId, currentName]);
 
-    if (!safetyChecked) {
-      notify('과속 및 일방통행 안내를 확인한 뒤 등록할 수 있습니다.', 'warning');
-      return;
-    }
-    if (!currentUser || !currentId || !currentName) {
-      notify('로그인 사용자 정보를 확인할 수 없습니다.', 'error');
-      return;
-    }
-    if (!isEligibleDriver) {
-      notify('작업용차량운전자교육 자격이 확인된 직원만 차량을 사용할 수 있습니다.', 'warning');
-      return;
-    }
-    if (!form.destination.trim() || !form.purpose.trim()) {
-      notify('사용장소와 사용목적을 입력해주세요.', 'warning');
-      return;
-    }
-    if (form.parkNow && !form.parkingPlace.trim()) {
-      notify('주차를 선택한 경우 주차장소를 입력해주세요.', 'warning');
-      return;
-    }
+  const allPins: Pin[] = useMemo(() => {
+    const pins: Pin[] = [];
+    vehicles.forEach((vehicle) => {
+      const entry = byVehicle.get(vehicle.id);
+      if (!entry?.lastPos) return;
+      pins.push({ id: vehicle.id, x: entry.lastPos.x, y: entry.lastPos.y, vehicleNumber: vehicle.vehicle_number, muted: !entry.latest.is_parked });
+    });
+    return pins;
+  }, [vehicles, byVehicle]);
 
-    const latest = latestUsageByVehicle.get(vehicle.id);
-    if (latest && !latest.is_parked) {
-      notify(`이미 운행 중인 차량입니다. 현재 운전자: ${latest.user_name}`, 'warning');
-      return;
-    }
-
-    setSavingVehicleId(vehicle.id);
+  // ── 사용 시작 ──
+  const startUsage = async (vehicle: VehicleRow, destination: string, purpose: string) => {
+    if (!currentId || !currentName) return notify('로그인 사용자 정보를 확인할 수 없습니다.', 'error');
+    setBusy(true);
     try {
-      const now = new Date().toISOString();
-      const payload = {
+      // 동시에 다른 사람이 시작했는지 최종 확인 (1건 조회)
+      const check = await supabase.from('work_vehicle_usage').select('id, is_parked, user_name').eq('vehicle_id', vehicle.id).order('used_at', { ascending: false }).limit(1);
+      const top = (check.data || [])[0] as { is_parked: boolean; user_name: string } | undefined;
+      if (top && !top.is_parked) {
+        notify(`이미 운행 중인 차량입니다. 현재 운전자: ${top.user_name}`, 'warning');
+        setStartFor(null);
+        await load();
+        return;
+      }
+      const { data, error } = await supabase.from('work_vehicle_usage').insert({
         vehicle_id: vehicle.id,
         vehicle_number: vehicle.vehicle_number,
         user_id: currentId,
         user_name: currentName,
-        used_at: now,
+        used_at: new Date().toISOString(),
         mileage: null,
-        destination: form.destination.trim(),
-        purpose: form.purpose.trim(),
+        destination: destination.trim(),
+        purpose: purpose.trim(),
         maintenance_start_date: null,
         maintenance_end_date: null,
         is_business_trip: false,
-        is_parked: form.parkNow,
-        parking_remarks: form.parkNow ? form.parkingPlace.trim() : null,
-        ...(form.parkNow ? {
-          parking_updated_by_id: currentId,
-          parking_updated_by_name: currentName,
-          updated_at: now,
-        } : {}),
-      };
-
-      const { data, error } = await supabase
-        .from('work_vehicle_usage')
-        .insert(payload)
-        .select(SELECT_USAGE)
-        .single();
+        is_parked: false,
+        parking_remarks: null,
+      }).select(SELECT_USAGE).maybeSingle();
       if (error) throw error;
-
-      setUsageRows((previous) => [data as VehicleUsageRow, ...previous]);
-      setForms((previous) => ({ ...previous, [vehicle.id]: { ...EMPTY_FORM } }));
-      notify(form.parkNow ? '차량 사용 및 주차 상태를 등록했습니다.' : '차량 운행을 등록했습니다.');
+      if (data) setUsageRows((prev) => [data as UsageRow, ...prev]);
+      setStartFor(null);
+      notify(`${vehicle.vehicle_number} 사용을 시작했습니다.`);
     } catch (error: any) {
-      notify(`차량 등록에 실패했습니다. ${error?.message || ''}`, 'error');
+      notify(`사용 시작에 실패했습니다. ${error?.message || ''}`, 'error');
     } finally {
-      setSavingVehicleId('');
+      setBusy(false);
     }
   };
 
-  const parkVehicle = async (row: VehicleUsageRow, parkingPlace: string) => {
-    if (row.user_id !== currentId && row.user_name.trim() !== currentName) {
-      notify('차량을 등록한 운전자만 주차 처리할 수 있습니다.', 'warning');
-      return;
-    }
-    if (!parkingPlace.trim()) {
-      notify('주차장소를 입력해주세요.', 'warning');
-      return;
-    }
-
-    setSavingVehicleId(row.vehicle_id);
+  // ── 주차 (위치 + 메모 한 번에 저장) ──
+  const parkVehicle = async (row: UsageRow, point: MapPoint, remarks: string) => {
+    setBusy(true);
     try {
-      const now = new Date().toISOString();
-      const { data, error } = await supabase
-        .from('work_vehicle_usage')
-        .update({
-          is_parked: true,
-          parking_remarks: parkingPlace.trim(),
-          parking_updated_by_id: currentId || null,
-          parking_updated_by_name: currentName || null,
-          updated_at: now,
-        })
-        .eq('id', row.id)
-        .eq('is_parked', false)
-        .select(SELECT_USAGE)
-        .maybeSingle();
+      const { data, error } = await supabase.from('work_vehicle_usage').update({
+        is_parked: true,
+        parking_map_x: point.x,
+        parking_map_y: point.y,
+        parking_remarks: remarks.trim() || null,
+        parking_updated_by_id: currentId || null,
+        parking_updated_by_name: currentName || null,
+        updated_at: new Date().toISOString(),
+      }).eq('id', row.id).eq('is_parked', false).select(SELECT_USAGE).maybeSingle();
       if (error) throw error;
       if (!data) throw new Error('이미 주차 처리되었거나 변경된 차량입니다. 새로고침해주세요.');
-      setUsageRows((previous) => previous.map((item) => item.id === row.id ? data as VehicleUsageRow : item));
-      notify('주차 상태를 저장했습니다.');
+      setUsageRows((prev) => prev.map((item) => (item.id === row.id ? (data as UsageRow) : item)));
+      setParkFor(null);
+      notify(`${row.vehicle_number} 주차 위치를 저장했습니다.`);
     } catch (error: any) {
-      notify(`주차 처리에 실패했습니다. ${error?.message || ''}`, 'error');
+      notify(`주차 저장에 실패했습니다. ${error?.message || ''}`, 'error');
     } finally {
-      setSavingVehicleId('');
+      setBusy(false);
     }
   };
 
+  const noticeClass = notice?.type === 'error' ? 'border-red-200 bg-red-50 text-red-700' : notice?.type === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700';
+
   return (
-    <div className="w-full space-y-3 bg-[#F5F6F8] p-2 text-[#1F2937] sm:p-3">
-      <section className="overflow-hidden rounded-xl border border-[#E2E5E9] bg-white">
-        <div className="border-b border-[#E2E5E9] px-3 py-2">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#243B5A]">
-            <CarFront className="h-4 w-4" /> 차량 안전 안내
-          </h2>
-          <p className="mt-1 text-[11px] text-[#64748B]">안내 그림을 확인하고 과속 및 일방통행 준수사항에 체크해주세요.</p>
+    <div className="w-full space-y-3 bg-[#F5F6F8] p-2 pb-24 text-[#1F2937] sm:p-3">
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h2 className="flex items-center gap-2 text-base font-bold text-[#243B5A]"><CarFront className="h-5 w-5" /> 차량</h2>
+        <div className="flex gap-1.5">
+          <button type="button" onClick={() => setShowMap((v) => !v)} className={`flex h-9 items-center gap-1 rounded-lg border px-3 text-xs font-bold ${showMap ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#243B5A]'}`}>
+            <MapIcon className="h-4 w-4" /> 지도
+          </button>
+          <button type="button" onClick={() => void load()} disabled={loading} className="flex h-9 items-center gap-1 rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-bold text-[#475569] disabled:opacity-50">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+          </button>
         </div>
-        <div className="bg-white p-2">
-         <img
-  src="/yard_road.png"
-  alt="사업장 차량 운행 및 과속·일방통행 안전 안내"
-  className="block h-auto max-h-[70vh] w-full max-w-full rounded-lg object-contain"
-/>
-        </div>
-        <label className="flex cursor-pointer items-start gap-2 border-t border-[#E2E5E9] bg-[#F8FAFC] px-3 py-3 text-xs font-semibold text-[#243B5A]">
-          <input
-            type="checkbox"
-            checked={safetyChecked}
-            onChange={(event) => setSafetyChecked(event.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-[#243B5A]"
-          />
-          <span>과속 및 일방통행 안내를 확인했고 안전수칙을 준수하겠습니다.</span>
-        </label>
-      </section>
+      </div>
 
       {notice && (
-        <div role="status" className={`rounded-lg border px-3 py-2 text-xs ${notice.type === 'error' ? 'border-red-200 bg-red-50 text-red-700' : notice.type === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>
-          {notice.message}
+        <div role="status" className={`flex items-start justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${noticeClass}`}>
+          <span>{notice.message}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="닫기"><X className="h-3.5 w-3.5" /></button>
         </div>
       )}
 
-      <section className="space-y-2">
-        <div className="flex items-center justify-between gap-2 px-1">
-          <div>
-            <h2 className="text-sm font-bold text-[#243B5A]">사용 가능 차량</h2>
-            <p className="text-[11px] text-[#64748B]">차량을 선택하는 별도 창 없이 각 차량 아래에서 바로 입력합니다.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadVehicleData()}
-            disabled={loading}
-            className="flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#E2E5E9] bg-white px-2 text-[11px] font-semibold text-[#475569] disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-            새로고침
-          </button>
-        </div>
+      {showMap && (
+        <section className="space-y-1.5 rounded-xl border border-[#E2E5E9] bg-white p-2">
+          <VehicleParkingMap pins={allPins} />
+          <p className="px-1 text-[11px] text-[#64748B]">흐린 배지는 운행 중인 차량의 마지막 주차 위치입니다.</p>
+        </section>
+      )}
 
-        {loading ? (
+      {!eligible && !loading && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">작업용차량운전자교육 자격이 확인된 직원만 차량을 사용할 수 있습니다. (조회는 가능)</div>
+      )}
+
+      <section className="space-y-2">
+        {loading && vehicles.length === 0 ? (
           <div className="rounded-xl border border-[#E2E5E9] bg-white py-10 text-center text-xs text-[#64748B]">차량 정보를 불러오는 중입니다.</div>
         ) : vehicles.length === 0 ? (
           <div className="rounded-xl border border-[#E2E5E9] bg-white py-10 text-center text-xs text-[#64748B]">등록된 차량이 없습니다. 관리자에게 문의해주세요.</div>
         ) : vehicles.map((vehicle) => {
-          const latest = latestUsageByVehicle.get(vehicle.id);
-          const isInUse = Boolean(latest && !latest.is_parked);
-          const isParked = Boolean(latest?.is_parked);
-          const statusLabel = isInUse ? '운행중' : isParked ? '주차' : '운행가능';
-          const form = forms[vehicle.id] || EMPTY_FORM;
-          const activeDriverOwns = Boolean(latest && !latest.is_parked && ((latest.user_id && latest.user_id === currentId) || latest.user_name.trim() === currentName));
-          const isSaving = savingVehicleId === vehicle.id;
-
+          const entry = byVehicle.get(vehicle.id);
+          const latest = entry?.latest;
+          const inUse = Boolean(latest && !latest.is_parked);
+          const mine = Boolean(latest && inUse && isMine(latest));
           return (
             <article key={vehicle.id} className="overflow-hidden rounded-xl border border-[#E2E5E9] bg-white shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5E9] bg-[#F8FAFC] px-3 py-2.5">
+              <div className="flex items-start justify-between gap-2 p-3">
                 <div className="min-w-0">
-                  <h3 className="truncate text-sm font-bold text-[#1F2937]">{vehicle.vehicle_number}</h3>
-                  <p className="mt-0.5 text-[11px] text-[#64748B]">운전자: {latest?.user_name || '-'}</p>
+                  <h3 className="truncate text-base font-bold">{vehicle.vehicle_number}</h3>
+                  {inUse ? (
+                    <p className="mt-1 text-xs text-[#475569]">
+                      <span className="font-semibold">{latest!.user_name}</span> · {latest!.destination || '-'}
+                      <span className="text-[#94A3B8]"> · {new Date(latest!.used_at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })}~</span>
+                    </p>
+                  ) : (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-[#64748B]">
+                      <MapPin className="h-3 w-3 shrink-0" />
+                      {latest?.parking_remarks || (entry?.lastPos ? '지도에 위치가 표시되어 있습니다' : '주차 위치 기록 없음')}
+                    </p>
+                  )}
                 </div>
-                <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${isInUse ? 'bg-amber-100 text-amber-800' : isParked ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-800'}`}>
-                  {statusLabel}
-                </span>
+                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${inUse ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{inUse ? '운행중' : '주차중'}</span>
               </div>
 
-              {isInUse ? (
-                <div className="space-y-2 p-3">
-                  <div className="grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
-                    <p className="flex items-center gap-1 text-[#475569]"><MapPin className="h-3.5 w-3.5 shrink-0" /> 사용장소: {latest?.destination || '-'}</p>
-                    <p className="text-[#475569]">목적: {latest?.purpose || '-'}</p>
-                  </div>
-                  {activeDriverOwns && (
-                    <InlineParkingForm
-                      disabled={!safetyChecked || isSaving}
-                      saving={isSaving}
-                      onSave={(place) => void parkVehicle(latest!, place)}
-                    />
-                  )}
-                  {!activeDriverOwns && <p className="text-[11px] text-[#64748B]">현재 운행 중인 차량입니다.</p>}
-                </div>
+              {inUse ? (
+                mine ? (
+                  <button type="button" onClick={() => setParkFor(latest!)} className="flex h-12 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47]">
+                    <ParkingSquare className="h-5 w-5" /> 주차하기
+                  </button>
+                ) : (
+                  <div className="border-t border-[#E2E5E9] px-3 py-2 text-[11px] text-[#64748B]">운전자만 주차 처리할 수 있습니다.</div>
+                )
               ) : (
-                <div className="space-y-2.5 p-3">
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                    <label className="space-y-1">
-                      <span className="block text-[11px] font-semibold text-[#475569]">사용장소</span>
-                      <input value={form.destination} onChange={(event) => updateForm(vehicle.id, { destination: event.target.value })} disabled={!safetyChecked || !isEligibleDriver || isSaving} placeholder="사용장소" className="w-full rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs outline-none focus:border-[#243B5A] disabled:bg-[#F1F5F9] disabled:text-[#94A3B8]" />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="block text-[11px] font-semibold text-[#475569]">사용목적</span>
-                      <input value={form.purpose} onChange={(event) => updateForm(vehicle.id, { purpose: event.target.value })} disabled={!safetyChecked || !isEligibleDriver || isSaving} placeholder="사용목적" className="w-full rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs outline-none focus:border-[#243B5A] disabled:bg-[#F1F5F9] disabled:text-[#94A3B8]" />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="block text-[11px] font-semibold text-[#475569]">주차장소</span>
-                      <input value={form.parkingPlace} onChange={(event) => updateForm(vehicle.id, { parkingPlace: event.target.value })} disabled={!safetyChecked || !isEligibleDriver || !form.parkNow || isSaving} placeholder="주차장소" className="w-full rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs outline-none focus:border-[#243B5A] disabled:bg-[#F1F5F9] disabled:text-[#94A3B8]" />
-                    </label>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#475569]">
-                      <input type="checkbox" checked={form.parkNow} onChange={(event) => updateForm(vehicle.id, { parkNow: event.target.checked })} disabled={!safetyChecked || !isEligibleDriver || isSaving} className="h-4 w-4 accent-[#243B5A]" />
-                      <ParkingSquare className="h-4 w-4" /> 주차 상태로 등록
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => void registerVehicle(vehicle)}
-                      disabled={!safetyChecked || !isEligibleDriver || isSaving || !currentUser}
-                      className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#243B5A] px-4 text-xs font-bold text-white hover:bg-[#1B2E47] disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                      등록
-                    </button>
-                  </div>
-                  {!isEligibleDriver && <p className="text-[11px] text-amber-700">작업용차량운전자교육 자격이 확인된 직원만 등록할 수 있습니다.</p>}
-                  {!safetyChecked && <p className="text-[11px] text-amber-700">상단 안전 안내 체크 후 입력 및 등록할 수 있습니다.</p>}
-                </div>
-              )}
-
-              {isParked && latest?.parking_remarks && (
-                <div className="border-t border-[#E2E5E9] px-3 py-2 text-[11px] text-[#64748B]">
-                  최근 주차장소: {latest.parking_remarks}
-                </div>
+                <button type="button" disabled={!eligible} onClick={() => setStartFor(vehicle)} className="flex h-12 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47] disabled:bg-slate-300">
+                  <CarFront className="h-5 w-5" /> 사용 시작
+                </button>
               )}
             </article>
           );
         })}
       </section>
 
-      <p className="px-1 text-[10px] leading-relaxed text-[#94A3B8]">차량 운전자 자격은 기존 작업용차량운전자교육 등록 정보를 확인합니다. 차량 등록 및 주차 기록은 기존 차량 사용 이력에 저장됩니다.</p>
+      <section className="overflow-hidden rounded-xl border border-[#E2E5E9] bg-white">
+        <button type="button" onClick={() => setShowHistory((v) => !v)} className="flex w-full items-center justify-between px-3 py-3 text-xs font-bold text-[#243B5A]">
+          <span className="flex items-center gap-1.5"><History className="h-4 w-4" /> 최근 사용내역</span>
+          <ChevronDown className={`h-4 w-4 transition-transform ${showHistory ? 'rotate-180' : ''}`} />
+        </button>
+        {showHistory && (
+          <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto border-t border-[#E2E5E9]">
+            {usageRows.slice(0, 20).map((row) => (
+              <div key={row.id} className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <div className="truncate font-bold text-slate-800">{row.vehicle_number} · {row.user_name}</div>
+                  <div className="mt-0.5 truncate text-slate-500">{new Date(row.used_at).toLocaleString('ko-KR')} · {row.destination || '-'}</div>
+                </div>
+                <span className={`shrink-0 rounded-full px-2 py-0.5 font-semibold ${row.is_parked ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>{row.is_parked ? '완료' : '운행중'}</span>
+              </div>
+            ))}
+            {usageRows.length === 0 && <p className="p-4 text-center text-xs text-slate-500">사용내역이 없습니다.</p>}
+          </div>
+        )}
+      </section>
+
+      {startFor && (
+        <StartSheet
+          vehicle={startFor}
+          busy={busy}
+          safetyOk={safetyOk}
+          onSafety={confirmSafety}
+          destChips={[...recent.dest, ...DEFAULT_DESTINATIONS.filter((d) => !recent.dest.includes(d))].slice(0, 6)}
+          purposeChips={[...recent.purp, ...DEFAULT_PURPOSES.filter((p) => !recent.purp.includes(p))].slice(0, 6)}
+          onClose={() => setStartFor(null)}
+          onSubmit={(destination, purpose) => void startUsage(startFor, destination, purpose)}
+        />
+      )}
+
+      {parkFor && (
+        <ParkSheet
+          row={parkFor}
+          busy={busy}
+          initial={byVehicle.get(parkFor.vehicle_id)?.lastPos || null}
+          others={allPins.filter((pin) => pin.id !== parkFor.vehicle_id && !pin.muted)}
+          onClose={() => setParkFor(null)}
+          onSubmit={(point, remarks) => void parkVehicle(parkFor, point, remarks)}
+        />
+      )}
     </div>
   );
 }
 
-function InlineParkingForm({
-  disabled,
-  saving,
-  onSave,
-}: {
-  disabled: boolean;
-  saving: boolean;
-  onSave: (place: string) => void;
-}) {
-  const [parkingPlace, setParkingPlace] = useState('');
+/* ───────── 공통 바텀시트 ───────── */
+function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: React.ReactNode; footer: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-dashed border-[#E2E5E9] pt-2 sm:flex-row">
-      <input
-        value={parkingPlace}
-        onChange={(event) => setParkingPlace(event.target.value)}
-        disabled={disabled}
-        placeholder="주차장소 입력"
-        className="min-w-0 flex-1 rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs outline-none focus:border-[#243B5A] disabled:bg-[#F1F5F9]"
-      />
-      <button
-        type="button"
-        onClick={() => onSave(parkingPlace)}
-        disabled={disabled || !parkingPlace.trim()}
-        className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-[#243B5A] bg-white px-3 text-xs font-bold text-[#243B5A] disabled:opacity-40"
-      >
-        <ParkingSquare className="h-3.5 w-3.5" /> 주차 완료
-      </button>
+    <div className="fixed inset-0 z-[70] flex items-end bg-black/50 md:items-center md:justify-center" onClick={onClose}>
+      <div className="flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-white md:max-w-lg md:rounded-2xl" onClick={(event) => event.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-[#E2E5E9] px-4 py-3">
+          <h3 className="text-sm font-bold text-[#243B5A]">{title}</h3>
+          <button type="button" onClick={onClose} aria-label="닫기" className="rounded-full p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+        </div>
+        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">{children}</div>
+        <div className="border-t border-[#E2E5E9] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">{footer}</div>
+      </div>
     </div>
+  );
+}
+
+function Chips({ items, value, onPick }: { items: string[]; value: string; onPick: (v: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((item) => (
+        <button key={item} type="button" onClick={() => onPick(item)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${value === item ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>{item}</button>
+      ))}
+    </div>
+  );
+}
+
+/* ───────── 사용 시작 ───────── */
+function StartSheet({ vehicle, busy, safetyOk, onSafety, destChips, purposeChips, onClose, onSubmit }: {
+  vehicle: VehicleRow; busy: boolean; safetyOk: boolean; onSafety: (checked: boolean) => void;
+  destChips: string[]; purposeChips: string[]; onClose: () => void; onSubmit: (destination: string, purpose: string) => void;
+}) {
+  const [destination, setDestination] = useState('');
+  const [purpose, setPurpose] = useState('');
+  const [showGuide, setShowGuide] = useState(false);
+  const ready = safetyOk && destination.trim() && purpose.trim();
+
+  return (
+    <Sheet
+      title={`${vehicle.vehicle_number} 사용 시작`}
+      onClose={onClose}
+      footer={
+        <button type="button" disabled={!ready || busy} onClick={() => onSubmit(destination, purpose)} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#243B5A] text-sm font-bold text-white disabled:opacity-40">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <CarFront className="h-4 w-4" />} 사용 시작
+        </button>
+      }
+    >
+      <div className="space-y-2">
+        <p className="text-xs font-bold text-[#475569]">사용장소</p>
+        <Chips items={destChips} value={destination} onPick={setDestination} />
+        <input value={destination} onChange={(event) => setDestination(event.target.value)} placeholder="직접 입력" className="w-full rounded-lg border border-[#E2E5E9] px-3 py-2.5 text-sm outline-none focus:border-[#243B5A]" />
+      </div>
+      <div className="space-y-2">
+        <p className="text-xs font-bold text-[#475569]">사용목적</p>
+        <Chips items={purposeChips} value={purpose} onPick={setPurpose} />
+        <input value={purpose} onChange={(event) => setPurpose(event.target.value)} placeholder="직접 입력" className="w-full rounded-lg border border-[#E2E5E9] px-3 py-2.5 text-sm outline-none focus:border-[#243B5A]" />
+      </div>
+
+      <div className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC]">
+        <label className="flex cursor-pointer items-start gap-2 px-3 py-3 text-xs font-semibold text-[#243B5A]">
+          <input type="checkbox" checked={safetyOk} onChange={(event) => onSafety(event.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#243B5A]" />
+          <span>과속 및 일방통행 안내를 확인했고 안전수칙을 준수하겠습니다. <span className="font-normal text-[#94A3B8]">(오늘 하루 유지)</span></span>
+        </label>
+        <button type="button" onClick={() => setShowGuide((v) => !v)} className="w-full border-t border-[#E2E5E9] px-3 py-2 text-left text-[11px] font-bold text-[#64748B]">
+          {showGuide ? '안내 그림 접기' : '안내 그림 보기'}
+        </button>
+        {/* 눌렀을 때만 이미지 로드 → 전송량 절약 */}
+        {showGuide && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src="/yard_road.webp" alt="사업장 차량 운행 및 과속·일방통행 안전 안내" className="block h-auto w-full rounded-b-lg" />
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/* ───────── 주차하기 (지도) ───────── */
+function ParkSheet({ row, busy, initial, others, onClose, onSubmit }: {
+  row: UsageRow; busy: boolean; initial: MapPoint | null; others: Pin[]; onClose: () => void; onSubmit: (point: MapPoint, remarks: string) => void;
+}) {
+  const [point, setPoint] = useState<MapPoint | null>(initial);
+  const [remarks, setRemarks] = useState('');
+
+  return (
+    <Sheet
+      title={`${row.vehicle_number} 주차`}
+      onClose={onClose}
+      footer={
+        <button type="button" disabled={!point || busy} onClick={() => point && onSubmit(point, remarks)} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#243B5A] text-sm font-bold text-white disabled:opacity-40">
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ParkingSquare className="h-4 w-4" />} {point ? '이 위치에 주차 완료' : '지도에서 위치를 눌러주세요'}
+        </button>
+      }
+    >
+      <div className="space-y-2">
+        <p className="text-[11px] text-[#64748B]">{initial ? '마지막 주차 위치에서 시작합니다. 같은 자리면 바로 완료를 누르세요.' : '지도에서 주차한 곳을 누르면 배지가 이동합니다.'} 배지를 끌어서 미세 조정할 수 있어요.</p>
+        {PARKING_ZONES.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {PARKING_ZONES.map((zone) => (
+              <button key={zone.name} type="button" onClick={() => { setPoint({ x: zone.x, y: zone.y }); setRemarks((prev) => prev || zone.name); }} className="rounded-full border border-[#E2E5E9] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569]">{zone.name}</button>
+            ))}
+          </div>
+        )}
+        <VehicleParkingMap pins={others} draft={point} draftVehicleNumber={row.vehicle_number} onDraftChange={setPoint} />
+      </div>
+      <input value={remarks} onChange={(event) => setRemarks(event.target.value)} placeholder="메모 (선택) 예: 키는 사무실" className="w-full rounded-lg border border-[#E2E5E9] px-3 py-2.5 text-sm outline-none focus:border-[#243B5A]" />
+    </Sheet>
   );
 }

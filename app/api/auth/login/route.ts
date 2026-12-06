@@ -75,6 +75,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (data.is_suspended) {
+      return NextResponse.json(
+        { error: '정지된 계정입니다. 관리자에게 문의해 주세요.' },
+        { status: 403 }
+      );
+    }
+
     const targetId = data.id !== undefined ? data.id : data.user_id;
     const idColumnName = data.id !== undefined ? 'id' : 'user_id';
     if (!targetId) throw new Error('사용자 ID를 확인할 수 없습니다.');

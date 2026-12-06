@@ -30,6 +30,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
 import CertManagement from './cert';
+import { useAppDialog } from '@/components/AppDialog';
 
 type YardCertDetail = {
   name: string;
@@ -741,6 +742,7 @@ export default function HRManagement({
   const [callConfirmUser, setCallConfirmUser] = useState<HRUser | null>(null);
   const [absenceDatesLoading, setAbsenceDatesLoading] = useState(false);
 
+  const appDialog = useAppDialog();
   const showNotice = (
     message: string,
     type: 'success' | 'error' | 'warning' | 'info' = 'info'
@@ -1108,10 +1110,12 @@ export default function HRManagement({
     }
   };
 
-  const deleteDormitoryLocation = async (name: string) => {
+  const deleteDormitoryLocation = (name: string) => {
     if (!canManageDormitories) return;
     if (dormitoryRows.some((row) => row.dormitory_name === name)) { showNotice('사용 중인 기숙사명은 먼저 해당 현황을 변경하거나 삭제해야 합니다.', 'warning'); return; }
-    if (!window.confirm(`기숙사명 '${name}'을 삭제하시겠습니까?`)) return;
+    appDialog.confirm('기숙사명 삭제', `기숙사명 '${name}'을 삭제하시겠습니까?`, () => { void doDeleteDormitoryLocation(name); }, { confirmLabel: '삭제' });
+  };
+  const doDeleteDormitoryLocation = async (name: string) => {
     try {
       const { error } = await supabase.from('dormitory_locations').update({ is_active: false }).eq('name', name);
       if (error) throw error;
@@ -1246,13 +1250,15 @@ export default function HRManagement({
     }
   };
 
-  const deleteSelectedDormitoryRows = async () => {
+  const deleteSelectedDormitoryRows = () => {
     const ids = selectedDormitoryIds.filter((id) => filteredDormitoryRows.some((row) => String(row.id) === id));
     if (!ids.length) { showNotice('삭제할 현황을 선택해주세요.', 'warning'); return; }
     if (!canManageDormitories && ids.some((id) => !canEditDormitoryRecord(filteredDormitoryRows.find((row) => String(row.id) === id)))) {
       showNotice('삭제 권한이 없는 항목이 포함되어 있습니다.', 'warning'); return;
     }
-    if (!window.confirm(`선택한 ${ids.length}건의 기숙사 현황을 삭제하시겠습니까? 삭제한 데이터는 복구할 수 없습니다.`)) return;
+    appDialog.confirm('기숙사 현황 삭제', `선택한 ${ids.length}건의 기숙사 현황을 삭제하시겠습니까?\n삭제한 데이터는 복구할 수 없습니다.`, () => { void doDeleteSelectedDormitoryRows(ids); }, { confirmLabel: '삭제' });
+  };
+  const doDeleteSelectedDormitoryRows = async (ids: string[]) => {
     try {
       const { error } = await supabase.from('dormitory_records').delete().in('id', ids);
       if (error) throw error;
@@ -1948,6 +1954,7 @@ const { error: photoUpdateError } = await supabase
 
   return (
     <div className="w-full min-h-screen bg-[#F5F6F8] text-[#1F2937] p-2 sm:p-3 space-y-3 font-sans box-border">
+      {appDialog.dialog}
       {notice && (
         <div className="fixed top-3 left-3 right-3 sm:top-5 sm:left-auto sm:right-5 z-[160] w-auto sm:w-[min(92vw,420px)] pt-[env(safe-area-inset-top)]">
           <div role="status" aria-live="polite" className={`overflow-hidden rounded-xl border bg-white shadow-[0_12px_32px_rgba(15,23,42,0.16)] ${

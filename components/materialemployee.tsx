@@ -92,7 +92,6 @@ export default function MaterialEmployee({
   inventoryList = [],
   loadingInventory,
   fetchInventory,
-  fetchInventoryLogs,
 }: MaterialEmployeeProps) {
   const me = currentUser?.name || '작업자';
 
@@ -418,7 +417,8 @@ export default function MaterialEmployee({
       setChecked([]);
       setIssues([]);
     } finally {
-      await Promise.all([fetchInventory(), fetchInventoryLogs(), fetchOutRows()]);
+      // 재고를 다시 받으면 미반납 목록은 effect에서 한 번만 갱신됩니다.
+      await fetchInventory();
       busyRef.current = false;
       setBusy(false);
     }

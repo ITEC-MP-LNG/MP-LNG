@@ -31,11 +31,11 @@ export async function POST(request: NextRequest) {
     const supabase = getSupabaseAdmin();
     const { data: user, error: readError } = await supabase
       .from('app_users')
-      .select('id,password_hash,must_change_password,department')
+      .select('id,password_hash,must_change_password,department,is_suspended')
       .eq('id', session.sub)
       .maybeSingle();
 
-    if (readError || !user || user.department === '퇴사자') {
+    if (readError || !user || user.department === '퇴사자' || user.is_suspended) {
       return NextResponse.json({ success: false, error: '사용자 정보를 확인할 수 없습니다.' }, { status: 401 });
     }
 
