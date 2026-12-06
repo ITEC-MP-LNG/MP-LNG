@@ -97,6 +97,12 @@ const isFormerAppUser = (user?: AppUser | null) => {
 };
 
 const C = { navy: '#243B5A', pale: '#F5F6F8', border: '#E2E5E9', text: '#1F2937', muted: '#64748B' };
+// ── 업무 등록 칩 목록: 현장에 맞게 자유롭게 수정하세요 (개수 제한 없음) ──
+// 기존에 등록된 업무에서 자주 쓴 업무명/화물창도 자동으로 뒤에 이어서 나옵니다.
+const DEFAULT_TASK_TITLES = ['정기 점검', '압력 점검', '가스 측정', '누설 점검', '자재 운반', '장비 설치/철거'];
+const DEFAULT_CABIN_TITLES = ['Cabin 정기 점검', 'Cabin 근무'];
+const DEFAULT_CARGO_HOLDS = ['DF', 'TK1', 'TK2', 'TK3', 'TK4', 'C/D1', 'C/D2', 'C/D3', 'C/D4', 'C/D5'];
+
 const inputClass = 'w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-xs text-[#1F2937] outline-none focus:border-[#243B5A] focus:bg-white transition-colors';
 
 const compressDailyWorkPhoto = async (file: File): Promise<File> => {
@@ -276,6 +282,69 @@ function isUserOffOnDate(user: AppUser | undefined, date: string): boolean {
 function isOperationsOrManagement(user: AppUser): boolean {
   const department = String(user.department || '').replace(/\s/g, '').toLowerCase();
   return department.includes('운영') || department.includes('관리');
+}
+
+/** 탭해서 고르는 칩 선택기. 직접 입력도 가능 (타이핑 최소화용) */
+function ChipPicker({
+  options,
+  value,
+  onChange,
+  placeholder,
+  required = false,
+  alwaysShowInput = false,
+  allowClear = true,
+}: {
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  required?: boolean;
+  alwaysShowInput?: boolean;
+  allowClear?: boolean;
+}) {
+  const [typing, setTyping] = useState(false);
+  const isCustomValue = value.trim() !== '' && !options.includes(value);
+  const showInput = alwaysShowInput || typing || isCustomValue;
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+        {options.map(option => {
+          const selected = value === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              onClick={() => { setTyping(false); onChange(selected && allowClear ? '' : option); }}
+              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${selected ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569] active:bg-[#F5F6F8]'}`}
+            >
+              {option}
+            </button>
+          );
+        })}
+        {!alwaysShowInput && (
+          <button
+            type="button"
+            onClick={() => { if (showInput) { setTyping(false); if (isCustomValue) onChange(''); } else { setTyping(true); onChange(''); } }}
+            className={`rounded-full border border-dashed px-3 py-1.5 text-xs font-semibold ${showInput ? 'border-[#243B5A] bg-[#F1F5F9] text-[#243B5A]' : 'border-[#CBD5E1] bg-white text-[#64748B]'}`}
+          >
+            {showInput ? '직접 입력 닫기' : '+ 직접 입력'}
+          </button>
+        )}
+      </div>
+      {showInput && (
+        <input
+          type="text"
+          required={required}
+          autoFocus={typing}
+          placeholder={placeholder}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className={inputClass}
+        />
+      )}
+    </div>
+  );
 }
 
 /** 달력 모달 안에서 사용하는 앱 공통 스타일의 연도·월 선택 메뉴 */
@@ -2874,6 +2943,67 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     });
   }, [isAdmin, selectedTaskIds, filteredTasks, showCustomAlert, showCustomConfirm, fetchTasks]);
 
+  // 업무명/화물창 칩 목록: 직접 지정한 기본 목록 + 기존 업무에서 자주 쓴 값
+  const frequentValues = (values: string[], limit: number) => {
+    const counts = new Map<string, number>();
+    values.map(v => v.trim()).filter(Boolean).forEach(v => counts.set(v, (counts.get(v) || 0) + 1));
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([v]) => v);
+  };
+  const titleChipOptions = useMemo(() => {
+    const base = formData.task_type === 'CABIN' ? DEFAULT_CABIN_TITLES : DEFAULT_TASK_TITLES;
+    const frequent = frequentValues(tasks.filter(t => t.task_type === formData.task_type).map(t => t.title || ''), 12);
+    return [...base, ...frequent.filter(v => !base.includes(v))].slice(0, 20);
+  }, [tasks, formData.task_type]);
+  const cargoHoldChipOptions = useMemo(() => {
+    const frequent = frequentValues(tasks.map(t => t.cargo_hold || ''), 12);
+    return [...DEFAULT_CARGO_HOLDS, ...frequent.filter(v => !DEFAULT_CARGO_HOLDS.includes(v))];
+  }, [tasks]);
+
+  // ── 최근 업무 불러오기 (복사) ──
+  const [copyWithWorkers, setCopyWithWorkers] = useState(false);
+  const recentTemplates = useMemo(() => {
+    if (editingTask || formData.task_type === 'DAILY_OTHER') return [] as Task[];
+    const seen = new Set<string>();
+    return tasks
+      .filter(t => t.task_type === formData.task_type && (t.title || '').trim())
+      .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .filter(t => {
+        const key = `${t.title.trim()}|${t.category || ''}|${t.cargo_hold || ''}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 10);
+  }, [tasks, formData.task_type, editingTask]);
+
+  const shiftDateString = (base: string, days: number) => {
+    const d = new Date(`${base}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    return formatDateToYYYYMMDD(d);
+  };
+
+  const applyTemplate = (template: Task) => {
+    setFormData(prev => {
+      const durationDays = Math.max(0, Math.round((new Date(`${template.end_date || template.start_date}T00:00:00`).getTime() - new Date(`${template.start_date}T00:00:00`).getTime()) / 86400000));
+      return {
+        ...prev,
+        title: template.title,
+        description: template.description || '',
+        category: template.category || prev.category,
+        cargo_hold: template.cargo_hold || '',
+        time_slot: template.time_slot || prev.time_slot,
+        end_date: prev.task_type === 'CABIN' ? shiftDateString(prev.start_date, durationDays) : prev.start_date,
+      };
+    });
+    if (template.task_type === 'CABIN') setCabinShiftType(template.shift_type === '3교대' ? '3교대' : '2교대');
+    if (copyWithWorkers) {
+      setAssignedList(template.assigned_names || []);
+      setDayWorkerList(template.day_workers || []);
+      setNightWorkerList(template.night_workers || []);
+      setEveningWorkerList(template.evening_workers || []);
+    }
+  };
+
   const getMyPendingTasks = () => {
     const myName = String(currentUser?.name || '').trim().toLowerCase();
     return tasks.filter(t => t.status !== 'COMPLETED' && t.task_type !== 'DAILY_OTHER' && (
@@ -4471,7 +4601,33 @@ const canChangeStatus =
                 </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-3">
+                {recentTemplates.length > 0 && (
+                  <div className="space-y-2 rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#243B5A]">최근 업무 불러오기</span>
+                      <label className="flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                        <input type="checkbox" checked={copyWithWorkers} onChange={(e) => setCopyWithWorkers(e.target.checked)} className="h-3.5 w-3.5 accent-[#243B5A]" />
+                        작업자도 복사
+                      </label>
+                    </div>
+                    <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                      {recentTemplates.map(template => (
+                        <button
+                          key={template.id}
+                          type="button"
+                          onClick={() => applyTemplate(template)}
+                          className="max-w-full rounded-lg border border-[#E2E5E9] bg-white px-2.5 py-1.5 text-left active:bg-[#F5F6F8]"
+                        >
+                          <span className="block truncate text-xs font-bold text-[#1F2937]">{template.title}</span>
+                          <span className="block truncate text-[10px] text-[#64748B]">{[template.category, template.cargo_hold].filter(Boolean).join(' / ') || '호선·화물창 없음'}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-[#94A3B8]">누르면 업무명·호선·화물창·시간대·상세 내용이 채워집니다. 날짜는 아래에서 선택하세요.</p>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3">
                   <div>
                     <div className="flex justify-between items-center mb-1">
                       <label className="block text-[11px] font-semibold text-[#1F2937]">호선</label>
@@ -4518,12 +4674,11 @@ const canChangeStatus =
 
                   <div>
                     <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">화물창</label>
-                    <input
-                      type="text"
-                      placeholder="예) Cargo Hold #1"
+                    <ChipPicker
+                      options={cargoHoldChipOptions}
                       value={formData.cargo_hold}
-                      onChange={(e) => setFormData({ ...formData, cargo_hold: e.target.value })}
-                      className={inputClass}
+                      onChange={(val) => setFormData({ ...formData, cargo_hold: val })}
+                      placeholder="예) TK1"
                     />
                   </div>
                 </div>
@@ -4532,7 +4687,7 @@ const canChangeStatus =
                   <>
                     <div>
                       <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">근무/점검명</label>
-                      <input type="text" required placeholder="예) 메인 캐빈 정기 점검" value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} className={inputClass} />
+                      <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 메인 캐빈 정기 점검" alwaysShowInput allowClear={false} required />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <CalendarDatePicker
@@ -4586,7 +4741,7 @@ const canChangeStatus =
                   <>
                     <div>
                       <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">업무명</label>
-                      <input type="text" required placeholder="예) 시설 정기 점검" value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} className={inputClass} />
+                      <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 시설 정기 점검" alwaysShowInput allowClear={false} required />
                     </div>
 
                     <div className={`grid ${formData.task_type === 'DAILY_OTHER' ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
@@ -4611,6 +4766,17 @@ const canChangeStatus =
                           />
                         </div>
                       )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-[#64748B]">빠른 날짜</span>
+                      {[['오늘', 0], ['내일', 1], ['모레', 2]].map(([label, offset]) => {
+                        const target = shiftDateString(formatDateToYYYYMMDD(new Date()), offset as number);
+                        const active = formData.start_date === target;
+                        return (
+                          <button key={label as string} type="button" onClick={() => setFormData({ ...formData, start_date: target, end_date: target })} className={`rounded-full border px-3 py-1 text-xs font-semibold ${active ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>{label}</button>
+                        );
+                      })}
                     </div>
 
                     {formData.task_type === 'DAILY_OTHER' ? (
