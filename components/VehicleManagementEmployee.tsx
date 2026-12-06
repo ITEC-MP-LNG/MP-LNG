@@ -32,7 +32,7 @@ const SELECT_USAGE = 'id, vehicle_id, vehicle_number, user_id, user_name, used_a
 const USAGE_LIMIT = 150;
 
 // 자주 쓰는 항목 칩. 현장에 맞게 자유롭게 수정하세요.
-const DEFAULT_DESTINATIONS = ['1A', '1B','2A','공구실','1돌핀','2돌핀','1BERTH','플로팅'];
+const DEFAULT_DESTINATIONS = ['1A', '1B','2A','공구실','1돌핀','2돌핀','1BERTH','플로팅','생산관','경영지원관'];
 const DEFAULT_PURPOSES = ['자재 이동', '인원 이동', '업무 출장'];
 
 // 주차 구역 바로가기(선택). 예: { name: 'A동 앞', x: 0.32, y: 0.41 }  — 비워두면 칩이 표시되지 않습니다.
