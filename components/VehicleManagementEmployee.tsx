@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CarFront, ChevronDown, History, Loader2, Map as MapIcon, MapPin, ParkingSquare, RefreshCw, X } from 'lucide-react';
+import { CarFront, ChevronDown, History, Loader2, Map as MapIcon, MapPin, ParkingSquare, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { useAppDialog } from '@/components/AppDialog';
 import { supabase } from '@/lib/supabase';
 import VehicleParkingMap, { MapPin as Pin, MapPoint } from '@/components/VehicleParkingMap';
 
@@ -24,6 +25,8 @@ type UsageRow = {
 
 type Props = {
   currentUser: { id: string; name: string; role?: string } | null;
+  /** 관리자: 차량 등록·수정·삭제, 사용이력 삭제, 타인 차량 대리 주차 가능 */
+  isAdmin?: boolean;
 };
 
 const SELECT_USAGE = 'id, vehicle_id, vehicle_number, user_id, user_name, used_at, destination, purpose, is_parked, parking_remarks, parking_map_x, parking_map_y';
@@ -31,16 +34,20 @@ const SELECT_USAGE = 'id, vehicle_id, vehicle_number, user_id, user_name, used_a
 // 최근 N건만 조회합니다 (이력이 쌓여도 호출량이 늘지 않도록).
 const USAGE_LIMIT = 150;
 
+// 차량별 사용이력은 최근 N건만 보관하고, 넘으면 오래된 것부터 자동 삭제합니다.
+const HISTORY_KEEP = 10;
+
 // 자주 쓰는 항목 칩. 현장에 맞게 자유롭게 수정하세요.
-const DEFAULT_DESTINATIONS = ['1A', '1B', '2A', '1돌핀', '2돌핀','1 BERTH','6PE','플로팅','공구실','생산관','본관','경영지원관','외업3관'];
-const DEFAULT_PURPOSES = ['자재 이동', '인원 이동', '업무 출장'];
+const DEFAULT_DESTINATIONS = ['야드', '사무실', '외부 업체', '항만'];
+const DEFAULT_PURPOSES = ['현장 점검', '자재 운반', '인원 이동', '업무 출장'];
 
 // 주차 구역 바로가기(선택). 예: { name: 'A동 앞', x: 0.32, y: 0.41 }  — 비워두면 칩이 표시되지 않습니다.
 const PARKING_ZONES: Array<{ name: string; x: number; y: number }> = [];
 
 const todayKey = () => new Date().toLocaleDateString('sv-SE'); // YYYY-MM-DD
 
-export default function VehicleManagementEmployee({ currentUser }: Props) {
+export default function VehicleManagementEmployee({ currentUser, isAdmin = false }: Props) {
+  const appDialog = useAppDialog();
   const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
   const [usageRows, setUsageRows] = useState<UsageRow[]>([]);
   const [eligible, setEligible] = useState(false);
@@ -50,7 +57,8 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
 
   const [safetyOk, setSafetyOk] = useState(false);
   const [showMap, setShowMap] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
+  const [showHistory, setShowHistory] = useState(true);
+  const [vehicleForm, setVehicleForm] = useState<{ id: string | null; number: string } | null>(null);
   const [startFor, setStartFor] = useState<VehicleRow | null>(null);
   const [parkFor, setParkFor] = useState<UsageRow | null>(null);
 
@@ -91,13 +99,13 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
         me = (byName.data || [])[0] || null;
       }
       const certs: Array<{ name?: string }> = Array.isArray(me?.yard_cert_details) ? me.yard_cert_details : [];
-      setEligible(Boolean(me && !me.is_suspended && certs.some((c) => String(c?.name || '').replace(/\s/g, '').includes('작업용차량운전자교육'))));
+      setEligible(isAdmin || Boolean(me && !me.is_suspended && certs.some((c) => String(c?.name || '').replace(/\s/g, '').includes('작업용차량운전자교육'))));
     } catch (error: any) {
       notify(`차량 정보를 불러오지 못했습니다. ${error?.message || ''}`, 'error');
     } finally {
       setLoading(false);
     }
-  }, [currentId, currentName, notify]);
+  }, [currentId, currentName, isAdmin, notify]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -137,6 +145,94 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
     return pins;
   }, [vehicles, byVehicle]);
 
+  // ── 사용이력 자동 정리: 차량별 최근 HISTORY_KEEP건만 남김 (진행 중 기록은 건드리지 않음) ──
+  const trimHistory = async (vehicleId: string) => {
+    try {
+      const { data, error } = await supabase.from('work_vehicle_usage').select('id, is_parked').eq('vehicle_id', vehicleId).order('used_at', { ascending: false }).limit(HISTORY_KEEP + 200);
+      if (error) throw error;
+      const stale = ((data || []) as Array<{ id: string; is_parked: boolean }>).slice(HISTORY_KEEP).filter((row) => row.is_parked).map((row) => row.id);
+      if (stale.length === 0) return;
+      const { error: deleteError } = await supabase.from('work_vehicle_usage').delete().in('id', stale);
+      if (deleteError) throw deleteError;
+      setUsageRows((prev) => prev.filter((row) => !stale.includes(row.id)));
+    } catch (error) {
+      console.error('[차량 이력 자동 정리 실패]', error);
+    }
+  };
+
+  // ── 관리자: 차량 등록/수정/삭제 ──
+  const saveVehicle = async () => {
+    if (!isAdmin || !vehicleForm) return;
+    const number = vehicleForm.number.trim().toUpperCase();
+    if (!number) return appDialog.alert('입력 확인', '차량번호를 입력해주세요.');
+    if (vehicles.some((v) => v.id !== vehicleForm.id && v.vehicle_number === number)) return appDialog.alert('중복 확인', '이미 등록된 차량번호입니다.');
+    setBusy(true);
+    try {
+      if (vehicleForm.id) {
+        const { error } = await supabase.from('work_vehicles').update({ vehicle_number: number, updated_at: new Date().toISOString() }).eq('id', vehicleForm.id);
+        if (error) throw error;
+        // 이력에 저장된 차량번호도 같이 맞춰 줍니다.
+        const { error: usageError } = await supabase.from('work_vehicle_usage').update({ vehicle_number: number }).eq('vehicle_id', vehicleForm.id);
+        if (usageError) throw usageError;
+        setVehicles((prev) => prev.map((v) => (v.id === vehicleForm.id ? { ...v, vehicle_number: number } : v)).sort((a, b) => a.vehicle_number.localeCompare(b.vehicle_number, 'ko')));
+        setUsageRows((prev) => prev.map((row) => (row.vehicle_id === vehicleForm.id ? { ...row, vehicle_number: number } : row)));
+        notify('차량번호를 수정했습니다.');
+      } else {
+        const { data, error } = await supabase.from('work_vehicles').insert({ vehicle_number: number }).select('id, vehicle_number').maybeSingle();
+        if (error) throw error;
+        if (data) setVehicles((prev) => [...prev, data as VehicleRow].sort((a, b) => a.vehicle_number.localeCompare(b.vehicle_number, 'ko')));
+        notify('차량을 등록했습니다.');
+      }
+      setVehicleForm(null);
+    } catch (error: any) {
+      appDialog.alert('차량 저장 오류', `차량 저장에 실패했습니다.\n${error?.message || ''}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteVehicle = (vehicle: VehicleRow) => {
+    if (!isAdmin) return;
+    const latest = byVehicle.get(vehicle.id)?.latest;
+    if (latest && !latest.is_parked) return appDialog.alert('삭제 불가', '운행 중인 차량은 삭제할 수 없습니다. 먼저 주차 처리해주세요.');
+    appDialog.confirm('차량 삭제', `${vehicle.vehicle_number} 차량을 삭제하시겠습니까?\n이 차량의 사용이력도 함께 삭제되며 되돌릴 수 없습니다.`, async () => {
+      try {
+        const { error: usageError } = await supabase.from('work_vehicle_usage').delete().eq('vehicle_id', vehicle.id);
+        if (usageError) throw usageError;
+        const { error } = await supabase.from('work_vehicles').delete().eq('id', vehicle.id);
+        if (error) throw error;
+        setVehicles((prev) => prev.filter((v) => v.id !== vehicle.id));
+        setUsageRows((prev) => prev.filter((row) => row.vehicle_id !== vehicle.id));
+        notify('차량을 삭제했습니다.');
+      } catch (error: any) {
+        appDialog.alert('삭제 오류', `차량 삭제에 실패했습니다.\n${error?.message || ''}`);
+      }
+    }, { confirmLabel: '삭제' });
+  };
+
+  // ── 관리자: 사용이력 삭제 (운행 중 기록은 삭제 불가) ──
+  const deleteHistoryRow = (row: UsageRow) => {
+    if (!isAdmin || !row.is_parked) return;
+    appDialog.confirm('사용이력 삭제', `${row.vehicle_number} · ${row.user_name}\n${new Date(row.used_at).toLocaleString('ko-KR')} 이력을 삭제하시겠습니까?`, async () => {
+      const { error } = await supabase.from('work_vehicle_usage').delete().eq('id', row.id);
+      if (error) return appDialog.alert('이력 삭제 오류', error.message);
+      setUsageRows((prev) => prev.filter((item) => item.id !== row.id));
+      notify('사용이력을 삭제했습니다.');
+    }, { confirmLabel: '삭제' });
+  };
+
+  const deleteAllHistory = () => {
+    if (!isAdmin) return;
+    const ids = usageRows.filter((row) => row.is_parked).map((row) => row.id);
+    if (ids.length === 0) return appDialog.alert('삭제할 이력 없음', '삭제할 사용이력이 없습니다.');
+    appDialog.confirm('사용이력 전체 삭제', `완료된 사용이력 ${ids.length}건을 모두 삭제하시겠습니까?\n(운행 중 기록은 유지됩니다. 저장된 마지막 주차 위치도 함께 사라집니다.)\n이 작업은 되돌릴 수 없습니다.`, async () => {
+      const { error } = await supabase.from('work_vehicle_usage').delete().in('id', ids);
+      if (error) return appDialog.alert('전체 삭제 오류', error.message);
+      setUsageRows((prev) => prev.filter((row) => !ids.includes(row.id)));
+      notify('사용이력을 모두 삭제했습니다.');
+    }, { confirmLabel: '전체 삭제' });
+  };
+
   // ── 사용 시작 ──
   const startUsage = async (vehicle: VehicleRow, destination: string, purpose: string) => {
     if (!currentId || !currentName) return notify('로그인 사용자 정보를 확인할 수 없습니다.', 'error');
@@ -169,6 +265,7 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
       if (error) throw error;
       if (data) setUsageRows((prev) => [data as UsageRow, ...prev]);
       setStartFor(null);
+      void trimHistory(vehicle.id);
       notify(`${vehicle.vehicle_number} 사용을 시작했습니다.`);
     } catch (error: any) {
       notify(`사용 시작에 실패했습니다. ${error?.message || ''}`, 'error');
@@ -209,6 +306,11 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
       <div className="flex items-center justify-between gap-2 px-1">
         <h2 className="flex items-center gap-2 text-base font-bold text-[#243B5A]"><CarFront className="h-5 w-5" /> 차량</h2>
         <div className="flex gap-1.5">
+          {isAdmin && (
+            <button type="button" onClick={() => setVehicleForm({ id: null, number: '' })} className="flex h-9 items-center gap-1 rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-bold text-[#243B5A]">
+              <Plus className="h-4 w-4" /> 차량
+            </button>
+          )}
           <button type="button" onClick={() => setShowMap((v) => !v)} className={`flex h-9 items-center gap-1 rounded-lg border px-3 text-xs font-bold ${showMap ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#243B5A]'}`}>
             <MapIcon className="h-4 w-4" /> 지도
           </button>
@@ -245,7 +347,7 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
           const entry = byVehicle.get(vehicle.id);
           const latest = entry?.latest;
           const inUse = Boolean(latest && !latest.is_parked);
-          const mine = Boolean(latest && inUse && isMine(latest));
+          const mine = Boolean(latest && inUse && (isAdmin || isMine(latest)));
           return (
             <article key={vehicle.id} className="overflow-hidden rounded-xl border border-[#E2E5E9] bg-white shadow-sm">
               <div className="flex items-start justify-between gap-2 p-3">
@@ -263,16 +365,24 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
                     </p>
                   )}
                 </div>
-                <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${inUse ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{inUse ? '운행중' : '주차중'}</span>
+                <div className="flex shrink-0 items-center gap-1">
+                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${inUse ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{inUse ? '운행중' : '주차중'}</span>
+                  {isAdmin && (
+                    <>
+                      <button type="button" aria-label="차량 수정" onClick={() => setVehicleForm({ id: vehicle.id, number: vehicle.vehicle_number })} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] text-[#475569] hover:bg-[#F5F6F8]"><Pencil className="h-3.5 w-3.5" /></button>
+                      <button type="button" aria-label="차량 삭제" onClick={() => deleteVehicle(vehicle)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"><Trash2 className="h-3.5 w-3.5" /></button>
+                    </>
+                  )}
+                </div>
               </div>
 
               {inUse ? (
                 mine ? (
                   <button type="button" onClick={() => setParkFor(latest!)} className="flex h-12 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47]">
-                    <ParkingSquare className="h-5 w-5" /> 주차하기
+                    <ParkingSquare className="h-5 w-5" /> {latest && !isMine(latest) ? '대리 주차하기' : '주차하기'}
                   </button>
                 ) : (
-                  <div className="border-t border-[#E2E5E9] px-3 py-2 text-[11px] text-[#64748B]">운전자만 주차 처리할 수 있습니다.</div>
+                  <div className="border-t border-[#E2E5E9] px-3 py-2 text-[11px] text-[#64748B]">운전자(또는 관리자)만 주차 처리할 수 있습니다.</div>
                 )
               ) : (
                 <button type="button" disabled={!eligible} onClick={() => setStartFor(vehicle)} className="flex h-12 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47] disabled:bg-slate-300">
@@ -286,18 +396,29 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
 
       <section className="overflow-hidden rounded-xl border border-[#E2E5E9] bg-white">
         <button type="button" onClick={() => setShowHistory((v) => !v)} className="flex w-full items-center justify-between px-3 py-3 text-xs font-bold text-[#243B5A]">
-          <span className="flex items-center gap-1.5"><History className="h-4 w-4" /> 최근 사용내역</span>
+          <span className="flex items-center gap-1.5"><History className="h-4 w-4" /> 사용이력 <span className="font-normal text-[#94A3B8]">(차량별 최근 {HISTORY_KEEP}건)</span></span>
           <ChevronDown className={`h-4 w-4 transition-transform ${showHistory ? 'rotate-180' : ''}`} />
         </button>
         {showHistory && (
           <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto border-t border-[#E2E5E9]">
-            {usageRows.slice(0, 20).map((row) => (
+            {isAdmin && usageRows.some((row) => row.is_parked) && (
+              <div className="flex justify-end bg-[#F8FAFC] px-3 py-2">
+                <button type="button" onClick={deleteAllHistory} className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-[11px] font-bold text-red-600">전체 삭제</button>
+              </div>
+            )}
+            {usageRows.slice(0, 60).map((row) => (
               <div key={row.id} className="flex items-center justify-between gap-2 px-3 py-2.5 text-xs">
                 <div className="min-w-0">
                   <div className="truncate font-bold text-slate-800">{row.vehicle_number} · {row.user_name}</div>
-                  <div className="mt-0.5 truncate text-slate-500">{new Date(row.used_at).toLocaleString('ko-KR')} · {row.destination || '-'}</div>
+                  <div className="mt-0.5 truncate text-slate-500">{new Date(row.used_at).toLocaleString('ko-KR')} · {row.destination || '-'}{row.purpose ? ` · ${row.purpose}` : ''}</div>
+                  {row.parking_remarks && <div className="mt-0.5 truncate text-slate-400">주차: {row.parking_remarks}</div>}
                 </div>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 font-semibold ${row.is_parked ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>{row.is_parked ? '완료' : '운행중'}</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className={`rounded-full px-2 py-0.5 font-semibold ${row.is_parked ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>{row.is_parked ? '완료' : '운행중'}</span>
+                  {isAdmin && row.is_parked && (
+                    <button type="button" aria-label="이력 삭제" onClick={() => deleteHistoryRow(row)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50"><Trash2 className="h-3.5 w-3.5" /></button>
+                  )}
+                </div>
               </div>
             ))}
             {usageRows.length === 0 && <p className="p-4 text-center text-xs text-slate-500">사용내역이 없습니다.</p>}
@@ -305,14 +426,34 @@ export default function VehicleManagementEmployee({ currentUser }: Props) {
         )}
       </section>
 
+      {appDialog.dialog}
+
+      {vehicleForm && (
+        <Sheet
+          title={vehicleForm.id ? '차량 수정' : '차량 등록'}
+          onClose={() => setVehicleForm(null)}
+          footer={
+            <button type="button" disabled={busy || !vehicleForm.number.trim()} onClick={() => void saveVehicle()} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#243B5A] text-sm font-bold text-white disabled:opacity-40">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {vehicleForm.id ? '수정 저장' : '등록'}
+            </button>
+          }
+        >
+          <div className="space-y-2">
+            <p className="text-xs font-bold text-[#475569]">차량번호 / 차량명</p>
+            <input autoFocus value={vehicleForm.number} onChange={(event) => setVehicleForm({ ...vehicleForm, number: event.target.value })} placeholder="예: 스타리아 1 (12가 3456)" className="w-full rounded-lg border border-[#E2E5E9] px-3 py-2.5 text-sm outline-none focus:border-[#243B5A]" />
+            <p className="text-[11px] text-[#94A3B8]">'스타리아 1', '스타리아 2', '포터' 등이 들어가면 지도 배지가 차종별 색상으로 표시됩니다.</p>
+          </div>
+        </Sheet>
+      )}
+
       {startFor && (
         <StartSheet
           vehicle={startFor}
           busy={busy}
           safetyOk={safetyOk}
           onSafety={confirmSafety}
-          destChips={[...recent.dest, ...DEFAULT_DESTINATIONS.filter((d) => !recent.dest.includes(d))]}
-          purposeChips={DEFAULT_PURPOSES}
+          destChips={[...recent.dest, ...DEFAULT_DESTINATIONS.filter((d) => !recent.dest.includes(d))].slice(0, 6)}
+          purposeChips={[...recent.purp, ...DEFAULT_PURPOSES.filter((p) => !recent.purp.includes(p))].slice(0, 6)}
           onClose={() => setStartFor(null)}
           onSubmit={(destination, purpose) => void startUsage(startFor, destination, purpose)}
         />
