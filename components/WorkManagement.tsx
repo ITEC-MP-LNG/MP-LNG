@@ -233,6 +233,31 @@ const downloadFilesAsZip = async (files: { url: string; name: string }[], zipFil
 };
 
 
+// 업무 조회 범위: 기본은 오늘 기준 최근 N일 + 앞으로의 업무 + 확인 대기 업무. 더 오래된 이력은 '더 불러오기'로 필요할 때만 조회합니다.
+const TASK_WINDOW_DAYS = 14;
+const TASK_SELECT = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, created_at, updated_at, completed_by_id, completed_by_name, completed_at, completion_pending_review, photo_paths, require_all_assignees_consent, qr_scan_enabled, latitude, longitude, qr_scanned_at, qr_scanned_by';
+
+const addDaysToDateString = (base: string, days: number) => {
+  const d = new Date(`${base}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const toNameList = (value: any): string[] => (Array.isArray(value) ? value : (value ? String(value).split(',').map((s: string) => s.trim()) : []));
+
+const normalizeTaskRow = (t: any): Task => ({
+  ...t,
+  status: t.status || 'PENDING',
+  completion_pending_review: t.completion_pending_review === true,
+  require_all_assignees_consent: t.require_all_assignees_consent === true,
+  qr_scan_enabled: t.qr_scan_enabled === true,
+  assigned_names: toNameList(t.assigned_names),
+  day_workers: toNameList(t.day_workers),
+  night_workers: toNameList(t.night_workers),
+  evening_workers: toNameList(t.evening_workers),
+  shift_type: t.shift_type || '2교대',
+});
+
 const formatDateToYYYYMMDD = (d: Date) => {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -842,7 +867,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [appUsers]);
 
   const [taskTab, setTaskTab] = useState<'DAILY' | 'WEEKLY' | 'CABIN' | 'VEHICLE'>('DAILY');
-  const [dailySubTab, setDailySubTab] = useState<'ACTIVE' | 'OTHER' | 'HISTORY'>('ACTIVE'); 
+  const [dailySubTab, setDailySubTab] = useState<'ACTIVE' | 'OTHER' | 'HISTORY' | 'MINE'>('ACTIVE'); 
   const [cabinSubTab, setCabinSubTab] = useState<string>('ALL');
   const [cabinStatusSubTab, setCabinStatusSubTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
@@ -1208,6 +1233,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     return <span className="text-[10px] font-extrabold text-red-600 ml-1">N</span>;
   }, [isTaskNew]);
 
+  // 현재 불러온 업무의 가장 이른 날짜 (더 불러오기를 누르면 앞당겨짐)
+  const tasksLoadedFromRef = useRef<string>(addDaysToDateString(formatDateToYYYYMMDD(new Date()), -TASK_WINDOW_DAYS));
+  const [tasksLoadedFrom, setTasksLoadedFrom] = useState<string>(tasksLoadedFromRef.current);
+  const [isLoadingOlderTasks, setIsLoadingOlderTasks] = useState(false);
+  const tasksRef = useRef<Task[]>([]);
+  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
+  const currentUserNameRef = useRef('');
+  useEffect(() => { currentUserNameRef.current = String(currentUserNameForFetch || '').trim().toLowerCase(); }, [currentUserNameForFetch]);
+
   const fetchTasks = useCallback(async () => {
     if (tasksFetchInFlightRef.current) {
       tasksFetchQueuedRef.current = true;
@@ -1218,22 +1252,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     lastTasksFetchStartedAtRef.current = Date.now();
     setIsLoading(true);
     try {
-      const { data, error } = await supabase.from('tasks').select('id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, created_at, updated_at, completed_by_id, completed_by_name, completed_at, completion_pending_review, photo_paths, require_all_assignees_consent, qr_scan_enabled, latitude, longitude, qr_scanned_at, qr_scanned_by').order('start_date', { ascending: true });
+      const { data, error } = await supabase.from('tasks').select(TASK_SELECT)
+        .or(`start_date.gte.${tasksLoadedFromRef.current},end_date.gte.${tasksLoadedFromRef.current},completion_pending_review.eq.true,and(task_type.eq.CABIN,or(status.is.null,status.neq.COMPLETED))`)
+        .order('start_date', { ascending: true });
       if (error) throw error;
 
       if (data) {
-        const formatted: Task[] = data.map((t: any) => ({
-          ...t,
-          status: t.status || 'PENDING',
-          completion_pending_review: t.completion_pending_review === true,
-          require_all_assignees_consent: t.require_all_assignees_consent === true,
-          qr_scan_enabled: t.qr_scan_enabled === true,
-          assigned_names: Array.isArray(t.assigned_names) ? t.assigned_names : (t.assigned_names ? t.assigned_names.split(',').map((s: string) => s.trim()) : []),
-          day_workers: Array.isArray(t.day_workers) ? t.day_workers : (t.day_workers ? t.day_workers.split(',').map((s: string) => s.trim()) : []),
-          night_workers: Array.isArray(t.night_workers) ? t.night_workers : (t.night_workers ? t.night_workers.split(',').map((s: string) => s.trim()) : []),
-          evening_workers: Array.isArray(t.evening_workers) ? t.evening_workers : (t.evening_workers ? t.evening_workers.split(',').map((s: string) => s.trim()) : []),
-          shift_type: t.shift_type || '2교대',
-        }));
+        const formatted: Task[] = data.map(normalizeTaskRow);
 
         const userKey = currentUserId || currentUserNameForFetch || 'guest';
         const initializedKey = `work_task_n_initialized_${userKey}`;
@@ -1245,13 +1270,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
         // 안전 확인 내역은 모든 직원이 조회할 수 있도록 업무 목록과 함께 읽습니다.
         try {
-          if (formatted.length === 0) {
+          const safetyTaskIds = formatted.filter(task => task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER').map(task => task.id);
+          if (safetyTaskIds.length === 0) {
             setTaskSafetyConfirmations([]);
           } else {
             const { data: safetyRows, error: safetyReadError } = await supabase
               .from('task_safety_confirmations')
               .select('id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at')
-              .in('task_id', formatted.map(task => task.id));
+              .in('task_id', safetyTaskIds);
             if (safetyReadError) throw safetyReadError;
             setTaskSafetyConfirmations((safetyRows || []).map((row: any) => ({
               ...row,
@@ -1367,6 +1393,56 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     );
   }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask, processWorkers, assignedList]);
 
+  // 더 오래된 업무를 필요할 때만 추가로 불러옵니다 (이미 불러온 범위는 다시 조회하지 않음).
+  const loadOlderTasks = useCallback(async (fromDate: string): Promise<Task[]> => {
+    const currentFrom = tasksLoadedFromRef.current;
+    if (fromDate >= currentFrom) return tasksRef.current;
+    setIsLoadingOlderTasks(true);
+    try {
+      const { data, error } = await supabase.from('tasks').select(TASK_SELECT)
+        .or(`start_date.gte.${fromDate},end_date.gte.${fromDate}`)
+        .lt('start_date', currentFrom)
+        .order('start_date', { ascending: true });
+      if (error) throw error;
+      const older = (data || []).map(normalizeTaskRow);
+      const merged = new Map<string, Task>();
+      tasksRef.current.forEach(task => merged.set(task.id, task));
+      older.forEach(task => { if (!merged.has(task.id)) merged.set(task.id, task); });
+      const mergedList = Array.from(merged.values());
+      tasksRef.current = mergedList;
+      setTasks(mergedList);
+      tasksLoadedFromRef.current = fromDate;
+      setTasksLoadedFrom(fromDate);
+
+      // 새로 불러온 업무의 안전 확인 내역도 함께 읽습니다.
+      const safetyIds = older.filter(task => task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER').map(task => task.id);
+      if (safetyIds.length > 0) {
+        try {
+          const { data: safetyRows } = await supabase.from('task_safety_confirmations')
+            .select('id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at')
+            .in('task_id', safetyIds);
+          if (safetyRows && safetyRows.length > 0) {
+            setTaskSafetyConfirmations(prev => [...prev, ...safetyRows.map((row: any) => ({
+              ...row,
+              checked_items: Array.isArray(row.checked_items) ? row.checked_items : [],
+              photo_paths: Array.isArray(row.photo_paths) ? row.photo_paths : [],
+            }))]);
+          }
+        } catch { /* 안전 확인 내역은 없어도 업무 조회에는 영향 없음 */ }
+      }
+      return mergedList;
+    } catch (err: any) {
+      showCustomAlert('이전 업무 조회 실패', `이전 업무를 불러오지 못했습니다.\n${err?.message || ''}`);
+      return tasksRef.current;
+    } finally {
+      setIsLoadingOlderTasks(false);
+    }
+  }, [showCustomAlert]);
+
+  const loadMoreHistory = useCallback((days = 30) => {
+    void loadOlderTasks(addDaysToDateString(tasksLoadedFromRef.current, -days));
+  }, [loadOlderTasks]);
+
   useEffect(() => {
     fetchAppUsers();
     fetchVessels();
@@ -1384,7 +1460,45 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'tasks' },
-        () => {
+        (payload: any) => {
+          const me = currentUserNameRef.current;
+          const involvesMe = (row: any) => !!row && !!me && [row.assigned_names, row.day_workers, row.evening_workers, row.night_workers]
+            .some(list => toNameList(list).some(name => name.trim().toLowerCase() === me));
+
+          // 삭제: 목록에서만 제거 (DB 재조회 없음)
+          if (payload?.eventType === 'DELETE') {
+            const deletedId = payload?.old?.id;
+            if (deletedId) {
+              setTasks(prev => prev.filter(task => task.id !== deletedId));
+              setSelectedTaskIds(prev => prev.filter(id => id !== deletedId));
+              return;
+            }
+          }
+
+          // 추가/수정: 나와 관련된 업무, 야간업무, 정보가 불완전한 경우에는 기존처럼 다시 조회(알림 유지)하고,
+          // 그 외에는 받은 값으로 목록만 갱신해서 DB 호출을 아낍니다.
+          const row = payload?.new;
+          const before = row?.id ? tasksRef.current.find(task => task.id === row.id) : undefined;
+          const needsRefetch = !row?.id || !row.title || row.task_type === 'DAILY_OTHER' || involvesMe(row) || involvesMe(before);
+          if (!needsRefetch) {
+            const normalized = normalizeTaskRow(row);
+            const from = tasksLoadedFromRef.current;
+            const inWindow = (row.start_date || '') >= from || (row.end_date || '') >= from || row.completion_pending_review === true ||
+              (row.task_type === 'CABIN' && row.status !== 'COMPLETED');
+            setTasks(prev => {
+              const index = prev.findIndex(task => task.id === row.id);
+              if (index >= 0) {
+                const patch: any = {};
+                Object.keys(row).forEach(key => { patch[key] = (normalized as any)[key]; });
+                const next = [...prev];
+                next[index] = { ...prev[index], ...patch };
+                return next;
+              }
+              return inWindow ? [...prev, normalized] : prev;
+            });
+            return;
+          }
+
           const eventAt = Date.now();
           if (refreshTimer) clearTimeout(refreshTimer);
           refreshTimer = setTimeout(() => {
@@ -2699,7 +2813,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     const month = parseInt(monthStr, 10);
     const firstDayOfMonth = new Date(year, month - 1, 1);
     const lastDayOfMonth = new Date(year, month, 0);
-    const monthlyWeeklyTasks = tasks.filter((task) => {
+    // 선택한 달이 아직 불러오지 않은 기간이면 먼저 해당 기간을 조회
+    const exportSourceTasks = await loadOlderTasks(`${yearStr}-${monthStr}-01`);
+    const monthlyWeeklyTasks = exportSourceTasks.filter((task) => {
       if (task.task_type !== 'WEEKLY') return false;
       const date = new Date(`${task.start_date}T00:00:00`);
       return date.getFullYear() === year && date.getMonth() + 1 === month;
@@ -2776,7 +2892,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     anchor.click();
     URL.revokeObjectURL(url);
     if (showMessage) showCustomAlert('엑셀 다운로드', `${year}년 ${month}월 업무 달력이 엑셀 파일로 추출되었습니다.`);
-  }, [isAdmin, selectedExportMonth, tasks, showCustomAlert]);
+  }, [isAdmin, selectedExportMonth, tasks, showCustomAlert, loadOlderTasks]);
 
   const handleRequestMonthlyWeeklyDelete = useCallback(() => {
     if (!isAdmin) { showCustomAlert('권한 제한', '관리자만 업무를 삭제할 수 있습니다.'); return; }
@@ -2824,6 +2940,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       };
     });
   }, [currentWeekMonday]);
+
+  // 주간업무 화면에서 아직 불러오지 않은 지난 주로 이동하면 그 주 업무만 추가로 조회
+  useEffect(() => {
+    if (taskTab !== 'WEEKLY') return;
+    const mondayKey = formatDateToYYYYMMDD(currentWeekMonday);
+    if (mondayKey < tasksLoadedFromRef.current) void loadOlderTasks(mondayKey);
+  }, [taskTab, currentWeekMonday, loadOlderTasks]);
 
   const changeWeek = useCallback((direction: 'prev' | 'next') => {
     const newMonday = new Date(currentWeekMonday);
@@ -3133,6 +3256,54 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
   };
 
+  // ── 직원용: 내 지난 업무 (완료된 본인 업무, 3일 전까지) 비고 수정 ──
+  const PAST_TASK_DAYS = 3;
+  const [pastRemarkEdit, setPastRemarkEdit] = useState<{ task: Task; text: string } | null>(null);
+  const [pastRemarkSaving, setPastRemarkSaving] = useState(false);
+  const myPastTasks = useMemo(() => {
+    if (isAdmin) return [] as Task[];
+    const me = String(currentUser?.name || '').trim().toLowerCase();
+    if (!me) return [] as Task[];
+    const cutoff = shiftDateString(formatDateToYYYYMMDD(new Date()), -PAST_TASK_DAYS);
+    const includesMe = (list?: string[]) => (list || []).some(name => name.trim().toLowerCase() === me);
+    const doneDate = (t: Task) => (t.completed_at ? formatDateToYYYYMMDD(new Date(t.completed_at)) : t.start_date);
+    return tasks
+      .filter(t =>
+        (t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER') &&
+        t.status === 'COMPLETED' &&
+        (includesMe(t.assigned_names) || includesMe(t.day_workers) || includesMe(t.evening_workers) || includesMe(t.night_workers) ||
+          (t.task_type === 'DAILY_OTHER' && String(t.created_by_name || '').trim().toLowerCase() === me)) &&
+        doneDate(t) >= cutoff
+      )
+      .sort((a, b) => String(b.completed_at || b.start_date).localeCompare(String(a.completed_at || a.start_date)));
+  }, [tasks, isAdmin, currentUser]);
+
+  const savePastRemarks = async () => {
+    if (!pastRemarkEdit) return;
+    const { task, text } = pastRemarkEdit;
+    if (!myPastTasks.some(t => t.id === task.id)) {
+      showCustomAlert('수정 불가', '최근 3일 이내의 본인 업무만 비고를 수정할 수 있습니다.');
+      setPastRemarkEdit(null);
+      return;
+    }
+    if ((task.remarks || '') === text) { setPastRemarkEdit(null); return; }
+    setPastRemarkSaving(true);
+    try {
+      const editedAt = new Date().toISOString();
+      const { data, error } = await supabase.from('tasks').update({ remarks: text, remarks_edited_at: editedAt })
+        .eq('id', task.id).eq('status', 'COMPLETED').select('id, remarks_edited_at').maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('업무를 찾을 수 없거나 상태가 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
+      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: text, remarks_edited_at: data.remarks_edited_at || editedAt } : item));
+      setPastRemarkEdit(null);
+      showCustomAlert('저장 완료', '비고가 수정되었습니다.');
+    } catch (err: any) {
+      showCustomAlert('저장 실패', `비고를 저장하지 못했습니다.\n${err?.message || ''}`);
+    } finally {
+      setPastRemarkSaving(false);
+    }
+  };
+
   const getMyPendingTasks = () => {
     const myName = String(currentUser?.name || '').trim().toLowerCase();
     return tasks.filter(t => t.status !== 'COMPLETED' && t.task_type !== 'DAILY_OTHER' && (
@@ -3396,6 +3567,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 <History className="h-3 w-3" />
                 <span>완료이력</span>
               </button>
+              {!isAdmin && (
+                <button
+                  onClick={() => { setDailySubTab('MINE'); setSelectedTaskIds([]); setTableFilterDate('ALL'); setActiveFilterDropdown(null); }}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg flex items-center gap-1 transition ${dailySubTab === 'MINE' ? 'bg-white text-[#243B5A] font-bold shadow-2xs border' : 'text-[#64748B]'}`}
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>내 지난업무</span>
+                </button>
+              )}
               {isAdmin && dailySubTab === 'HISTORY' && (
   <button
     type="button"
@@ -3409,6 +3589,18 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           </div>
         )}
 
+
+        {((taskTab === 'DAILY' && dailySubTab === 'HISTORY') || (taskTab === 'CABIN' && cabinStatusSubTab === 'HISTORY')) && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#64748B]">
+            <span className="min-w-0">
+              <span className="font-semibold text-[#243B5A]">{tasksLoadedFrom}</span> 이후 이력을 불러왔습니다.
+              {isAdmin && taskTab === 'DAILY' && <span className="block text-[10px] text-[#94A3B8]">Excel은 불러온 범위만 내려받습니다.</span>}
+            </span>
+            <button type="button" onClick={() => loadMoreHistory(30)} disabled={isLoadingOlderTasks} className="shrink-0 rounded-lg border border-[#243B5A] bg-white px-3 py-1.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
+              {isLoadingOlderTasks ? '불러오는 중...' : '30일 더 불러오기'}
+            </button>
+          </div>
+        )}
 
         {taskTab === 'CABIN' && (
           <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-2">
@@ -3462,6 +3654,37 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
         {isLoading ? (
           <div className="text-center py-16 text-xs text-[#64748B]">로딩 중...</div>
+        ) : taskTab === 'DAILY' && dailySubTab === 'MINE' ? (
+          <div className="space-y-2">
+            <p className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#64748B]">
+              완료한 내 업무를 3일 전까지 볼 수 있고, 비고를 수정할 수 있습니다. 3일이 지난 업무는 목록에서 사라집니다.
+            </p>
+            {myPastTasks.length === 0 ? (
+              <div className="rounded-xl border bg-white py-10 text-center text-xs text-[#64748B]">최근 3일 이내에 완료한 내 업무가 없습니다.</div>
+            ) : myPastTasks.map(t => (
+              <div key={`mine-${t.id}`} className="rounded-xl border bg-white p-3 shadow-2xs">
+                <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">
+                  <span className="font-bold text-[#243B5A]">{t.category || '호선 미지정'}</span>
+                  {t.cargo_hold && <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">{t.cargo_hold}</span>}
+                  <span className="font-mono text-[#64748B]">{formatToShortDate(t.start_date)}</span>
+                  {t.time_slot && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[#2563EB]">{formatShortTimeSlot(t.time_slot)}</span>}
+                  <span className={`rounded px-1.5 py-0.5 font-semibold ${t.completion_pending_review ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>{t.completion_pending_review ? '관리자 확인 대기' : '완료'}</span>
+                </div>
+                <div className="break-words text-sm font-bold text-[#1F2937]">{t.title}</div>
+                <div className="mt-2 rounded-lg bg-[#F8FAFC] px-2.5 py-2 text-xs text-[#475569]">
+                  <span className="mb-0.5 block text-[10px] font-bold text-[#94A3B8]">비고{t.remarks_edited_at ? ' (수정됨)' : ''}</span>
+                  <span className="whitespace-pre-line break-words">{t.remarks || '비고 없음'}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPastRemarkEdit({ task: t, text: t.remarks || '' })}
+                  className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#243B5A] bg-white text-xs font-bold text-[#243B5A] active:bg-[#F5F6F8]"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> 비고 수정
+                </button>
+              </div>
+            ))}
+          </div>
         ) : taskTab === 'DAILY' ? (
           <>
           <div className="md:hidden space-y-2">
@@ -4053,6 +4276,30 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
               <div className="flex justify-end space-x-2 pt-2 border-t border-[#E2E5E9] text-xs">
                 <button onClick={() => setIsWeeklyImportModalOpen(false)} className="px-3 py-1.5 border border-[#E2E5E9] rounded-lg font-semibold hover:bg-[#F5F6F8]">취소</button>
                 <button onClick={handleImportWeeklyToDaily} className="px-4 py-1.5 bg-[#243B5A] text-white font-semibold rounded-lg hover:bg-[#1B2F49] transition-colors">선택 업무 일일등록</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {pastRemarkEdit && (
+          <div className="fixed inset-0 z-[110] flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={() => !pastRemarkSaving && setPastRemarkEdit(null)}>
+            <div className="w-full max-w-lg space-y-3 rounded-t-2xl border border-[#E2E5E9] bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl" onClick={(event) => event.stopPropagation()}>
+              <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-2">
+                <h3 className="text-sm font-bold text-[#243B5A]">비고 수정</h3>
+                <button type="button" onClick={() => setPastRemarkEdit(null)} className="p-1 text-[#64748B] hover:bg-[#F5F6F8] rounded-lg"><X className="h-4 w-4" /></button>
+              </div>
+              <div className="text-xs text-[#475569]"><span className="font-bold text-[#1F2937]">{pastRemarkEdit.task.title}</span> · {formatToShortDate(pastRemarkEdit.task.start_date)}</div>
+              <textarea
+                autoFocus
+                value={pastRemarkEdit.text}
+                onChange={(event) => setPastRemarkEdit({ ...pastRemarkEdit, text: event.target.value })}
+                rows={5}
+                placeholder="비고 입력"
+                className="w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-sm text-[#1F2937] outline-none focus:border-[#243B5A] focus:bg-white"
+              />
+              <div className="flex gap-2">
+                <button type="button" disabled={pastRemarkSaving} onClick={() => setPastRemarkEdit(null)} className="h-11 flex-1 rounded-lg border border-[#E2E5E9] text-sm font-semibold hover:bg-[#F5F6F8] disabled:opacity-50">취소</button>
+                <button type="button" disabled={pastRemarkSaving} onClick={() => void savePastRemarks()} className="h-11 flex-[2] rounded-lg bg-[#243B5A] text-sm font-bold text-white hover:bg-[#1B2F49] disabled:opacity-50">{pastRemarkSaving ? '저장 중...' : '저장'}</button>
               </div>
             </div>
           </div>
