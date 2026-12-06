@@ -98,7 +98,7 @@ const isFormerAppUser = (user?: AppUser | null) => {
 
 const C = { navy: '#243B5A', pale: '#F5F6F8', border: '#E2E5E9', text: '#1F2937', muted: '#64748B' };
 // ── 업무 등록 칩 목록: 현장에 맞게 자유롭게 수정하세요 (개수 제한 없음) ──
-// 기존에 등록된 업무에서 자주 쓴 업무명/화물창도 자동으로 뒤에 이어서 나옵니다.
+// 관리자가 화면에서 칩을 추가/삭제하면 DB(task_chip_options)에 저장되고, 저장된 목록이 이 기본값을 대신합니다.
 const DEFAULT_TASK_TITLES = ['정기 점검', '압력 점검', '가스 측정', '누설 점검', '자재 운반', '장비 설치/철거'];
 const DEFAULT_CABIN_TITLES = ['Cabin 정기 점검', 'Cabin 근무'];
 const DEFAULT_CARGO_HOLDS = ['DF', 'TK1', 'TK2', 'TK3', 'TK4', 'C/D1', 'C/D2', 'C/D3', 'C/D4', 'C/D5'];
@@ -284,7 +284,7 @@ function isOperationsOrManagement(user: AppUser): boolean {
   return department.includes('운영') || department.includes('관리');
 }
 
-/** 탭해서 고르는 칩 선택기. 직접 입력도 가능 (타이핑 최소화용) */
+/** 탭해서 고르는 칩 선택기. 직접 입력도 가능 (타이핑 최소화용). editable 이면 칩 추가/삭제 가능 */
 function ChipPicker({
   options,
   value,
@@ -293,6 +293,9 @@ function ChipPicker({
   required = false,
   alwaysShowInput = false,
   allowClear = true,
+  editable = false,
+  onAddOption,
+  onRemoveOption,
 }: {
   options: string[];
   value: string;
@@ -301,15 +304,42 @@ function ChipPicker({
   required?: boolean;
   alwaysShowInput?: boolean;
   allowClear?: boolean;
+  editable?: boolean;
+  onAddOption?: (label: string) => void | Promise<void>;
+  onRemoveOption?: (label: string) => void | Promise<void>;
 }) {
   const [typing, setTyping] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
   const isCustomValue = value.trim() !== '' && !options.includes(value);
   const showInput = alwaysShowInput || typing || isCustomValue;
 
+  const submitNew = async () => {
+    const label = newLabel.trim();
+    if (!label || !onAddOption) return;
+    await onAddOption(label);
+    setNewLabel('');
+  };
+
   return (
     <div className="space-y-1.5">
+      {editable && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setEditing(v => !v)} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${editing ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
+            {editing ? '편집 완료' : '칩 편집'}
+          </button>
+        </div>
+      )}
       <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
         {options.map(option => {
+          if (editing) {
+            return (
+              <span key={option} className="inline-flex items-center gap-1 rounded-full border border-[#E2E5E9] bg-white py-1 pl-3 pr-1.5 text-xs font-semibold text-[#475569]">
+                {option}
+                <button type="button" aria-label={`${option} 삭제`} onClick={() => void onRemoveOption?.(option)} className="flex h-5 w-5 items-center justify-center rounded-full text-red-600 hover:bg-red-50"><X className="h-3 w-3" /></button>
+              </span>
+            );
+          }
           const selected = value === option;
           return (
             <button
@@ -322,7 +352,8 @@ function ChipPicker({
             </button>
           );
         })}
-        {!alwaysShowInput && (
+        {options.length === 0 && !editing && <span className="px-1 text-[11px] text-[#94A3B8]">등록된 칩이 없습니다.</span>}
+        {!alwaysShowInput && !editing && (
           <button
             type="button"
             onClick={() => { if (showInput) { setTyping(false); if (isCustomValue) onChange(''); } else { setTyping(true); onChange(''); } }}
@@ -332,7 +363,19 @@ function ChipPicker({
           </button>
         )}
       </div>
-      {showInput && (
+      {editing ? (
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={newLabel}
+            onChange={(event) => setNewLabel(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void submitNew(); } }}
+            placeholder="추가할 칩 이름"
+            className={inputClass}
+          />
+          <button type="button" onClick={() => void submitNew()} className="shrink-0 rounded-lg bg-[#243B5A] px-3 text-xs font-semibold text-white">추가</button>
+        </div>
+      ) : showInput ? (
         <input
           type="text"
           required={required}
@@ -342,7 +385,7 @@ function ChipPicker({
           onChange={(event) => onChange(event.target.value)}
           className={inputClass}
         />
-      )}
+      ) : null}
     </div>
   );
 }
@@ -2943,21 +2986,89 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     });
   }, [isAdmin, selectedTaskIds, filteredTasks, showCustomAlert, showCustomConfirm, fetchTasks]);
 
-  // 업무명/화물창 칩 목록: 직접 지정한 기본 목록 + 기존 업무에서 자주 쓴 값
-  const frequentValues = (values: string[], limit: number) => {
-    const counts = new Map<string, number>();
-    values.map(v => v.trim()).filter(Boolean).forEach(v => counts.set(v, (counts.get(v) || 0) + 1));
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([v]) => v);
+  // ── 업무명/화물창 칩: DB(task_chip_options)에 저장된 목록 (없으면 기본값) ──
+  type ChipKind = 'cargo_hold' | 'title' | 'cabin_title' | 'hidden_recent';
+  type ChipRow = { id: string; kind: ChipKind; label: string; sort_order: number };
+  const CHIP_SEED = '__seeded__';
+  const [chipRows, setChipRows] = useState<ChipRow[]>([]);
+  const [chipsLoaded, setChipsLoaded] = useState(false);
+  const [chipTableReady, setChipTableReady] = useState(false);
+
+  useEffect(() => {
+    if (!isModalOpen || chipsLoaded) return;
+    (async () => {
+      try {
+        const { data, error } = await supabase.from('task_chip_options').select('id, kind, label, sort_order').order('sort_order', { ascending: true });
+        if (error) throw error;
+        setChipRows((data || []) as ChipRow[]);
+        setChipTableReady(true);
+      } catch {
+        setChipTableReady(false); // 테이블이 없으면 기본값만 사용
+      } finally {
+        setChipsLoaded(true);
+      }
+    })();
+  }, [isModalOpen, chipsLoaded]);
+
+  const chipList = (kind: ChipKind, defaults: string[]) => {
+    const rows = chipRows.filter(r => r.kind === kind);
+    if (rows.length === 0) return defaults;
+    return rows.filter(r => r.label !== CHIP_SEED).sort((a, b) => a.sort_order - b.sort_order).map(r => r.label);
   };
-  const titleChipOptions = useMemo(() => {
-    const base = formData.task_type === 'CABIN' ? DEFAULT_CABIN_TITLES : DEFAULT_TASK_TITLES;
-    const frequent = frequentValues(tasks.filter(t => t.task_type === formData.task_type).map(t => t.title || ''), 12);
-    return [...base, ...frequent.filter(v => !base.includes(v))].slice(0, 20);
-  }, [tasks, formData.task_type]);
-  const cargoHoldChipOptions = useMemo(() => {
-    const frequent = frequentValues(tasks.map(t => t.cargo_hold || ''), 12);
-    return [...DEFAULT_CARGO_HOLDS, ...frequent.filter(v => !DEFAULT_CARGO_HOLDS.includes(v))];
-  }, [tasks]);
+  const chipTableMissingAlert = () => showCustomAlert('칩 저장 불가', 'task_chip_options 테이블이 아직 없습니다.\nSupabase SQL Editor에서 안내드린 SQL을 한 번 실행해 주세요.');
+
+  const addChip = async (kind: ChipKind, defaults: string[], raw: string) => {
+    const label = raw.trim();
+    if (!label) return;
+    if (!chipTableReady) { chipTableMissingAlert(); return; }
+    if (chipList(kind, defaults).includes(label)) return;
+    const kindRows = chipRows.filter(r => r.kind === kind);
+    const seeds = kindRows.length === 0 ? [CHIP_SEED, ...defaults] : [];
+    const startOrder = kindRows.reduce((max, r) => Math.max(max, r.sort_order), -1) + 1;
+    const payload = [...seeds, label].map((l, i) => ({ kind, label: l, sort_order: startOrder + i }));
+    const { data, error } = await supabase.from('task_chip_options').insert(payload).select('id, kind, label, sort_order');
+    if (error) { showCustomAlert('칩 저장 오류', error.message); return; }
+    setChipRows(prev => [...prev, ...((data || []) as ChipRow[])]);
+  };
+
+  const removeChip = async (kind: ChipKind, defaults: string[], label: string) => {
+    if (!chipTableReady) { chipTableMissingAlert(); return; }
+    const kindRows = chipRows.filter(r => r.kind === kind);
+    if (kindRows.length === 0) {
+      // 처음 편집하는 경우: 기본 목록에서 해당 칩만 뺀 채로 저장
+      const payload = [CHIP_SEED, ...defaults.filter(d => d !== label)].map((l, i) => ({ kind, label: l, sort_order: i }));
+      const { data, error } = await supabase.from('task_chip_options').insert(payload).select('id, kind, label, sort_order');
+      if (error) { showCustomAlert('칩 저장 오류', error.message); return; }
+      setChipRows(prev => [...prev, ...((data || []) as ChipRow[])]);
+      return;
+    }
+    const target = kindRows.find(r => r.label === label);
+    if (!target) return;
+    const { error } = await supabase.from('task_chip_options').delete().eq('id', target.id);
+    if (error) { showCustomAlert('칩 삭제 오류', error.message); return; }
+    setChipRows(prev => prev.filter(r => r.id !== target.id));
+  };
+
+  const titleKind: ChipKind = formData.task_type === 'CABIN' ? 'cabin_title' : 'title';
+  const titleDefaults = formData.task_type === 'CABIN' ? DEFAULT_CABIN_TITLES : DEFAULT_TASK_TITLES;
+  const titleChipOptions = useMemo(() => chipList(titleKind, titleDefaults), [chipRows, titleKind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cargoHoldChipOptions = useMemo(() => chipList('cargo_hold', DEFAULT_CARGO_HOLDS), [chipRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 숨긴 최근 업무(복사 목록에서 뺀 것)
+  const hiddenRecentKeys = useMemo(() => new Set(chipRows.filter(r => r.kind === 'hidden_recent').map(r => r.label)), [chipRows]);
+  const templateKey = (t: Task) => `${t.title.trim()}|${t.category || ''}|${t.cargo_hold || ''}`;
+  const [editRecent, setEditRecent] = useState(false);
+  const hideRecent = async (t: Task) => {
+    if (!chipTableReady) { chipTableMissingAlert(); return; }
+    const { data, error } = await supabase.from('task_chip_options').insert({ kind: 'hidden_recent', label: templateKey(t), sort_order: 0 }).select('id, kind, label, sort_order');
+    if (error) { showCustomAlert('저장 오류', error.message); return; }
+    setChipRows(prev => [...prev, ...((data || []) as ChipRow[])]);
+  };
+  const restoreRecent = async () => {
+    const { error } = await supabase.from('task_chip_options').delete().eq('kind', 'hidden_recent');
+    if (error) { showCustomAlert('복원 오류', error.message); return; }
+    setChipRows(prev => prev.filter(r => r.kind !== 'hidden_recent'));
+  };
 
   // ── 최근 업무 불러오기 (복사) ──
   const [copyWithWorkers, setCopyWithWorkers] = useState(false);
@@ -2969,12 +3080,12 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')))
       .filter(t => {
         const key = `${t.title.trim()}|${t.category || ''}|${t.cargo_hold || ''}`;
-        if (seen.has(key)) return false;
+        if (hiddenRecentKeys.has(key) || seen.has(key)) return false;
         seen.add(key);
         return true;
       })
       .slice(0, 10);
-  }, [tasks, formData.task_type, editingTask]);
+  }, [tasks, formData.task_type, editingTask, hiddenRecentKeys]);
 
   const shiftDateString = (base: string, days: number) => {
     const d = new Date(`${base}T00:00:00`);
@@ -4601,30 +4712,47 @@ const canChangeStatus =
                 </div>
                 )}
 
-                {recentTemplates.length > 0 && (
-                  <div className="space-y-2 rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-[#243B5A]">최근 업무 불러오기</span>
-                      <label className="flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#64748B]">
-                        <input type="checkbox" checked={copyWithWorkers} onChange={(e) => setCopyWithWorkers(e.target.checked)} className="h-3.5 w-3.5 accent-[#243B5A]" />
-                        작업자도 복사
-                      </label>
-                    </div>
-                    <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
-                      {recentTemplates.map(template => (
-                        <button
-                          key={template.id}
-                          type="button"
-                          onClick={() => applyTemplate(template)}
-                          className="max-w-full rounded-lg border border-[#E2E5E9] bg-white px-2.5 py-1.5 text-left active:bg-[#F5F6F8]"
-                        >
-                          <span className="block truncate text-xs font-bold text-[#1F2937]">{template.title}</span>
-                          <span className="block truncate text-[10px] text-[#64748B]">{[template.category, template.cargo_hold].filter(Boolean).join(' / ') || '호선·화물창 없음'}</span>
+                {!editingTask && formData.task_type !== 'DAILY_OTHER' && (recentTemplates.length > 0 || hiddenRecentKeys.size > 0) && (
+                  <details className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC]">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[11px] font-bold text-[#243B5A] [&::-webkit-details-marker]:hidden">
+                      <span>최근 업무 불러오기 ({recentTemplates.length})</span>
+                      <ChevronDown className="h-4 w-4 text-[#64748B]" />
+                    </summary>
+                    <div className="space-y-2 border-t border-[#E2E5E9] p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                          <input type="checkbox" checked={copyWithWorkers} onChange={(e) => setCopyWithWorkers(e.target.checked)} className="h-3.5 w-3.5 accent-[#243B5A]" />
+                          작업자도 복사
+                        </label>
+                        <button type="button" onClick={() => setEditRecent(v => !v)} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${editRecent ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
+                          {editRecent ? '편집 완료' : '목록 편집'}
                         </button>
-                      ))}
+                      </div>
+                      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                        {recentTemplates.map(template => (
+                          <div key={template.id} className="relative max-w-full">
+                            <button
+                              type="button"
+                              disabled={editRecent}
+                              onClick={() => applyTemplate(template)}
+                              className={`max-w-full rounded-lg border border-[#E2E5E9] bg-white px-2.5 py-1.5 text-left ${editRecent ? 'pr-8 opacity-80' : 'active:bg-[#F5F6F8]'}`}
+                            >
+                              <span className="block truncate text-xs font-bold text-[#1F2937]">{template.title}</span>
+                              <span className="block truncate text-[10px] text-[#64748B]">{[template.category, template.cargo_hold].filter(Boolean).join(' / ') || '호선·화물창 없음'}</span>
+                            </button>
+                            {editRecent && (
+                              <button type="button" aria-label="목록에서 숨기기" onClick={() => void hideRecent(template)} className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-red-600 hover:bg-red-50"><X className="h-3.5 w-3.5" /></button>
+                            )}
+                          </div>
+                        ))}
+                        {recentTemplates.length === 0 && <span className="px-1 text-[11px] text-[#94A3B8]">표시할 업무가 없습니다.</span>}
+                      </div>
+                      {editRecent && hiddenRecentKeys.size > 0 && (
+                        <button type="button" onClick={() => void restoreRecent()} className="text-[11px] font-semibold text-[#2563EB] hover:underline">숨긴 업무 {hiddenRecentKeys.size}개 모두 복원</button>
+                      )}
+                      <p className="text-[10px] text-[#94A3B8]">누르면 업무명·호선·화물창·시간대·상세 내용이 채워집니다. 날짜는 아래에서 선택하세요.</p>
                     </div>
-                    <p className="text-[10px] text-[#94A3B8]">누르면 업무명·호선·화물창·시간대·상세 내용이 채워집니다. 날짜는 아래에서 선택하세요.</p>
-                  </div>
+                  </details>
                 )}
 
                 <div className="grid grid-cols-1 gap-3">
@@ -4679,6 +4807,9 @@ const canChangeStatus =
                       value={formData.cargo_hold}
                       onChange={(val) => setFormData({ ...formData, cargo_hold: val })}
                       placeholder="예) TK1"
+                      editable={isAdmin}
+                      onAddOption={(label) => addChip('cargo_hold', DEFAULT_CARGO_HOLDS, label)}
+                      onRemoveOption={(label) => removeChip('cargo_hold', DEFAULT_CARGO_HOLDS, label)}
                     />
                   </div>
                 </div>
@@ -4687,7 +4818,7 @@ const canChangeStatus =
                   <>
                     <div>
                       <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">근무/점검명</label>
-                      <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 메인 캐빈 정기 점검" alwaysShowInput allowClear={false} required />
+                      <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 메인 캐빈 정기 점검" alwaysShowInput allowClear={false} required editable={isAdmin} onAddOption={(label) => addChip(titleKind, titleDefaults, label)} onRemoveOption={(label) => removeChip(titleKind, titleDefaults, label)} />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <CalendarDatePicker
@@ -4741,7 +4872,7 @@ const canChangeStatus =
                   <>
                     <div>
                       <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">업무명</label>
-                      <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 시설 정기 점검" alwaysShowInput allowClear={false} required />
+                      <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 시설 정기 점검" alwaysShowInput allowClear={false} required editable={isAdmin} onAddOption={(label) => addChip(titleKind, titleDefaults, label)} onRemoveOption={(label) => removeChip(titleKind, titleDefaults, label)} />
                     </div>
 
                     <div className={`grid ${formData.task_type === 'DAILY_OTHER' ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
