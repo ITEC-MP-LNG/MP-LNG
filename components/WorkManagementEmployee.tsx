@@ -24,6 +24,7 @@ import { supabase } from '@/lib/supabase';
   category?: string | null;
   cargo_hold?: string | null;
   remarks?: string | null;
+  remarks_edited_at?: string | null;
   completion_pending_review?: boolean;
 }
 
@@ -59,6 +60,16 @@ const getTomorrow = () => {
   return formatDate(date);
 };
 
+const shiftDate = (base: string, days: number) => {
+  const date = new Date(`${base}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return formatDate(date);
+};
+
+// 직원 화면은 오늘/내일 업무와 최근 N일 지난 업무만 보여주므로 그 범위만 조회합니다.
+const PAST_TASK_DAYS = 3;
+const TASK_COLUMNS = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, completion_pending_review';
+
 const normalizeTaskDate = (value?: string | null) => String(value || '').slice(0, 10);
 
 const normalizeNames = (value: unknown): string[] => {
@@ -76,7 +87,7 @@ const statusText: Record<TaskStatus, string> = {
 export default function WorkManagementEmployee({ currentUser }: WorkManagementEmployeeProps) {
   const [tasks, setTasks] = useState<EmployeeTask[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [taskView, setTaskView] = useState<'MINE' | 'ALL'>('MINE');
+  const [taskView, setTaskView] = useState<'MINE' | 'ALL' | 'PAST'>('MINE');
   const [employeeContacts, setEmployeeContacts] = useState<EmployeeContact[]>([]);
   const [phoneConfirm, setPhoneConfirm] = useState<{ name: string; phone: string } | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -98,6 +109,7 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
     description: string;
     date: string;
   } | null>(null);
+  const [remarkEditor, setRemarkEditor] = useState<{ task: EmployeeTask; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
 
@@ -149,9 +161,13 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
     setLoadError('');
     try {
       // QR/GPS 및 관리자 전용 필드는 조회하지 않습니다.
+      // 전체 업무가 아니라 [오늘-3일 ~ 내일] 범위의 일일/야간업무만 조회합니다 (호출 크기 최소화).
       const { data, error } = await supabase
         .from('tasks')
-        .select('id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, completion_pending_review')
+        .select(TASK_COLUMNS)
+        .in('task_type', ['DAILY', 'DAILY_OTHER'])
+        .gte('start_date', shiftDate(today, -PAST_TASK_DAYS))
+        .lte('start_date', tomorrow)
         .order('start_date', { ascending: true });
       if (error) throw error;
 
@@ -165,7 +181,7 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
         completion_pending_review: row.completion_pending_review === true,
       }));
 
-      // 전체 업무를 한 번만 받아두고, 내 업무/전체 업무는 화면에서 필터링합니다.
+      // 범위 내 업무를 한 번만 받아두고, 내 업무/전체 업무/지난 업무는 화면에서 필터링합니다.
       // 주간 업무 등은 아래 화면 필터에서 제외하며, 야간 자율업무는 작성자 본인에게만 표시합니다.
       setTasks(formatted);
     } catch (error: any) {
@@ -173,25 +189,21 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
     } finally {
       setIsLoading(false);
     }
-  }, [currentUser?.id, userName, normalizedUserName]);
+  }, [currentUser?.id, userName, normalizedUserName, today, tomorrow]);
 
   useEffect(() => {
     void fetchTasks();
   }, [fetchTasks]);
 
-  // 기존 업무 화면의 전화 연결과 동일하게 app_users의 등록 전화번호를 사용합니다.
-  // 화면 진입 시 한 번만 조회하며, 업무 보기 전환 때는 추가 조회하지 않습니다.
-  useEffect(() => {
-    let cancelled = false;
-    const fetchEmployeeContacts = async () => {
-      const { data, error } = await supabase.from('app_users').select('name, phone');
-      if (!cancelled && !error && data) {
-        setEmployeeContacts(data.map((row: any) => ({ name: String(row.name || '').trim(), phone: row.phone || null })));
-      }
-    };
-    void fetchEmployeeContacts();
-    return () => { cancelled = true; };
-  }, []);
+  // 전화번호는 '전화 연결'을 처음 누를 때 한 번만 조회합니다 (화면 진입 시 호출 없음).
+  const loadEmployeeContacts = async (): Promise<EmployeeContact[]> => {
+    if (employeeContacts.length > 0) return employeeContacts;
+    const { data, error } = await supabase.from('app_users').select('name, phone');
+    if (error || !data) return [];
+    const contacts = data.map((row: any) => ({ name: String(row.name || '').trim(), phone: row.phone || null }));
+    setEmployeeContacts(contacts);
+    return contacts;
+  };
 
   const isAssignedToCurrentUser = useCallback((task: EmployeeTask) => [
     ...task.assigned_names,
@@ -233,6 +245,46 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
     allDay: todayTasks.filter(task => String(task.time_slot || '').includes('종일')),
     other: todayTasks.filter(task => !['오전', '오후', '종일'].some(slot => String(task.time_slot || '').includes(slot))),
   }), [todayTasks]);
+
+  // 지난 업무: 완료된 내 업무(내가 작성한 야간업무 포함), 오늘 포함 3일 전까지
+  const pastTasks = useMemo(() => {
+    const cutoff = shiftDate(today, -PAST_TASK_DAYS);
+    return tasks
+      .filter(task => {
+        if (task.status !== 'COMPLETED') return false;
+        const date = normalizeTaskDate(task.start_date);
+        if (date < cutoff || date > today) return false;
+        if (task.task_type === 'DAILY_OTHER') return isOwnNightTask(task);
+        return task.task_type === 'DAILY' && isAssignedToCurrentUser(task);
+      })
+      .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)));
+  }, [tasks, today, isOwnNightTask, isAssignedToCurrentUser]);
+
+  const saveRemark = async () => {
+    if (!remarkEditor) return;
+    const { task, text } = remarkEditor;
+    if (!pastTasks.some(item => item.id === task.id)) {
+      setNotice('최근 3일 이내의 본인 업무만 비고를 수정할 수 있습니다.');
+      setRemarkEditor(null);
+      return;
+    }
+    if ((task.remarks || '') === text) { setRemarkEditor(null); return; }
+    setSaving(true);
+    try {
+      const editedAt = new Date().toISOString();
+      const { data, error } = await supabase.from('tasks').update({ remarks: text, remarks_edited_at: editedAt })
+        .eq('id', task.id).eq('status', 'COMPLETED').select('id').maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('업무를 찾을 수 없거나 상태가 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
+      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: text, remarks_edited_at: editedAt } : item));
+      setRemarkEditor(null);
+      setNotice('비고가 수정되었습니다.');
+    } catch (error: any) {
+      setNotice(`비고 저장 실패: ${error?.message || '알 수 없는 오류'}`);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const canEditNightTask = useCallback((task: EmployeeTask) => {
     if (task.task_type !== 'DAILY_OTHER') return false;
@@ -276,9 +328,12 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
         if (error) throw error;
         setNotice('업무 상태 및 비고가 저장되었습니다.');
       }
+      const patch: Partial<EmployeeTask> = task.task_type === 'DAILY' && status === 'COMPLETED'
+        ? { status: 'COMPLETED', remarks, completion_pending_review: true }
+        : { status, remarks, ...(task.task_type === 'DAILY' ? { completion_pending_review: false } : {}) };
+      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, ...patch } : item));
       setStatusModal(null);
       setSelectedTask(null);
-      await fetchTasks();
     } catch (error: any) {
       setNotice(`상태 저장 실패: ${error?.message || '알 수 없는 오류'}`);
     } finally {
@@ -306,20 +361,40 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
 
       if (nightEditor.task) {
         if (!canEditNightTask(nightEditor.task)) throw new Error('작성자 본인의 야간업무만 수정할 수 있습니다.');
-        const { error } = await supabase.from('tasks').update(payload).eq('id', nightEditor.task.id);
+        const editedId = nightEditor.task.id;
+        const { error } = await supabase.from('tasks').update(payload).eq('id', editedId);
         if (error) throw error;
+        setTasks(prev => prev.map(item => item.id === editedId ? {
+          ...item,
+          title: payload.title,
+          description: payload.description,
+          start_date: payload.start_date,
+          end_date: payload.end_date,
+          assigned_names: [userName],
+        } : item));
       } else {
-        const { error } = await supabase.from('tasks').insert([{
+        const { data, error } = await supabase.from('tasks').insert([{
           ...payload,
           status: 'PENDING',
           created_by_id: currentUser.id,
           created_by_name: userName,
-        }]);
+        }]).select(TASK_COLUMNS).maybeSingle();
         if (error) throw error;
+        if (data) {
+          const row: any = data;
+          setTasks(prev => [...prev, {
+            ...row,
+            status: (row.status || 'PENDING') as TaskStatus,
+            assigned_names: normalizeNames(row.assigned_names),
+            day_workers: normalizeNames(row.day_workers),
+            night_workers: normalizeNames(row.night_workers),
+            evening_workers: normalizeNames(row.evening_workers),
+            completion_pending_review: row.completion_pending_review === true,
+          }]);
+        }
       }
       setNightEditor(null);
       setNotice('야간업무가 저장되었습니다.');
-      await fetchTasks();
     } catch (error: any) {
       setNotice(`야간업무 저장 실패: ${error?.message || '알 수 없는 오류'}`);
     } finally {
@@ -334,8 +409,9 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
     ...task.night_workers,
   ].map(name => name.trim()).filter(Boolean)));
 
-  const handleCallWorker = (workerName: string) => {
-    const worker = employeeContacts.find(contact =>
+  const handleCallWorker = async (workerName: string) => {
+    const contacts = await loadEmployeeContacts();
+    const worker = contacts.find(contact =>
       contact.name.trim().toLowerCase() === workerName.trim().toLowerCase()
     );
     const phone = worker?.phone?.trim();
@@ -373,7 +449,7 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
                     <button
   key={`${task.id}-${name}`}
   type="button"
-  onClick={event => { event.stopPropagation(); handleCallWorker(name); }}
+  onClick={event => { event.stopPropagation(); void handleCallWorker(name); }}
   className="inline-flex items-center gap-1 text-[11px] font-medium text-[#243B5A] hover:text-blue-600"
   title="전화 연결"
   aria-label={`${name}님에게 전화 연결`}
@@ -420,13 +496,14 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
     <div className="mx-auto w-full max-w-5xl space-y-5 p-3 sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-lg font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '전체 업무' : '내 업무'}</h2>
+          <h2 className="text-lg font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '전체 업무' : taskView === 'PAST' ? '지난 업무' : '내 업무'}</h2>
           <p className="mt-0.5 text-xs" style={{ color: MUTED }}>{userName ? `${userName}님 업무 현황` : '로그인 사용자 확인 필요'}</p>
         </div>
         <div className="flex items-center gap-2">
           <div className="flex rounded-lg border bg-white p-1" style={{ borderColor: BORDER }}>
             <button type="button" onClick={handleMineViewClick} className={`rounded-md px-3 py-2 text-xs font-bold ${taskView === 'MINE' ? 'text-white' : 'text-slate-500'}`} style={{ background: taskView === 'MINE' ? NAVY : 'transparent' }}>내 업무</button>
             <button type="button" onClick={() => setTaskView('ALL')} className={`rounded-md px-3 py-2 text-xs font-bold ${taskView === 'ALL' ? 'text-white' : 'text-slate-500'}`} style={{ background: taskView === 'ALL' ? NAVY : 'transparent' }}>전체 업무</button>
+            <button type="button" onClick={() => setTaskView('PAST')} className={`rounded-md px-3 py-2 text-xs font-bold ${taskView === 'PAST' ? 'text-white' : 'text-slate-500'}`} style={{ background: taskView === 'PAST' ? NAVY : 'transparent' }}>지난 업무</button>
           </div>
           <button type="button" onClick={() => void fetchTasks()} disabled={isLoading} className="rounded-lg border bg-white px-3 py-2 text-xs font-semibold text-slate-600 disabled:opacity-50" style={{ borderColor: BORDER }}>새로고침</button>
         </div>
@@ -442,7 +519,32 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
       {loadError && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">업무 조회 오류: {loadError}</p>}
       {isLoading && <p className="py-8 text-center text-xs text-slate-400">업무를 불러오는 중입니다.</p>}
 
-      {!isLoading && safetyConfirmed && (
+      {!isLoading && safetyConfirmed && taskView === 'PAST' && (
+        <div className="space-y-2">
+          <p className="rounded-lg border bg-white px-3 py-2 text-[11px]" style={{ borderColor: BORDER, color: MUTED }}>
+            완료한 내 업무를 3일 전까지 볼 수 있고 비고를 수정할 수 있습니다. 3일이 지나면 목록에서 사라집니다.
+          </p>
+          {pastTasks.length === 0 ? (
+            <p className="rounded-xl border border-dashed bg-white px-3 py-8 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>최근 3일 이내에 완료한 업무가 없습니다.</p>
+          ) : pastTasks.map(task => (
+            <div key={task.id} className="rounded-xl border bg-white p-3 shadow-sm" style={{ borderColor: BORDER }}>
+              <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{normalizeTaskDate(task.start_date)}</span>
+                {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{task.task_type === 'DAILY_OTHER' ? '야간' : task.time_slot}</span>}
+                <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${task.completion_pending_review ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{task.completion_pending_review ? '관리자 확인 대기' : '완료'}</span>
+              </div>
+              <p className="break-words text-sm font-bold text-slate-800">{task.title}</p>
+              <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                <span className="mb-0.5 block text-[10px] font-bold text-slate-400">비고{task.remarks_edited_at ? ' (수정됨)' : ''}</span>
+                <span className="whitespace-pre-wrap break-words">{task.remarks || '비고 없음'}</span>
+              </div>
+              <button type="button" onClick={() => setRemarkEditor({ task, text: task.remarks || '' })} className="mt-2 w-full rounded-lg border py-2.5 text-xs font-bold" style={{ borderColor: NAVY, color: NAVY }}>비고 수정</button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!isLoading && safetyConfirmed && taskView !== 'PAST' && (
         <>
           <div className="space-y-5">
             <div className="rounded-2xl border bg-white p-3 sm:p-4" style={{ borderColor: BORDER }}>
@@ -531,6 +633,17 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
             <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">업무일</span><input type="date" value={nightEditor.date} onChange={event => setNightEditor(prev => prev ? { ...prev, date: event.target.value } : prev)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm" /></label>
             <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">상세 내용</span><textarea value={nightEditor.description} onChange={event => setNightEditor(prev => prev ? { ...prev, description: event.target.value } : prev)} rows={4} className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-slate-400" placeholder="필요한 내용을 입력하세요." /></label>
             <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setNightEditor(null)} className="flex-1 rounded-lg border py-2.5 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving || !nightEditor.title.trim()} onClick={() => void saveNightTask()} className="flex-1 rounded-lg py-2.5 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
+          </div>
+        </div>
+      )}
+
+      {remarkEditor && (
+        <div className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-900/45 sm:items-center sm:p-3" onClick={() => !saving && setRemarkEditor(null)}>
+          <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-3 rounded-t-2xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl" onClick={event => event.stopPropagation()}>
+            <h3 className="text-base font-bold" style={{ color: NAVY }}>비고 수정</h3>
+            <p className="text-xs text-slate-500"><span className="font-bold text-slate-700">{remarkEditor.task.title}</span> · {normalizeTaskDate(remarkEditor.task.start_date)}</p>
+            <textarea autoFocus value={remarkEditor.text} onChange={event => setRemarkEditor(prev => prev ? { ...prev, text: event.target.value } : prev)} rows={5} className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-slate-400" placeholder="특이사항이나 전달할 내용을 입력하세요." />
+            <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setRemarkEditor(null)} className="flex-1 rounded-lg border py-3 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving} onClick={() => void saveRemark()} className="flex-[2] rounded-lg py-3 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
           </div>
         </div>
       )}
