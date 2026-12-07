@@ -288,7 +288,7 @@ export default function MaterialEmployee({
       setCart(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !done.has(id))));
     }
     setMemo('');
-    setMessage({ text: '가져가기 처리가 완료됐습니다.', error: false });
+    setMessage({ text: '불출 처리가 완료됐습니다.', error: false });
   };
 
   const saveIssueLogs = async (rows: OutRow[]) => {
@@ -432,7 +432,7 @@ export default function MaterialEmployee({
   return (
     <div className={`w-full max-w-xl mx-auto space-y-3 px-3 pt-3 text-[#1F2937] ${hasAction ? 'pb-40' : 'pb-4'}`}>
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#E9ECF1] p-1">
-        {([['take', '가져가기'], ['back', '돌려놓기']] as [Mode, string][]).map(([value, label]) => (
+        {([['take', '불출하기'], ['back', '반납하기']] as [Mode, string][]).map(([value, label]) => (
           <button key={value} type="button" disabled={busy} aria-pressed={mode === value}
             onClick={() => { setMode(value); setMemo(''); resetView(); if (value === 'back') void fetchOutRows(); }}
             className={`min-h-[52px] rounded-xl text-base font-bold ${mode === value ? 'bg-[#243B5A] text-white' : 'text-[#374151]'}`}>
@@ -576,8 +576,8 @@ export default function MaterialEmployee({
             <button type="button" disabled={busy} onClick={() => void submit()}
               className="min-h-[52px] flex-1 rounded-xl bg-[#243B5A] text-base font-bold text-white disabled:opacity-50">
               {busy ? '처리 중...' : mode === 'take'
-                ? `${cartIds.length}개 품목 가져가기`
-                : `${checkedRows.length}건 돌려놓기${proxyCount ? ` (대리 ${proxyCount}건)` : ''}`}
+                ? `${cartIds.length}개 품목 불출`
+                : `${checkedRows.length}건 반납${proxyCount ? ` (대리 ${proxyCount}건)` : ''}`}
             </button>
           </div>
         </div>
