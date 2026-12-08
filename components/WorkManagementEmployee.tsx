@@ -25,6 +25,7 @@ import { supabase } from '@/lib/supabase';
   cargo_hold?: string | null;
   remarks?: string | null;
   remarks_edited_at?: string | null;
+  photo_paths?: string[] | null;
   completion_pending_review?: boolean;
 }
 
@@ -68,7 +69,7 @@ const shiftDate = (base: string, days: number) => {
 
 // 직원 화면은 오늘/내일 업무와 최근 N일 지난 업무만 보여주므로 그 범위만 조회합니다.
 const PAST_TASK_DAYS = 3;
-const TASK_COLUMNS = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, completion_pending_review';
+const TASK_COLUMNS = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, photo_paths, completion_pending_review';
 
 const normalizeTaskDate = (value?: string | null) => String(value || '').slice(0, 10);
 
@@ -98,6 +99,8 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
   const [safetyPromptShown, setSafetyPromptShown] = useState(false);
   const [hideSafetyToday, setHideSafetyToday] = useState(false);
   const [selectedTask, setSelectedTask] = useState<EmployeeTask | null>(null);
+  // 사진은 '사진 보기'를 눌렀을 때만 화면에 불러옵니다. (경로만 목록과 함께 받고 이미지 요청은 그때 발생)
+  const [photoViewerTask, setPhotoViewerTask] = useState<EmployeeTask | null>(null);
   const [statusModal, setStatusModal] = useState<{
     task: EmployeeTask;
     status: TaskStatus;
@@ -179,6 +182,7 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
         night_workers: normalizeNames(row.night_workers),
         evening_workers: normalizeNames(row.evening_workers),
         completion_pending_review: row.completion_pending_review === true,
+        photo_paths: Array.isArray(row.photo_paths) ? row.photo_paths : [],
       }));
 
       // 범위 내 업무를 한 번만 받아두고, 내 업무/전체 업무/지난 업무는 화면에서 필터링합니다.
@@ -437,6 +441,7 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
           <div className="mb-1 flex flex-wrap items-center gap-1.5">
             {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{isNight ? '야간' : task.time_slot}</span>}
             {task.completion_pending_review && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">관리자 확인 대기</span>}
+            {(task.photo_paths || []).length > 0 && <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">사진 {(task.photo_paths || []).length}</span>}
           </div>
           <p className="break-words text-sm font-bold text-slate-800">{task.title}</p>
           {task.description && <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-500">{task.description}</p>}
@@ -601,6 +606,9 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
               <button type="button" onClick={() => setSelectedTask(null)} className="rounded-lg px-2 py-1 text-lg text-slate-400">×</button>
             </div>
             {selectedTask.description && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{selectedTask.description}</p>}
+            {(selectedTask.photo_paths || []).length > 0 && (
+              <button type="button" onClick={() => setPhotoViewerTask(selectedTask)} className="w-full rounded-lg border py-3 text-sm font-bold" style={{ borderColor: NAVY, color: NAVY }}>사진 보기 ({(selectedTask.photo_paths || []).length})</button>
+            )}
             {selectedTask.remarks && <div><p className="mb-1 text-xs font-bold text-slate-500">비고</p><p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{selectedTask.remarks}</p></div>}
             {selectedTask.completion_pending_review && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-700">완료 처리되었으며 관리자 최종 확인을 기다리고 있습니다.</p>}
             {selectedTask.task_type !== 'DAILY' || isAssignedToCurrentUser(selectedTask) ? (
@@ -633,6 +641,32 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
             <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">업무일</span><input type="date" value={nightEditor.date} onChange={event => setNightEditor(prev => prev ? { ...prev, date: event.target.value } : prev)} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm" /></label>
             <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">상세 내용</span><textarea value={nightEditor.description} onChange={event => setNightEditor(prev => prev ? { ...prev, description: event.target.value } : prev)} rows={4} className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-slate-400" placeholder="필요한 내용을 입력하세요." /></label>
             <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setNightEditor(null)} className="flex-1 rounded-lg border py-2.5 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving || !nightEditor.title.trim()} onClick={() => void saveNightTask()} className="flex-1 rounded-lg py-2.5 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
+          </div>
+        </div>
+      )}
+
+      {photoViewerTask && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-900/60 p-3" onClick={() => setPhotoViewerTask(null)}>
+          <div role="dialog" aria-modal="true" aria-label="업무 사진" className="max-h-[90dvh] w-full max-w-lg space-y-3 overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl" onClick={event => event.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold" style={{ color: NAVY }}>업무 사진</h3>
+                <p className="truncate text-[11px] text-slate-500">{photoViewerTask.title}</p>
+              </div>
+              <button type="button" onClick={() => setPhotoViewerTask(null)} className="rounded-lg px-2 py-1 text-lg text-slate-400" aria-label="사진 닫기">×</button>
+            </div>
+            <div className="space-y-3">
+              {(photoViewerTask.photo_paths || []).map((path, index) => {
+                const { data } = supabase.storage.from('daily-work-photos').getPublicUrl(path);
+                return (
+                  <a key={path} href={data.publicUrl} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={data.publicUrl} alt={`업무 사진 ${index + 1}`} loading="lazy" className="max-h-[60dvh] w-full object-contain" />
+                  </a>
+                );
+              })}
+            </div>
+            <p className="text-center text-[10px] text-slate-400">사진을 누르면 원본이 새 탭에서 열립니다.</p>
           </div>
         </div>
       )}
