@@ -1886,7 +1886,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
           >
             {/* 고정된 배경 이미지 */}
             <img
-              src="/HDHS yard.webp"
+              src="/HDHS yard.png"
               alt="조선소 배치도"
               className="absolute inset-0 w-full h-full object-fill pointer-events-none"
             />

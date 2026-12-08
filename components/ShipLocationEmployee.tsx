@@ -95,7 +95,7 @@ export default function ShipLocationEmployee() {
       </div>
 
       <div className="relative w-full select-none overflow-hidden rounded-2xl border-2 border-[#243B5A]/20 bg-slate-900 shadow-xl" style={{ aspectRatio: '16 / 9' }}>
-        <img src="/HDHS yard.webp" alt="조선소 호선 배치도" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-fill" />
+        <img src="/HDHS yard.png" alt="조선소 호선 배치도" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-fill" />
         {loading && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-900/30 text-sm font-semibold text-white">호선 배치도를 불러오는 중입니다.</div>}
         {!loading && visibleShips.length === 0 && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-900/30 text-sm font-semibold text-white">표시할 호선 정보가 없습니다.</div>}
 
