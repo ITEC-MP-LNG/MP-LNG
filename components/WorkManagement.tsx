@@ -990,10 +990,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [getTaskParticipants, selectedTaskStatusConsents]);
 
   // 목록에 표시되는 전원 동의 대상 업무들의 동의 현황을 한 번에 조회
+  const consentTaskIdsKey = useMemo(() => tasks
+    .filter(item => item.require_all_assignees_consent === true)
+    .map(item => String(item.id))
+    .sort()
+    .join(','), [tasks]);
+
   useEffect(() => {
-    const consentTaskIds = tasks
-      .filter(item => item.require_all_assignees_consent === true)
-      .map(item => item.id);
+    // 업무 상태가 실시간으로 바뀌어도 동의 대상 업무 목록이 같으면 다시 조회하지 않습니다.
+    const consentTaskIds = consentTaskIdsKey ? consentTaskIdsKey.split(',') : [];
 
     if (consentTaskIds.length === 0) {
       setSelectedTaskStatusConsents([]);
@@ -1020,7 +1025,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
     void loadAllTaskConsents();
     return () => { cancelled = true; };
-  }, [tasks]);
+  }, [consentTaskIdsKey]);
 
   useEffect(() => {
     const task = statusChangeModal.task;

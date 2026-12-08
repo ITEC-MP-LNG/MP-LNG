@@ -39,8 +39,8 @@ const HISTORY_KEEP = 10;
 
 // 자주 쓰는 항목 칩. 현장에 맞게 자유롭게 수정하세요. (개수 제한 없음 — 사용장소 15개, 사용목적 10개 정도도 그대로 표시됩니다)
 // 최근에 내가 입력한 항목(최대 4개)이 맨 앞에 먼저 나오고, 그 뒤에 아래 목록이 이어집니다.
-const DEFAULT_DESTINATIONS = ['1A','1B','2A', '1BERTH','6PE','플로팅','외업3관','경영지원관','생산관','사외'];
-const DEFAULT_PURPOSES = ['자재 이동', '인원 이동', '업무 출장'];
+const DEFAULT_DESTINATIONS = ['야드', '사무실', '외부 업체', '항만'];
+const DEFAULT_PURPOSES = ['현장 점검', '자재 운반', '인원 이동', '업무 출장'];
 
 // 주차 구역 바로가기(선택). 예: { name: 'A동 앞', x: 0.32, y: 0.41 }  — 비워두면 칩이 표시되지 않습니다.
 const PARKING_ZONES: Array<{ name: string; x: number; y: number }> = [];
@@ -77,18 +77,9 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
     try { if (checked) localStorage.setItem('vehicleSafetyOk', todayKey()); else localStorage.removeItem('vehicleSafetyOk'); } catch { /* ignore */ }
   };
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const loadEligibility = useCallback(async () => {
+    if (!currentId && !currentName) return;
     try {
-      const [vehicleResult, usageResult] = await Promise.all([
-        supabase.from('work_vehicles').select('id, vehicle_number').order('vehicle_number', { ascending: true }),
-        supabase.from('work_vehicle_usage').select(SELECT_USAGE).order('used_at', { ascending: false }).limit(USAGE_LIMIT),
-      ]);
-      if (vehicleResult.error) throw vehicleResult.error;
-      if (usageResult.error) throw usageResult.error;
-      setVehicles((vehicleResult.data || []) as VehicleRow[]);
-      setUsageRows((usageResult.data || []) as UsageRow[]);
-
       // 전체 직원 목록 대신 "내 정보 1건"만 조회해서 자격을 확인합니다.
       let me: any = null;
       if (currentId) {
@@ -103,12 +94,30 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
       setEligible(isAdmin || Boolean(me && !me.is_suspended && certs.some((c) => String(c?.name || '').replace(/\s/g, '').includes('작업용차량운전자교육'))));
     } catch (error: any) {
       notify(`차량 정보를 불러오지 못했습니다. ${error?.message || ''}`, 'error');
-    } finally {
-      setLoading(false);
     }
   }, [currentId, currentName, isAdmin, notify]);
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [vehicleResult, usageResult] = await Promise.all([
+        supabase.from('work_vehicles').select('id, vehicle_number').order('vehicle_number', { ascending: true }),
+        supabase.from('work_vehicle_usage').select(SELECT_USAGE).order('used_at', { ascending: false }).limit(USAGE_LIMIT),
+      ]);
+      if (vehicleResult.error) throw vehicleResult.error;
+      if (usageResult.error) throw usageResult.error;
+      setVehicles((vehicleResult.data || []) as VehicleRow[]);
+      setUsageRows((usageResult.data || []) as UsageRow[]);
+
+    } catch (error: any) {
+      notify(`차량 정보를 불러오지 못했습니다. ${error?.message || ''}`, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [notify]);
+
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void loadEligibility(); }, [loadEligibility]);
 
   // 차량별 최신 사용 기록 + 마지막으로 알려진 주차 좌표
   const byVehicle = useMemo(() => {

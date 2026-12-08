@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import UsageMemoPicker, { rememberUsageMemo } from './UsageMemoPicker';
 import { supabase } from '@/lib/supabase';
 import type { AppUser, InventoryItem } from './MaterialManagement';
 
@@ -130,13 +131,16 @@ export default function MaterialEmployee({
       const { data: logs, error: logError } = await supabase
         .from('inventory_logs')
         .select('batch_id, type')
-        .in('batch_id', batchIds);
+        .ilike('type', '%교정 반출%')
+        .limit(200);
       if (logError) {
         setMessage({ text: `교정 이력 조회 실패: ${logError.message}`, error: true });
         return;
       }
+      // 교정 반출 이력만 짧은 조건으로 받아 와서 미반납 배치와 대조합니다. (URL에 수십 개의 ID를 나열하지 않음)
+      const openBatchIds = new Set(batchIds.map(id => String(id)));
       calibrationIds = new Set((logs || [])
-        .filter((log: any) => String(log.type || '').includes('교정 반출'))
+        .filter((log: any) => openBatchIds.has(String(log.batch_id)))
         .map((log: any) => String(log.batch_id)));
     }
 
@@ -287,8 +291,9 @@ export default function MaterialEmployee({
       const done = new Set(entries.map(e => String(e.item.id)));
       setCart(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !done.has(id))));
     }
+    rememberUsageMemo(memo);
     setMemo('');
-    setMessage({ text: '불출 처리가 완료됐습니다.', error: false });
+    setMessage({ text: '가져가기 처리가 완료됐습니다.', error: false });
   };
 
   const saveIssueLogs = async (rows: OutRow[]) => {
@@ -406,6 +411,10 @@ export default function MaterialEmployee({
 
   const submit = async () => {
     if (busyRef.current) return;
+    if (mode === 'take' && !memo.trim()) {
+      setMessage({ text: '사용처(호선·구역·용도)를 선택하거나 메모를 입력해주세요.', error: true });
+      return;
+    }
     busyRef.current = true;
     setBusy(true);
     setMessage(null);
@@ -432,7 +441,7 @@ export default function MaterialEmployee({
   return (
     <div className={`w-full max-w-xl mx-auto space-y-3 px-3 pt-3 text-[#1F2937] ${hasAction ? 'pb-40' : 'pb-4'}`}>
       <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#E9ECF1] p-1">
-        {([['take', '불출하기'], ['back', '반납하기']] as [Mode, string][]).map(([value, label]) => (
+        {([['take', '가져가기'], ['back', '돌려놓기']] as [Mode, string][]).map(([value, label]) => (
           <button key={value} type="button" disabled={busy} aria-pressed={mode === value}
             onClick={() => { setMode(value); setMemo(''); resetView(); if (value === 'back') void fetchOutRows(); }}
             className={`min-h-[52px] rounded-xl text-base font-bold ${mode === value ? 'bg-[#243B5A] text-white' : 'text-[#374151]'}`}>
@@ -568,16 +577,22 @@ export default function MaterialEmployee({
 
       {hasAction && (
         <div className="fixed inset-x-3 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-40 mx-auto max-w-xl space-y-2 rounded-2xl border border-[#D8DEE8] bg-white p-3 shadow-lg md:bottom-3 md:left-60">
-          <input type="text" value={memo} onChange={e => setMemo(e.target.value)} aria-label="메모" placeholder="메모 (선택) 예: 2번 탱크"
-            className="h-11 w-full rounded-lg border border-[#CBD5E1] px-3 text-base" />
+          {mode === 'take' ? (
+            <div className="max-h-[38vh] overflow-y-auto">
+              <UsageMemoPicker value={memo} onChange={setMemo} large />
+            </div>
+          ) : (
+            <input type="text" value={memo} onChange={e => setMemo(e.target.value)} aria-label="메모" placeholder="메모 (선택) 예: 2번 탱크"
+              className="h-11 w-full rounded-lg border border-[#CBD5E1] px-3 text-base" />
+          )}
           <div className="flex gap-2">
             <button type="button" disabled={busy} onClick={() => { setCart({}); setChecked([]); setIssues([]); }}
               className="min-h-[52px] rounded-xl border border-[#CBD5E1] px-4 text-sm text-[#4B5563]">해제</button>
             <button type="button" disabled={busy} onClick={() => void submit()}
               className="min-h-[52px] flex-1 rounded-xl bg-[#243B5A] text-base font-bold text-white disabled:opacity-50">
               {busy ? '처리 중...' : mode === 'take'
-                ? `${cartIds.length}개 품목 불출`
-                : `${checkedRows.length}건 반납${proxyCount ? ` (대리 ${proxyCount}건)` : ''}`}
+                ? `${cartIds.length}개 품목 가져가기`
+                : `${checkedRows.length}건 돌려놓기${proxyCount ? ` (대리 ${proxyCount}건)` : ''}`}
             </button>
           </div>
         </div>

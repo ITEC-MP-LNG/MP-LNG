@@ -191,6 +191,8 @@ export default function MainPage() {
   const [loadingInventory, setLoadingInventory] = useState(false);
   const [showMinStockAlert, setShowMinStockAlert] = useState(false);
   const [lowStockItems, setLowStockItems] = useState<InventoryItem[]>([]);
+  // [보류] 관리자 자재 '사용 | 관리' 전환용 상태 (현재 화면에서는 숨김)
+  // const [materialAdminView, setMaterialAdminView] = useState<'USE' | 'MANAGE'>('USE');
 
   const [educations, setEducations] = useState<Education[]>([]);
   const [eduRecords, setEduRecords] = useState<EducationRecord[]>([]);
@@ -379,7 +381,11 @@ useEffect(() => {
 }, [pushSettingsOpen, isAdmin]);  
   const isInitializedRef = useRef(false);
 
-  const checkUnreadNotices = useCallback(async (userKey: string) => {
+  const lastNoticeCheckRef = useRef(0);
+  const checkUnreadNotices = useCallback(async (userKey: string, force = false) => {
+    // 탭 전환/포커스가 잦아도 30초 안에는 다시 조회하지 않습니다. (공지 변경 알림은 force)
+    if (!force && Date.now() - lastNoticeCheckRef.current < 30000) return;
+    lastNoticeCheckRef.current = Date.now();
     try {
       const { data, error } = await supabase
         .from('notices')
@@ -697,6 +703,7 @@ if (!targetUser) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () => {
         if (document.hidden) return;
         setNavNewFlags(prev => ({ ...prev, NOTICE: true }));
+        lastNoticeCheckRef.current = 0;
         scheduleUnreadCheck();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => {
@@ -919,7 +926,7 @@ if (!targetUser) {
   { id: 'VEHICLE', label: '차량', icon: CarFront },
   { id: 'SHIP_LOCATION', label: '호선 위치', icon: Ship },
   { id: 'EDUCATION', label: '교육·이벤트', icon: GraduationCap },
-  { id: 'INVENTORY', label: '자재', icon: Package },
+  //{ id: 'INVENTORY', label: '자재', icon: Package },
 ];
 
   const employeeBottomMenuItems = [
@@ -927,7 +934,7 @@ if (!targetUser) {
   { id: 'VEHICLE', label: '차량', icon: CarFront },
   { id: 'SHIP_LOCATION', label: '호선 위치', icon: Ship },
   { id: 'EDUCATION', label: '교육·이벤트', icon: GraduationCap },
-  { id: 'INVENTORY', label: '자재', icon: Package },
+  //{ id: 'INVENTORY', label: '자재', icon: Package },
 ];
 
 const desktopMenuItems = isAdmin
@@ -1123,18 +1130,49 @@ const bottomMenuItems = isAdmin
 
           {mainTab === 'INVENTORY' && (
             isAdmin ? (
-              <MaterialManagement
-                currentUser={currentUser}
-                isAdmin={isAdmin}
-                inventoryList={inventoryList}
-                inventoryLogs={inventoryLogs}
-                loadingInventory={loadingInventory}
-                showMinStockAlert={showMinStockAlert}
-                setShowMinStockAlert={setShowMinStockAlert}
-                lowStockItems={lowStockItems}
-                fetchInventory={fetchInventory}
-                fetchInventoryLogs={fetchInventoryLogs}
-              />
+              <div className="space-y-3">
+                {/* ★ 추후 '사용' 탭을 사용할 예정입니다. 사용 탭을 다시 켜려면 이 부분만 처리하세요. (현재는 미정이라 숨김)
+                    1) 이 주석의 시작 표시와 아래쪽 끝 표시를 지워 안쪽 코드를 살리고
+                    2) 맨 아래 주석 처리된 닫는 괄호 줄을 일반 닫는 괄호로 바꾸고
+                    3) 위쪽 materialAdminView 상태(useState)의 주석도 해제합니다.
+                    사용 탭 화면 = MaterialEmployee (직원 자재 화면과 동일)
+                <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#DDE3EC] p-1" role="group" aria-label="자재 화면 전환">
+                  {([['USE', '사용'], ['MANAGE', '관리']] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={materialAdminView === value}
+                      onClick={() => setMaterialAdminView(value)}
+                      className={`min-h-11 rounded-xl text-sm font-bold ${materialAdminView === value ? 'bg-white text-[#243B5A] shadow-sm' : 'text-[#475569]'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {materialAdminView === 'USE' ? (
+                  <MaterialEmployee
+                    currentUser={currentUser}
+                    inventoryList={inventoryList}
+                    loadingInventory={loadingInventory}
+                    fetchInventory={fetchInventory}
+                    fetchInventoryLogs={fetchInventoryLogs}
+                  />
+                ) : (
+                */}
+                  <MaterialManagement
+                    currentUser={currentUser}
+                    isAdmin={isAdmin}
+                    inventoryList={inventoryList}
+                    inventoryLogs={inventoryLogs}
+                    loadingInventory={loadingInventory}
+                    showMinStockAlert={showMinStockAlert}
+                    setShowMinStockAlert={setShowMinStockAlert}
+                    lowStockItems={lowStockItems}
+                    fetchInventory={fetchInventory}
+                    fetchInventoryLogs={fetchInventoryLogs}
+                  />
+                {/* )} */}
+              </div>
             ) : (
               <MaterialEmployee
                 currentUser={currentUser}

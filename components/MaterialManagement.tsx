@@ -31,6 +31,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import UsageMemoPicker, { rememberUsageMemo } from './UsageMemoPicker';
 import { supabase } from '@/lib/supabase';
 import ExcelJS from 'exceljs';
 
@@ -41,9 +42,36 @@ function getLogFlags(log: { type?: string; item_name?: string; batch_id?: string
   const completed = type.includes('반납완료') || type.includes('교정 반입');
   const consumableUsage = type.includes('소모성 사용');
   const isBatch = Boolean(log.batch_id) && !completed && name.includes('일괄 불출');
-  const canReturn = isBatch || (!consumableUsage && !completed && !type.includes('입고') && !name.includes('[CABIN'));
+  const canReturn = isBatch || (!consumableUsage && !completed && !type.includes('입고') && !type.includes('폐기') && !name.includes('[CABIN'));
   return { type, completed, consumableUsage, isBatch, canReturn };
 }
+
+// 재고 상태: 최소 보유수량 기준. 기준의 CAUTION_RATIO 배 이하이면 '주의', 기준 이하이면 '부족'
+const CAUTION_RATIO = 1.5;
+type StockStatus = '정상' | '주의' | '부족';
+function getStockStatus(item: { quantity?: number; min_quantity?: number }): { status: StockStatus; hasMin: boolean } {
+  const min = Number(item.min_quantity || 0);
+  const qty = Number(item.quantity || 0);
+  if (!(min > 0)) return { status: '정상', hasMin: false };
+  if (qty <= min) return { status: '부족', hasMin: true };
+  if (qty <= min * CAUTION_RATIO) return { status: '주의', hasMin: true };
+  return { status: '정상', hasMin: true };
+}
+
+// 소모성 수량 흐름: 총 입고(최초 보유 + 이후 입고) - 폐기 - 현재 보유 = 사용량
+// 사용 이력(최근 20건만 조회됨)에 의존하지 않고 재고 행에 저장된 값만으로 계산합니다.
+function getConsumableFlow(item: { quantity?: number; initial_quantity?: number; received_total?: number; disposed_total?: number }) {
+  const initial = Number(item.initial_quantity);
+  const remaining = Number(item.quantity || 0);
+  const disposed = Number(item.disposed_total || 0);
+  if (!Number.isFinite(initial) || item.initial_quantity === null || item.initial_quantity === undefined) {
+    return { reliable: false, totalIn: 0, used: 0, disposed, remaining };
+  }
+  const totalIn = initial + Number(item.received_total || 0);
+  return { reliable: true, totalIn, used: Math.max(0, totalIn - disposed - remaining), disposed, remaining };
+}
+
+const DISPOSE_REASONS = ['파손', '노후', '분실', '불량', '유통기한 경과', '기타'];
 
 function formatLogTime(iso: string) {
   const d = new Date(iso);
@@ -84,6 +112,8 @@ export interface InventoryItem {
   unit: string;
   min_quantity?: number;
   initial_quantity?: number;
+  received_total?: number;
+  disposed_total?: number;
   location?: string;
   location_or_section?: string;
   maker_model?: string;
@@ -459,7 +489,7 @@ export default function MaterialManagement({
 
   const [isAlertBannerOpen, setIsAlertBannerOpen] = useState(false);
   const [isHistorySectionOpen, setIsHistorySectionOpen] = useState(true);
-  const [historyView, setHistoryView] = useState<'OPEN' | 'ALL'>('OPEN');
+  const [historyView, setHistoryView] = useState<'OPEN' | 'ALL'>('ALL'); // 'OPEN'(미반납 현황)은 보류
   const [expandedLogId, setExpandedLogId] = useState<string | number | null>(null);
   const [logSelectMode, setLogSelectMode] = useState(false);
   
@@ -929,6 +959,15 @@ export default function MaterialManagement({
   const [inboundQty, setInboundQty] = useState<number>(1);
   const [inboundMemo, setInboundMemo] = useState('');
   const [inboundSubmitting, setInboundSubmitting] = useState(false);
+  const [stockFilter, setStockFilter] = useState<'전체' | StockStatus>('전체');
+  const [disposeItem, setDisposeItem] = useState<any | null>(null);
+  const [disposeQty, setDisposeQty] = useState<number>(1);
+  const [disposeReason, setDisposeReason] = useState('');
+  const [disposeMemo, setDisposeMemo] = useState('');
+  const [disposeSubmitting, setDisposeSubmitting] = useState(false);
+  const [minQtyItem, setMinQtyItem] = useState<any | null>(null);
+  const [minQtyInput, setMinQtyInput] = useState<number>(0);
+  const [minQtySaving, setMinQtySaving] = useState(false);
 
   const [cabinSheetName, setCabinSheetName] = useState('');
   const [cabinLocationSection, setCabinLocationSection] = useState('');
@@ -1237,6 +1276,119 @@ export default function MaterialManagement({
     return item.category === '교정' || Boolean(item.calibration_date || calDate || nextCalDate);
   };
 
+  const handleOpenDisposeModal = (item: any) => {
+    if (!isAdmin) return showCenterToast('관리자만 폐기를 처리할 수 있습니다.');
+    if (!item || (item.type !== '고정' && item.type !== '소모성')) return;
+    if (Number(item.quantity || 0) < 1) return showCenterToast('보유수량이 없어 폐기할 수 없습니다.');
+    setDisposeItem(item);
+    setDisposeQty(1);
+    setDisposeReason('');
+    setDisposeMemo('');
+  };
+
+  const handleSubmitDispose = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !disposeItem || disposeSubmitting) return;
+    const qty = Number(disposeQty);
+    const currentQty = Number(disposeItem.quantity || 0);
+    if (!Number.isInteger(qty) || qty < 1) return showCenterToast('폐기 수량은 1 이상의 정수로 입력해주세요.');
+    if (qty > currentQty) return showCenterToast(`보유수량(${currentQty})보다 많이 폐기할 수 없습니다.`);
+    if (!disposeReason) return showCenterToast('폐기 사유를 선택해주세요.');
+
+    setDisposeSubmitting(true);
+    const operationAt = new Date().toISOString();
+    let stockUpdated = false;
+    let flowApplied = false;
+    try {
+      const flowUpdate: Record<string, any> = {
+        quantity: currentQty - qty,
+        updated_at: operationAt,
+        disposed_total: Number(disposeItem.disposed_total || 0) + qty,
+      };
+      if (disposeItem.type === '고정' && disposeItem.initial_quantity !== null && disposeItem.initial_quantity !== undefined && Number.isFinite(Number(disposeItem.initial_quantity))) {
+        flowUpdate.initial_quantity = Math.max(0, Number(disposeItem.initial_quantity) - qty);
+      }
+      let { data: updatedRows, error: inventoryError } = await supabase
+        .from('inventory')
+        .update(flowUpdate)
+        .eq('id', disposeItem.id)
+        .eq('quantity', currentQty)
+        .select('id, quantity');
+      if (inventoryError && /disposed_total|schema cache|column/i.test(String(inventoryError.message))) {
+        const retry = await supabase
+          .from('inventory')
+          .update({ quantity: currentQty - qty, updated_at: operationAt })
+          .eq('id', disposeItem.id)
+          .eq('quantity', currentQty)
+          .select('id, quantity');
+        updatedRows = retry.data;
+        inventoryError = retry.error;
+        showCenterToast('안내: 누적 폐기 컬럼(disposed_total)이 없어 수량만 반영했습니다. SQL을 실행해 주세요.');
+      } else if (!inventoryError) {
+        flowApplied = true;
+      }
+      if (inventoryError) throw inventoryError;
+      if (!updatedRows || updatedRows.length === 0) {
+        showCenterToast('보유수량이 변경되었습니다. 목록을 새로고침한 후 다시 폐기해주세요.');
+        await fetchInventory();
+        return;
+      }
+      stockUpdated = true;
+
+      const memoText = `${disposeReason}${disposeMemo.trim() ? ` / ${disposeMemo.trim()}` : ''}`;
+      const { error: logError } = await supabase.from('inventory_logs').insert([{
+        inventory_id: disposeItem.id,
+        item_code: disposeItem.code || null,
+        item_name: disposeItem.name || disposeItem.item || null,
+        type: '폐기',
+        quantity: qty,
+        worker_name: currentUser?.name || '작업자',
+        issued_by: currentUser?.name || '작업자',
+        returned_by: null,
+        memo: memoText,
+        is_new: true,
+        created_at: operationAt,
+      }]);
+      if (logError) {
+        const rollback: Record<string, any> = { quantity: currentQty, updated_at: new Date().toISOString() };
+        if (flowApplied) {
+          rollback.disposed_total = Number(disposeItem.disposed_total || 0);
+          if (disposeItem.type === '고정' && disposeItem.initial_quantity !== null && disposeItem.initial_quantity !== undefined) rollback.initial_quantity = Number(disposeItem.initial_quantity);
+        }
+        await supabase.from('inventory').update(rollback).eq('id', disposeItem.id).eq('quantity', currentQty - qty);
+        throw logError;
+      }
+      showCenterToast(`${disposeItem.name || disposeItem.item || '자재'} ${qty}${disposeItem.unit || 'EA'} 폐기가 완료되었습니다.`);
+      setDisposeItem(null);
+      await fetchInventory();
+      await fetchInventoryLogs();
+    } catch (err: any) {
+      showCenterToast('폐기 처리 실패: ' + (err?.message || '알 수 없는 오류'));
+      if (stockUpdated) await fetchInventory();
+    } finally {
+      setDisposeSubmitting(false);
+    }
+  };
+
+  const handleSubmitMinQty = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin || !minQtyItem || minQtySaving) return;
+    const value = Number(minQtyInput);
+    if (!Number.isInteger(value) || value < 0) return showCenterToast('최소 보유수량은 0 이상의 정수로 입력해주세요.');
+    setMinQtySaving(true);
+    try {
+      const { error } = await supabase.from('inventory').update({ min_quantity: value, updated_at: new Date().toISOString() }).eq('id', minQtyItem.id);
+      if (error) throw error;
+      showCenterToast(`최소 보유수량이 ${value}${minQtyItem.unit || 'EA'}로 저장되었습니다.`);
+      setMinQtyItem(null);
+      await fetchInventory();
+    } catch (err: any) {
+      showCenterToast('저장 실패: ' + (err?.message || '알 수 없는 오류'));
+    } finally {
+      setMinQtySaving(false);
+    }
+  };
+
   const handleOpenInboundModal = (item: any) => {
     if (!isAdmin) return showCenterToast('관리자만 자재 입고를 처리할 수 있습니다.');
     if (!item || (item.type !== '고정' && item.type !== '소모성')) return;
@@ -1259,13 +1411,38 @@ export default function MaterialManagement({
     const currentQty = Number(inboundItem.quantity || 0);
     let stockUpdated = false;
     let inboundLogCreated = false;
+    let flowApplied = false;
     try {
-      const { data: updatedRows, error: inventoryError } = await supabase
+      // 누적 입고(received_total)를 함께 기록해야 소모성 사용량을 정확히 계산할 수 있습니다.
+      // 기자재는 최초 보유수량(= 총 보유 대수)도 함께 늘려 반납 한도가 맞도록 합니다.
+      const flowUpdate: Record<string, any> = {
+        quantity: currentQty + quantityToAdd,
+        updated_at: operationAt,
+        received_total: Number(inboundItem.received_total || 0) + quantityToAdd,
+      };
+      if (inboundItem.type === '고정' && Number.isFinite(Number(inboundItem.initial_quantity)) && inboundItem.initial_quantity !== null) {
+        flowUpdate.initial_quantity = Number(inboundItem.initial_quantity) + quantityToAdd;
+      }
+      let { data: updatedRows, error: inventoryError } = await supabase
         .from('inventory')
-        .update({ quantity: currentQty + quantityToAdd, updated_at: operationAt })
+        .update(flowUpdate)
         .eq('id', inboundItem.id)
         .eq('quantity', currentQty)
         .select('id, quantity');
+      if (inventoryError && /received_total|schema cache|column/i.test(String(inventoryError.message))) {
+        // 아직 SQL(received_total 컬럼)을 실행하지 않은 경우 기존 방식으로 처리합니다.
+        const retry = await supabase
+          .from('inventory')
+          .update({ quantity: currentQty + quantityToAdd, updated_at: operationAt })
+          .eq('id', inboundItem.id)
+          .eq('quantity', currentQty)
+          .select('id, quantity');
+        updatedRows = retry.data;
+        inventoryError = retry.error;
+        showCenterToast('안내: 누적 입고 컬럼(received_total)이 없어 수량만 반영했습니다. SQL을 실행해 주세요.');
+      } else if (!inventoryError) {
+        flowApplied = true;
+      }
       if (inventoryError) throw inventoryError;
       if (!updatedRows || updatedRows.length === 0) {
         showCenterToast('보유수량이 변경되었습니다. 목록을 새로고침한 후 다시 입고해주세요.');
@@ -1297,8 +1474,13 @@ export default function MaterialManagement({
     } catch (err: any) {
       if (stockUpdated && !inboundLogCreated) {
         // 이력 저장에 실패한 경우 수량이 중복 반영되지 않도록 가능한 범위에서 원상 복구합니다.
+        const rollback: Record<string, any> = { quantity: currentQty, updated_at: new Date().toISOString() };
+        if (flowApplied) {
+          rollback.received_total = Number(inboundItem.received_total || 0);
+          if (inboundItem.type === '고정' && inboundItem.initial_quantity !== null && inboundItem.initial_quantity !== undefined) rollback.initial_quantity = Number(inboundItem.initial_quantity);
+        }
         await supabase.from('inventory')
-          .update({ quantity: currentQty, updated_at: new Date().toISOString() })
+          .update(rollback)
           .eq('id', inboundItem.id)
           .eq('quantity', currentQty + quantityToAdd);
       }
@@ -1339,6 +1521,10 @@ export default function MaterialManagement({
       const qtyChange = Number(logQty);
       if (qtyChange <= 0) {
         showCenterToast('수량은 1 이상이어야 합니다.');
+        return;
+      }
+      if ((logType === '불출' || logType === '소모성 사용') && targetItem.type !== 'CABIN' && !logMemo.trim()) {
+        showCenterToast('사용처(호선·구역·용도)를 선택하거나 메모를 입력해주세요.');
         return;
       }
       const operationAt = new Date().toISOString();
@@ -1575,278 +1761,13 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
         }
       }
 
+      if (logType === '불출' || logType === '소모성 사용') rememberUsageMemo(logMemo);
       showCenterToast(`${logType} 처리가 완료되었습니다.`);
       setShowLogSheet(false);
       await fetchInventory();
       await fetchInventoryLogs();
     } catch (err: any) {
       showCenterToast('처리 중 오류가 발생했습니다: ' + err.message);
-    }
-  };
-
-  const toggleSelectConsumableItem = (id: string | number) => {
-    const strId = String(id);
-    const target = inventoryList.find(item => String(item.id) === strId && item.type === '소모성');
-    const isSelected = selectedConsumableIds.includes(strId);
-    if (isSelected) {
-      setSelectedConsumableIds(prev => prev.filter(item => item !== strId));
-      setConsumableBatchQuantities(current => {
-        const next = { ...current };
-        delete next[strId];
-        return next;
-      });
-      return;
-    }
-    setSelectedConsumableIds(prev => [...prev, strId]);
-    if (target) {
-      setConsumableBatchQuantities(current => ({
-        ...current,
-        [strId]: Number(target.quantity || 0) > 0 ? 1 : 0
-      }));
-    }
-  };
-
-  const openConsumableBatchModal = () => {
-    const selectedItems = inventoryList.filter(item =>
-      item.type === '소모성' && selectedConsumableIds.includes(String(item.id))
-    );
-    const quantities: Record<string, number> = {};
-    selectedItems.forEach(item => {
-      const id = String(item.id);
-      const available = Number(item.quantity || 0);
-      const current = Number(consumableBatchQuantities[id] || 1);
-      quantities[id] = available > 0 ? Math.max(1, Math.min(current, available)) : 0;
-    });
-    setConsumableBatchQuantities(quantities);
-    setShowConsumableBatchModal(true);
-  };
-
-  const handleConsumableBatchIssue = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedConsumableIds.length === 0) return;
-
-    try {
-      const selectedItems = inventoryList.filter(item =>
-        item.type === '소모성' && selectedConsumableIds.includes(String(item.id))
-      );
-      if (selectedItems.length === 0) return;
-
-      const unavailable = selectedItems.filter(item => Number(item.quantity || 0) < 1);
-      if (unavailable.length > 0) {
-        showCenterToast(`보유수량이 없는 소모성 자재 ${unavailable.length}건이 포함되어 있어 사용 처리할 수 없습니다.`);
-        return;
-      }
-
-      const useItems = selectedItems.map(item => {
-        const id = String(item.id);
-        const available = Number(item.quantity || 0);
-        const quantity = Number(consumableBatchQuantities[id] || 0);
-        return { item, available, quantity };
-      });
-
-      const invalidQuantityItem = useItems.find(({ quantity, available }) =>
-        !Number.isInteger(quantity) || quantity < 1 || quantity > available
-      );
-      if (invalidQuantityItem) {
-        showCenterToast(`${invalidQuantityItem.item.name || invalidQuantityItem.item.code || '소모성 자재'}의 사용 수량은 1개 이상, 현재 보유수량 이하로 입력해주세요.`);
-        return;
-      }
-
-      const batchId = typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `BATCH-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const usedAt = new Date().toISOString();
-      const usedBy = currentUser?.name || '작업자';
-      const memoText = consumableBatchMemo.trim() || '소모성 자재 사용';
-
-      for (const { item, quantity } of useItems) {
-        const { data: updatedRows, error: updateError } = await supabase
-          .from('inventory')
-          .update({ quantity: Number(item.quantity || 0) - quantity, updated_at: usedAt })
-          .eq('id', item.id)
-          .gte('quantity', quantity)
-          .select('id, quantity');
-        if (updateError) throw updateError;
-        if (!updatedRows || updatedRows.length === 0) {
-          throw new Error(`${item.name || item.code || '소모성 자재'}의 재고가 이미 변경되었습니다. 다시 확인해주세요.`);
-        }
-      }
-
-      const batchRows = useItems.map(({ item, quantity }) => ({
-        batch_id: batchId,
-        inventory_id: item.id,
-        inventory_type: '소모성',
-        item_code: item.code || null,
-        item_name: item.name || item.item || null,
-        quantity,
-        issued_by: usedBy,
-        issued_at: usedAt,
-        status: 'USED',
-        memo: memoText
-      }));
-      const { error: batchError } = await supabase.from('inventory_batch_items').insert(batchRows);
-      if (batchError) throw batchError;
-
-      const firstItemName = useItems[0].item.name || useItems[0].item.item || useItems[0].item.code || '소모성 자재';
-      const totalUsedQuantity = useItems.reduce((sum, entry) => sum + entry.quantity, 0);
-      const integratedItemName = useItems.length === 1
-        ? `${firstItemName} ${useItems[0].quantity}개`
-        : `${firstItemName} 외 ${useItems.length - 1}건`;
-      const { error: logError } = await supabase.from('inventory_logs').insert([{
-        inventory_id: null,
-        item_name: `[소모성 사용] ${integratedItemName}`,
-        type: '소모성 사용',
-        quantity: totalUsedQuantity,
-        worker_name: usedBy,
-        issued_by: usedBy,
-        returned_by: null,
-        memo: `${memoText} / 총 ${totalUsedQuantity}개`,
-        batch_id: batchId,
-        is_new: true,
-        created_at: usedAt
-      }]);
-      if (logError) throw logError;
-
-      showCenterToast(`선택된 ${useItems.length}개 소모성 자재에서 총 ${totalUsedQuantity}개가 소모성 사용으로 처리되었습니다.`);
-      setShowConsumableBatchModal(false);
-      setSelectedConsumableIds([]);
-      setConsumableBatchQuantities({});
-      setConsumableBatchMemo('');
-      await fetchInventory();
-      await fetchInventoryLogs();
-    } catch (err: any) {
-      showCenterToast('소모성 자재 사용 처리 중 오류가 발생했습니다: ' + (err?.message || '알 수 없는 오류'));
-    }
-  };
-
-  const toggleSelectFixedItem = (id: string | number) => {
-    const strId = String(id);
-    const target = inventoryList.find(item => String(item.id) === strId && item.type === '고정');
-    const isSelected = selectedFixedIds.includes(strId);
-    if (isSelected) {
-      setSelectedFixedIds(prev => prev.filter(item => item !== strId));
-      setFixedBatchQuantities(current => {
-        const next = { ...current };
-        delete next[strId];
-        return next;
-      });
-      return;
-    }
-    setSelectedFixedIds(prev => [...prev, strId]);
-    if (target) {
-      setFixedBatchQuantities(current => ({ ...current, [strId]: Number(target.quantity || 0) > 0 ? 1 : 0 }));
-    }
-  };
-
-  const openFixedBatchModal = () => {
-    const selectedItems = inventoryList.filter(item =>
-      item.type === '고정' && selectedFixedIds.includes(String(item.id))
-    );
-    const quantities: Record<string, number> = {};
-    selectedItems.forEach(item => {
-      const id = String(item.id);
-      const available = Number(item.quantity || 0);
-      const current = Number(fixedBatchQuantities[id] || 1);
-      quantities[id] = available > 0 ? Math.max(1, Math.min(current, available)) : 0;
-    });
-    setFixedBatchQuantities(quantities);
-    setShowFixedBatchModal(true);
-  };
-
-  const handleFixedBatchIssue = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedFixedIds.length === 0) return;
-
-    try {
-      const selectedItems = inventoryList.filter(item =>
-        item.type === '고정' && selectedFixedIds.includes(String(item.id))
-      );
-      if (selectedItems.length === 0) return;
-
-      const unavailable = selectedItems.filter(item => Number(item.quantity || 0) < 1);
-      if (unavailable.length > 0) {
-        showCenterToast(`보유수량이 없는 기자재 ${unavailable.length}건이 포함되어 있어 불출할 수 없습니다.`);
-        return;
-      }
-
-      const issueItems = selectedItems.map(item => {
-        const id = String(item.id);
-        const available = Number(item.quantity || 0);
-        const quantity = Number(fixedBatchQuantities[id] || 0);
-        return { item, available, quantity };
-      });
-
-      const invalidQuantityItem = issueItems.find(({ quantity, available }) =>
-        !Number.isInteger(quantity) || quantity < 1 || quantity > available
-      );
-      if (invalidQuantityItem) {
-        showCenterToast(`${invalidQuantityItem.item.name || invalidQuantityItem.item.code || '기자재'}의 불출 수량은 1개 이상, 현재 보유수량 이하로 입력해주세요.`);
-        return;
-      }
-
-      const batchId = typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `BATCH-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const issuedAt = new Date().toISOString();
-      const issuedBy = currentUser?.name || '작업자';
-      const memoText = fixedBatchMemo.trim() || '기자재 불출';
-
-      for (const { item, quantity } of issueItems) {
-        const { data: updatedRows, error: updateError } = await supabase
-          .from('inventory')
-          .update({ quantity: Number(item.quantity || 0) - quantity, updated_at: issuedAt })
-          .eq('id', item.id)
-          .gte('quantity', quantity)
-          .select('id, quantity');
-        if (updateError) throw updateError;
-        if (!updatedRows || updatedRows.length === 0) {
-          throw new Error(`${item.name || item.code || '기자재'}의 재고가 이미 변경되었습니다. 다시 확인해주세요.`);
-        }
-      }
-
-      const batchRows = issueItems.map(({ item, quantity }) => ({
-        batch_id: batchId,
-        inventory_id: item.id,
-        inventory_type: '고정',
-        item_code: item.code || null,
-        item_name: item.name || null,
-        quantity,
-        issued_by: issuedBy,
-        issued_at: issuedAt,
-        status: 'ISSUED',
-        memo: memoText
-      }));
-      const { error: batchError } = await supabase.from('inventory_batch_items').insert(batchRows);
-      if (batchError) throw batchError;
-
-      const firstItemName = issueItems[0].item.name || issueItems[0].item.code || '기자재';
-      const totalIssuedQuantity = issueItems.reduce((sum, entry) => sum + entry.quantity, 0);
-      const integratedItemName = issueItems.length === 1
-        ? `${firstItemName} ${issueItems[0].quantity}개`
-        : `${firstItemName} 외 ${issueItems.length - 1}건`;
-      const { error: logError } = await supabase.from('inventory_logs').insert([{
-        inventory_id: null,
-        item_name: `[기자재 불출] ${integratedItemName}`,
-        type: '불출',
-        quantity: totalIssuedQuantity,
-        worker_name: issuedBy,
-        issued_by: issuedBy,
-        memo: `${memoText} / 총 ${totalIssuedQuantity}개`,
-        batch_id: batchId,
-        is_new: true,
-        created_at: issuedAt
-      }]);
-      if (logError) throw logError;
-
-      showCenterToast(`선택된 ${issueItems.length}개 기자재에서 총 ${totalIssuedQuantity}개가 일괄 불출되었습니다.`);
-      setShowFixedBatchModal(false);
-      setSelectedFixedIds([]);
-      setFixedBatchQuantities({});
-      setFixedBatchMemo('');
-      await fetchInventory();
-      await fetchInventoryLogs();
-    } catch (err: any) {
-      showCenterToast('기자재 일괄 불출 처리 중 오류가 발생했습니다: ' + (err?.message || '알 수 없는 오류'));
     }
   };
 
@@ -2590,32 +2511,27 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
             .sort((a, b) => String(a.name || a.item || '').localeCompare(String(b.name || b.item || ''), 'ko-KR'));
           if (rows.length === 0 && !categories.includes(category)) continue;
           const sheet = workbook.addWorksheet(safeSheetName(`소모성_${category}`, usedSheetNames));
-          sheet.mergeCells(1, 1, 1, 7);
+          sheet.mergeCells(1, 1, 1, 8);
           const title = sheet.getCell(1, 1);
           title.value = '소모성 현황';
           title.font = { name: 'HY헤드라인M', size: 20, bold: false };
           title.alignment = centerAlignment;
           title.border = border;
           sheet.getRow(1).height = 42;
-          const headers = ['No.', '서브카테고리', '품목명', '보유수량', '사용수량', '잔여수량', '비고'];
+          const headers = ['No.', '서브카테고리', '품목명', '입고수량', '사용수량', '폐기수량', '잔여수량', '비고'];
           sheet.addRow(headers);
           sheet.getRow(2).height = 24;
           sheet.getRow(2).eachCell((cell) => { setTableCellStyle(cell, true, true); cell.font = { name: '맑은 고딕', size: 10, bold: true }; });
           rows.forEach((item, index) => {
-            const itemLogs = inventoryLogs.filter((log: any) => String(log.inventory_id ?? '') === String(item.id));
-            const usedQty = itemLogs.filter((log: any) => {
-              const type = String(log.type || '');
-              return type.includes('소모성 사용') || (type.includes('불출') && !type.includes('반납완료'));
-            }).reduce((sum: number, log: any) => sum + (Number(log.quantity) || 0), 0);
-            const remainingQty = Number(item.quantity) || 0;
-            const stockQty = usedQty + remainingQty;
-            const note = (item as any).note || (item as any).memo || (item as any).remarks || '';
-            const row = sheet.addRow([index + 1, category, item.name || item.item || '', stockQty, usedQty, remainingQty, note]);
+            // 입고수량 = 최초 보유수량 + 이후 입고, 사용수량 = 입고 - 폐기 - 잔여 (이력 조회 건수와 무관)
+            const flow = getConsumableFlow(item);
+            const note = (item as any).note || (item as any).memo || (item as any).remarks || (flow.reliable ? '' : '최초 보유수량 미등록');
+            const row = sheet.addRow([index + 1, category, item.name || item.item || '', flow.reliable ? flow.totalIn : '', flow.reliable ? flow.used : '', flow.disposed, flow.remaining, note]);
             row.height = 21;
             row.eachCell((cell, colNumber) => setTableCellStyle(cell, false, colNumber === 1));
           });
           const lastRow = Math.max(2, sheet.rowCount);
-          sheet.autoFilter = { from: { row: 2, column: 1 }, to: { row: lastRow, column: 7 } };
+          sheet.autoFilter = { from: { row: 2, column: 1 }, to: { row: lastRow, column: 8 } };
           autoWidth(sheet, 8, 32);
           sheet.views = [{ state: 'frozen', ySplit: 2 }];
         }
@@ -2718,7 +2634,9 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
     const keyword = searchQuery.trim().toLowerCase();
     if (keyword) {
       const source: any[] = inventoryTab === 'CABIN' ? cabinInventoryList : inventoryList.filter(i => i.type === inventoryTab);
-      return source.filter(item =>
+      return source
+        .filter(item => inventoryTab !== '소모성' || stockFilter === '전체' || getStockStatus(item).status === stockFilter)
+        .filter(item =>
         [item.name, item.item, item.code, item.no, item.serial_number].filter(Boolean).join(' ').toLowerCase().includes(keyword));
     }
 
@@ -2736,7 +2654,8 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
       });
     } else if (inventoryTab === '소모성') {
       const consumables = inventoryList.filter(i => i.type === '소모성');
-      result = selectedConsumableCategory === '전체 보기' ? consumables : consumables.filter(item => item.category === selectedConsumableCategory);
+      result = selectedConsumableCategory === '전체 보기' || stockFilter !== '전체' ? consumables : consumables.filter(item => item.category === selectedConsumableCategory);
+      if (stockFilter !== '전체') result = result.filter(item => getStockStatus(item).status === stockFilter);
     } else {
       const baseFixed = inventoryList.filter(i => i.type === '고정');
 
@@ -2794,7 +2713,8 @@ if (cat !== 'VBT') return false;
     cabinCalibrationOnly,
     selectedItemSubCategory,
     currentItemSubCategoryEntries,
-    searchQuery
+    searchQuery,
+    stockFilter
   ]);
 
   const inventoryListPageSize = 20;
@@ -2803,36 +2723,6 @@ if (cat !== 'VBT') return false;
 
   useEffect(() => { setInventoryListPage(1); }, [inventoryTab, selectedFixedSubCategory, selectedConsumableCategory, selectedCabinSheet, selectedItemSubCategory, selectedVbtSubCategory, cabinCalibrationOnly, searchQuery]);
   useEffect(() => { if (inventoryListPage > inventoryListPageCount) setInventoryListPage(inventoryListPageCount); }, [inventoryListPage, inventoryListPageCount]);
-
-  const toggleSelectAllConsumable = () => {
-    if (selectedConsumableIds.length === filteredInventory.length) {
-      setSelectedConsumableIds([]);
-      setConsumableBatchQuantities({});
-    } else {
-      const ids = filteredInventory.map(item => String(item.id));
-      const quantities: Record<string, number> = {};
-      filteredInventory.forEach(item => {
-        quantities[String(item.id)] = Number(item.quantity || 0) > 0 ? 1 : 0;
-      });
-      setSelectedConsumableIds(ids);
-      setConsumableBatchQuantities(quantities);
-    }
-  };
-
-  const toggleSelectAllFixed = () => {
-    if (selectedFixedIds.length === filteredInventory.length) {
-      setSelectedFixedIds([]);
-      setFixedBatchQuantities({});
-    } else {
-      const ids = filteredInventory.map(item => String(item.id));
-      const quantities: Record<string, number> = {};
-      filteredInventory.forEach(item => {
-        quantities[String(item.id)] = Math.max(1, Math.min(1, Number(item.quantity || 0)));
-      });
-      setSelectedFixedIds(ids);
-      setFixedBatchQuantities(quantities);
-    }
-  };
 
   const toggleSelectAllCabin = () => {
     if (selectedCabinIds.length === filteredInventory.length) {
@@ -2845,7 +2735,7 @@ if (cat !== 'VBT') return false;
   const currentActiveSubCatName = getCurrentSelectedCategory();
 
   const isSearching = searchQuery.trim() !== '';
-  const isHome = showCategoryHome && !isSearching;
+  const isHome = showCategoryHome && !isSearching && !(inventoryTab === '소모성' && stockFilter !== '전체');
 
   const categoryTiles = inventoryTab === 'CABIN'
     ? customCabinSheets.map(name => ({
@@ -2876,6 +2766,7 @@ if (cat !== 'VBT') return false;
     setInventoryTab(tab);
     setSelectedItemSubCategory('전체 보기');
     setSearchQuery('');
+    setStockFilter('전체');
     setShowCategoryHome(true);
     setExpandedItemId(null);
   };
@@ -2982,127 +2873,6 @@ if (cat !== 'VBT') return false;
           </div>
         )}
       </div>
-
-      {/* 소모성 자재 일괄 사용 모달 */}
-      {showConsumableBatchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl border border-[#E2E5E9] max-w-sm w-full p-5 shadow-2xl space-y-4 text-[#1F2937]">
-            <div className="flex justify-between items-center pb-2 border-b border-[#E2E5E9]">
-              <h3 className="text-sm font-bold">소모성 자재 일괄 사용</h3>
-              <button type="button" onClick={() => setShowConsumableBatchModal(false)}><X className="h-4 w-4" /></button>
-            </div>
-            <form onSubmit={handleConsumableBatchIssue} className="space-y-3 text-xs">
-              <div className="bg-blue-50 p-2.5 rounded-md border border-blue-200 space-y-1">
-                <span className="text-[10px] text-blue-700 block font-semibold">선택된 소모성 자재</span>
-                <p className="font-bold text-blue-900 text-sm">총 {selectedConsumableIds.length}건 일괄 사용</p>
-              </div>
-              <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-                <label className="block text-[#64748B] font-semibold mb-1">품목별 사용 수량</label>
-                {inventoryList
-                  .filter(item => item.type === '소모성' && selectedConsumableIds.includes(String(item.id)))
-                  .map(item => {
-                    const id = String(item.id);
-                    const available = Number(item.quantity || 0);
-                    const quantity = Number(consumableBatchQuantities[id] || 0);
-                    return (
-                      <div key={id} className="flex items-center justify-between gap-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md px-2.5 py-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-[#1F2937] truncate">{item.name || item.item || item.code || '소모성 자재'}</p>
-                          <p className="text-[10px] text-[#64748B]">보유수량: {available} {item.unit || 'EA'}</p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <input
-                            type="number" inputMode="numeric" onFocus={e => e.target.select()}
-                            min={available > 0 ? 1 : 0}
-                            max={available}
-                            step={1}
-                            value={quantity}
-                            onChange={e => {
-                              const next = Number(e.target.value);
-                              setConsumableBatchQuantities(prev => ({ ...prev, [id]: Number.isFinite(next) ? next : 0 }));
-                            }}
-                            className="w-16 px-2 py-1.5 text-center bg-white border border-[#CBD5E1] rounded-md text-xs font-bold text-[#1F2937]"
-                          />
-                          <span className="text-[10px] text-[#64748B]">{item.unit || 'EA'}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-              <div className="bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2 text-[10px] text-amber-800">
-                소모성 자재는 반납하지 않으며, 처리 후 <strong>소모성 사용</strong>으로 종료됩니다.
-              </div>
-              <div>
-                <label className="block text-[#64748B] font-semibold mb-1">사용 메모 / 목적</label>
-                <input type="text" placeholder="예: 검사 작업용 소모성 자재 일괄 사용" value={consumableBatchMemo} onChange={e => setConsumableBatchMemo(e.target.value)} className="w-full px-2.5 py-1.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
-              </div>
-              <div className="flex space-x-2 pt-2">
-                <button type="button" onClick={() => setShowConsumableBatchModal(false)} className="flex-1 py-2 bg-gray-100 hover:bg-gray-200 text-[#64748B] font-semibold text-xs rounded-lg transition">취소</button>
-                <button type="submit" className="flex-1 py-2 bg-[#243B5A] hover:bg-[#1d3049] text-white font-semibold text-xs rounded-lg transition">일괄 사용 확정</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 기자재 일괄 불출 모달 */}
-      {showFixedBatchModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl border border-[#E2E5E9] max-w-sm w-full p-5 shadow-2xl space-y-4 text-[#1F2937]">
-            <div className="flex justify-between items-center pb-2 border-b border-[#E2E5E9]">
-              <h3 className="text-sm font-bold">기자재 일괄 불출</h3>
-              <button type="button" onClick={() => setShowFixedBatchModal(false)}><X className="h-4 w-4" /></button>
-            </div>
-            <form onSubmit={handleFixedBatchIssue} className="space-y-3 text-xs">
-              <div className="bg-blue-50 p-2.5 rounded-md border border-blue-200 space-y-1">
-                <span className="text-[10px] text-blue-700 block font-semibold">선택된 기자재</span>
-                <p className="font-bold text-blue-900 text-sm">총 {selectedFixedIds.length}건 일괄 불출</p>
-              </div>
-              <div className="space-y-1.5 max-h-64 overflow-y-auto pr-1">
-                <label className="block text-[#64748B] font-semibold mb-1">품목별 불출 수량</label>
-                {inventoryList
-                  .filter(item => item.type === '고정' && selectedFixedIds.includes(String(item.id)))
-                  .map(item => {
-                    const id = String(item.id);
-                    const available = Number(item.quantity || 0);
-                    const quantity = Number(fixedBatchQuantities[id] || 0);
-                    return (
-                      <div key={id} className="flex items-center justify-between gap-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md px-2.5 py-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-[#1F2937] truncate">{item.name || item.code || '기자재'}</p>
-                          <p className="text-[10px] text-[#64748B]">보유수량: {available} {item.unit || 'EA'}</p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <input
-                            type="number" inputMode="numeric" onFocus={e => e.target.select()}
-                            min={available > 0 ? 1 : 0}
-                            max={available}
-                            step={1}
-                            value={quantity}
-                            onChange={e => {
-                              const next = Number(e.target.value);
-                              setFixedBatchQuantities(prev => ({ ...prev, [id]: Number.isFinite(next) ? next : 0 }));
-                            }}
-                            className="w-16 px-2 py-1.5 text-center bg-white border border-[#CBD5E1] rounded-md text-xs font-bold text-[#1F2937]"
-                          />
-                          <span className="text-[10px] text-[#64748B]">{item.unit || 'EA'}</span>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-              <div>
-                <label className="block text-[#64748B] font-semibold mb-1">불출 메모 / 목적</label>
-                <input type="text" placeholder="예: 검사 작업용 일괄 불출" value={fixedBatchMemo} onChange={e => setFixedBatchMemo(e.target.value)} className="w-full px-2.5 py-1.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
-              </div>
-              <div className="flex space-x-2 pt-2">
-                <button type="button" onClick={() => setShowFixedBatchModal(false)} className="flex-1 py-2 bg-gray-100 hover:bg-gray-200 text-[#64748B] font-semibold text-xs rounded-lg transition">취소</button>
-                <button type="submit" className="flex-1 py-2 bg-[#243B5A] hover:bg-[#1d3049] text-white font-semibold text-xs rounded-lg transition">일괄 불출 확정</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* CABIN 일괄 불출 모달 */}
       {showCabinBatchModal && (
@@ -3744,6 +3514,39 @@ if (cat !== 'VBT') return false;
         <input type="search" value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setSelectedItemSubCategory('전체 보기'); }}
           aria-label="품명 또는 번호 검색" placeholder="품명·번호·S/N으로 바로 찾기"
           className="h-12 w-full rounded-xl border border-[#CBD5E1] bg-white px-4 text-base" />
+        {inventoryTab === '소모성' && (() => {
+          const consumables = inventoryList.filter(item => item.type === '소모성');
+          const counts: Record<StockStatus, number> = { 정상: 0, 주의: 0, 부족: 0 };
+          consumables.forEach(item => { counts[getStockStatus(item).status] += 1; });
+          const bands: { key: '전체' | StockStatus; label: string; count: number; active: string; dot: string }[] = [
+            { key: '전체', label: '전체', count: consumables.length, active: 'bg-[#243B5A] text-white', dot: 'bg-slate-400' },
+            { key: '정상', label: '정상', count: counts.정상, active: 'bg-emerald-600 text-white', dot: 'bg-emerald-500' },
+            { key: '주의', label: '주의', count: counts.주의, active: 'bg-amber-500 text-white', dot: 'bg-amber-500' },
+            { key: '부족', label: '부족', count: counts.부족, active: 'bg-red-600 text-white', dot: 'bg-red-500' },
+          ];
+          return (
+            <div>
+              <div className="grid grid-cols-4 gap-1 rounded-2xl bg-[#E9ECF1] p-1" role="group" aria-label="재고 상태 필터">
+                {bands.map(band => (
+                  <button
+                    key={band.key}
+                    type="button"
+                    aria-pressed={stockFilter === band.key}
+                    onClick={() => { setStockFilter(band.key); setSelectedItemSubCategory('전체 보기'); setExpandedItemId(null); }}
+                    className={`flex min-h-12 flex-col items-center justify-center rounded-xl text-xs font-bold leading-tight ${stockFilter === band.key ? band.active : 'text-[#374151]'}`}
+                  >
+                    <span className="flex items-center gap-1">
+                      {stockFilter !== band.key && <span className={`inline-block h-2 w-2 rounded-full ${band.dot}`} />}
+                      {band.label}
+                    </span>
+                    <span className="text-sm">{band.count}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 px-1 text-[10px] text-[#94A3B8]">부족: 최소 보유수량 이하 · 주의: 최소 보유수량의 {CAUTION_RATIO}배 이하 · 기준 미설정 자재는 정상으로 분류</p>
+            </div>
+          );
+        })()}
       </div>
 
       {calibrationAlertItems.length > 0 && (
@@ -3850,7 +3653,7 @@ if (cat !== 'VBT') return false;
 
       {!isHome && !isSearching && (
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => { setShowCategoryHome(true); setExpandedItemId(null); }}
+          <button type="button" onClick={() => { setShowCategoryHome(true); setExpandedItemId(null); setStockFilter('전체'); }}
             className="min-h-11 min-w-0 truncate rounded-xl bg-[#E9ECF1] px-4 text-sm font-bold text-[#243B5A]">
             ← {inventoryTab === 'CABIN' ? selectedCabinSheet : currentActiveSubCatName === '교정' ? '교정 대상' : currentActiveSubCatName}
           </button>
@@ -3942,15 +3745,17 @@ if (cat !== 'VBT') return false;
       <div className="flex items-center justify-between gap-2 px-1">
         <span className="text-xs font-bold text-[#64748B]">{isSearching ? '검색 결과' : '목록'} {filteredInventory.length}건</span>
 
-        {(inventoryTab === '고정' || inventoryTab === '소모성' || inventoryTab === 'CABIN') && filteredInventory.length > 0 && (
+        {/* [보류] CABIN 일괄 불출/반납용 전체 선택 (아날로그 처리로 숨김)
+        {inventoryTab === 'CABIN' && filteredInventory.length > 0 && (
           <button
             type="button"
-            onClick={inventoryTab === '고정' ? toggleSelectAllFixed : inventoryTab === '소모성' ? toggleSelectAllConsumable : toggleSelectAllCabin}
+            onClick={toggleSelectAllCabin}
             className="px-2.5 py-1 bg-white border border-[#E2E5E9] hover:bg-[#F5F6F8] text-[#243B5A] rounded text-[10px] font-semibold transition shrink-0"
           >
-            {((inventoryTab === '고정' ? selectedFixedIds.length : inventoryTab === '소모성' ? selectedConsumableIds.length : selectedCabinIds.length) === filteredInventory.length) ? '전체 선택 해제' : '전체 선택'}
+            {(selectedCabinIds.length === filteredInventory.length) ? '전체 선택 해제' : '전체 선택'}
           </button>
         )}
+        */}
 
 
       </div>
@@ -4000,14 +3805,16 @@ if (cat !== 'VBT') return false;
               }`}
             >
               <div className="flex items-start space-x-2.5 min-w-0 flex-1">
-                {(isCabin || isFixed || inventoryTab === '소모성') && (
+                {/* [보류] CABIN 일괄 불출/반납 선택 체크박스 (아날로그 처리로 숨김)
+                {isCabin && (
                   <input
                     type="checkbox"
                     checked={isSelected}
-                    onChange={() => isCabin ? toggleSelectCabinItem(item.id) : isFixed ? toggleSelectFixedItem(item.id) : toggleSelectConsumableItem(item.id)}
+                    onChange={() => toggleSelectCabinItem(item.id)}
                     className="mt-1 h-4 w-4 rounded accent-[#243B5A] cursor-pointer shrink-0"
                   />
                 )}
+                */}
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                     <span className="text-[10px] font-mono font-bold bg-[#F5F6F8] text-[#243B5A] border border-[#E2E5E9] px-1.5 py-0.5 rounded shrink-0">
@@ -4048,75 +3855,103 @@ if (cat !== 'VBT') return false;
               </div>
 
               <div className="flex sm:flex-col items-center sm:items-end justify-between w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-[#E2E5E9] shrink-0 gap-2">
-                {!isCabin && (
-                  <div className="text-right">
-                    <span className="text-[10px] text-[#64748B] block">보유 수량</span>
-                    <span className="font-bold text-sm text-[#1F2937]">
-                      {item.quantity} <span className="text-xs font-normal text-[#64748B]">{item.unit}</span>
-                    </span>
-                    {expandedItemId === String(item.id) && (() => {
-                      const itemLogs = inventoryLogs.filter((log: any) => String(log.inventory_id ?? '') === String(item.id));
-                      const issuedQty = itemLogs.filter((log: any) => {
-                        const type = String(log.type || '');
-                        return (type.includes('불출') && !type.includes('반납완료')) || type.includes('교정 반출') || type.includes('소모성 사용');
-                      }).reduce((sum: number, log: any) => sum + (Number(log.quantity) || 0), 0);
-                      const returnedQty = itemLogs.filter((log: any) => {
-                        const type = String(log.type || '');
-                        return type.includes('반납완료') || type.includes('교정 반입');
-                      }).reduce((sum: number, log: any) => sum + (Number(log.quantity) || 0), 0);
-                      return (
+                {!isCabin && (() => {
+                  const isConsumableItem = item.type === '소모성';
+                  const flow = isConsumableItem ? getConsumableFlow(item) : null;
+                  const stock = isConsumableItem ? getStockStatus(item) : null;
+                  const minQty = Number(item.min_quantity || 0);
+                  const initialQty = Number(item.initial_quantity);
+                  const hasInitial = item.initial_quantity !== null && item.initial_quantity !== undefined && Number.isFinite(initialQty);
+                  const chip = 'rounded bg-slate-100 px-1.5 py-0.5 text-slate-700';
+                  return (
+                    <div className="text-right">
+                      <span className="text-[10px] text-[#64748B] block">보유</span>
+                      <span className={`font-bold text-sm ${stock?.status === '부족' ? 'text-red-600' : stock?.status === '주의' ? 'text-amber-600' : 'text-[#1F2937]'}`}>
+                        {item.quantity} <span className="text-xs font-normal text-[#64748B]">{item.unit}</span>
+                      </span>
+                      {stock && stock.status !== '정상' && (
+                        <span className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${stock.status === '부족' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>{stock.status}</span>
+                      )}
+                      {flow && (
                         <div className="mt-1 flex flex-wrap justify-end gap-1 text-[10px]">
-                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">미반납 불출 {issuedQty}</span>
-                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">반입/반납 {returnedQty}</span>
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-700">잔여 {Number(item.quantity) || 0}</span>
+                          {flow.reliable ? (
+                            <>
+                              <span className={chip}>입고 {flow.totalIn}</span>
+                              <span className={chip}>사용 {flow.used}</span>
+                              {flow.disposed > 0 && <span className={chip}>폐기 {flow.disposed}</span>}
+                            </>
+                          ) : (
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-500">최초 수량 미등록</span>
+                          )}
+                          <span className={chip}>기준 {minQty > 0 ? minQty : '미설정'}</span>
                         </div>
-                      );
-                    })()}
-                  </div>
-                )}
+                      )}
+                      {!flow && hasInitial && (
+                        <div className="mt-1 flex flex-wrap justify-end gap-1 text-[10px]">
+                          <span className={chip}>전체 {initialQty}</span>
+                          {/* [보류] 불출중 표시 (아날로그 처리)
+                          {initialQty > Number(item.quantity || 0) && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">불출중 {initialQty - Number(item.quantity || 0)}</span>}
+                          */}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-full">
-                  {isAdmin && !isCabin && expandedItemId === String(item.id) && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenInboundModal(item)}
-                      className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded text-xs font-medium transition border border-emerald-200 flex items-center space-x-1"
-                      title="현재 보유수량에 입고 수량을 추가합니다"
-                    >
-                      <ArrowDownRight className="h-3 w-3" />
-                      <span>입고</span>
-                    </button>
-                  )}
-                  {!isCabin && (
+                  {isAdmin && !isCabin && (
                     <>
                       <button
-                        onClick={() => handleOpenLogModal(item, item.type === '소모성' ? '소모성 사용' : '불출')}
-                        className="px-2.5 py-1 bg-[#243B5A] hover:bg-[#1d3049] text-white rounded text-xs font-medium transition shadow-2xs flex items-center space-x-1"
+                        type="button"
+                        onClick={() => handleOpenInboundModal(item)}
+                        className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded text-xs font-semibold transition border border-emerald-200 flex items-center space-x-1"
+                        title="보유수량에 입고 수량을 추가합니다"
                       >
-                        <ArrowUpRight className="h-3 w-3" />
-                        <span>{item.type === '소모성' ? '사용' : '불출'}</span>
+                        <ArrowDownRight className="h-3 w-3" />
+                        <span>입고</span>
                       </button>
-                      {item.type !== '소모성' && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenDisposeModal(item)}
+                        className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 rounded text-xs font-semibold transition border border-red-200 flex items-center space-x-1"
+                        title="파손·노후 등으로 폐기합니다"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>폐기</span>
+                      </button>
+                      {item.type === '소모성' ? (
                         <button
-                          onClick={() => handleOpenLogModal(item, '반납')}
-                          className="px-2.5 py-1 bg-gray-100 hover:bg-gray-200 text-[#1F2937] rounded text-xs font-medium transition flex items-center space-x-1 border border-[#E2E5E9]"
+                          type="button"
+                          onClick={() => { setMinQtyItem(item); setMinQtyInput(Number(item.min_quantity || 0)); }}
+                          className="px-2.5 py-1.5 bg-white hover:bg-[#F5F6F8] text-[#475569] rounded text-xs font-semibold transition border border-[#E2E5E9] flex items-center space-x-1"
+                          title="최소 보유수량(부족 기준) 설정"
                         >
-                          <ArrowDownRight className="h-3 w-3 text-emerald-600" />
-                          <span>반납</span>
+                          <Settings className="h-3 w-3" />
+                          <span>기준</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenInventoryEdit(item)}
+                          className="px-2.5 py-1.5 bg-white hover:bg-[#F5F6F8] text-[#475569] rounded text-xs font-semibold transition border border-[#E2E5E9] flex items-center space-x-1"
+                          title="수정"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          <span>수정</span>
                         </button>
                       )}
-                      {expandedItemId === String(item.id) && item.type !== '소모성' && isCalibrationItem(item) && (
-                        <Select value="" onValueChange={(value) => handleOpenLogModal(item, value as '교정 반출' | '교정 반입')}>
-                          <SelectTrigger aria-label="교정 작업 선택" className="h-8 w-[76px] sm:w-[92px] max-w-full border-blue-200 bg-blue-50 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold text-blue-700 shadow-none focus:ring-blue-200">
-                            <SelectValue placeholder="교정 ▾" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="교정 반출">교정 반출</SelectItem>
-                            <SelectItem value="교정 반입">교정 반입</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      )}
                     </>
+                  )}
+                  {!isCabin && item.type !== '소모성' && isCalibrationItem(item) && (
+                    <Select value="" onValueChange={(value) => handleOpenLogModal(item, value as '교정 반출' | '교정 반입')}>
+                      <SelectTrigger aria-label="교정 작업 선택" className="h-8 w-[76px] sm:w-[92px] max-w-full border-blue-200 bg-blue-50 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold text-blue-700 shadow-none focus:ring-0">
+                        <SelectValue placeholder="교정 ▾" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="교정 반출">교정 반출</SelectItem>
+                        <SelectItem value="교정 반입">교정 반입</SelectItem>
+                      </SelectContent>
+                    </Select>
                   )}
 
                   {isCabin && (
@@ -4140,15 +3975,7 @@ if (cat !== 'VBT') return false;
                     </>
                   )}
 
-                  {!isCabin && (isAdmin || isCalibrationItem(item)) && (
-                    <button type="button" aria-expanded={expandedItemId === String(item.id)}
-                      onClick={() => setExpandedItemId(current => current === String(item.id) ? null : String(item.id))}
-                      className="rounded border border-[#E2E5E9] bg-white px-2.5 py-1 text-xs font-semibold text-[#64748B]">
-                      {expandedItemId === String(item.id) ? '접기' : '더보기'}
-                    </button>
-                  )}
-
-                  {isAdmin && (isCabin || expandedItemId === String(item.id)) && (
+                  {isAdmin && isCabin && (
                     <button
                       onClick={() => handleOpenInventoryEdit(item)}
                       className="p-1 text-[#64748B] hover:text-[#1F2937] hover:bg-[#F5F6F8] rounded transition"
@@ -4190,7 +4017,7 @@ if (cat !== 'VBT') return false;
         <div className="px-3.5 py-2.5 bg-[#F5F6F8] border-b border-[#E2E5E9] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <History className="h-4 w-4 shrink-0 text-[#243B5A]" />
-            <h2 className="text-xs font-bold text-[#1F2937]">불출 · 사용 이력</h2>
+            <h2 className="text-xs font-bold text-[#1F2937]">자재 이력</h2>
           </div>
           <button
             onClick={() => setIsHistorySectionOpen(!isHistorySectionOpen)}
@@ -4203,6 +4030,7 @@ if (cat !== 'VBT') return false;
 
         {isHistorySectionOpen && (
           <div className="p-3 space-y-3">
+            {/* [보류] 불출/반납을 아날로그로 처리하므로 '미반납 현황' 전환을 숨김 (필요 시 주석 해제)
             <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F1F4F8] p-1">
               <button type="button" onClick={() => { setHistoryView('OPEN'); setLogSelectMode(false); setSelectedLogIds([]); }} className={`rounded-md py-2 text-xs font-bold transition ${historyView === 'OPEN' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B]'}`}>
                 미반납 현황{openReturnLogs.length > 0 ? ` ${openReturnLogs.length}` : ''}
@@ -4211,6 +4039,7 @@ if (cat !== 'VBT') return false;
                 전체 기록
               </button>
             </div>
+            */}
 
             {historyView === 'ALL' && (
               <div className="space-y-2">
@@ -4243,7 +4072,9 @@ if (cat !== 'VBT') return false;
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#64748B]">
                   <span>최근 {filteredRecentInventoryLogs.length}건 · 반납 완료 건은 아래 반납 이력에서 확인</span>
                   <div className="flex items-center gap-1.5">
+                    {/* [보류] 불출/반납 아날로그 처리: 반납 이력 보기
                     <button type="button" onClick={handleOpenReturnHistory} className="rounded-md border border-[#E2E5E9] bg-white px-2 py-1 font-semibold text-[#243B5A]">기자재 반납 이력</button>
+                    */}
                     {isAdmin && (
                       <button type="button" onClick={() => { setLogSelectMode(prev => !prev); setSelectedLogIds([]); }} className={`rounded-md border px-2 py-1 font-semibold ${logSelectMode ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#243B5A]'}`}>
                         {logSelectMode ? '선택 끝내기' : '선택'}
@@ -4282,7 +4113,7 @@ if (cat !== 'VBT') return false;
                 const serialNo = matchedHistoryItem?.serial_number;
                 const issuedBy = log.issued_by || log.worker_name;
                 const isCalibrationLog = flags.type.includes('교정');
-                const badgeClass = isCalibrationLog ? 'bg-blue-100 text-blue-800' : flags.completed ? 'bg-emerald-100 text-emerald-800' : flags.consumableUsage ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700';
+                const badgeClass = flags.type.includes('폐기') ? 'bg-red-100 text-red-800' : isCalibrationLog ? 'bg-blue-100 text-blue-800' : flags.completed ? 'bg-emerald-100 text-emerald-800' : flags.consumableUsage ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700';
                 const cleanName = String(log.item_name || '').replace(/^\[[^\]]*\]\s*/, '') || log.item_name;
                 return (
                   <div key={log.id} className={`rounded-lg border transition ${isSelected ? 'border-blue-300 bg-blue-50/40' : 'border-[#E2E5E9] bg-white'}`}>
@@ -4302,7 +4133,7 @@ if (cat !== 'VBT') return false;
                           {issuedBy || '-'}{log.returned_by ? ` → ${log.returned_by}` : ''} · {formatLogTime(log.created_at)}
                         </div>
                       </button>
-                      {flags.canReturn ? (
+                      {flags.canReturn && flags.type.includes('교정 반출') ? (
                         <button
                           type="button"
                           disabled={batchReturnProcessingId === log.batch_id && Boolean(log.batch_id)}
@@ -4501,6 +4332,76 @@ if (cat !== 'VBT') return false;
         </div>
       )}
 
+      {/* 폐기 모달 */}
+      {disposeItem && (
+        <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-xs sm:p-4" onClick={() => !disposeSubmitting && setDisposeItem(null)}>
+          <div className="flex max-h-[92vh] w-full max-w-sm flex-col rounded-t-2xl sm:rounded-xl border border-[#E2E5E9] bg-white shadow-2xl text-[#1F2937]" onClick={event => event.stopPropagation()}>
+            <div className="flex items-start justify-between border-b border-[#E2E5E9] px-4 py-3">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold">자재 폐기</h3>
+                <p className="mt-1 text-[11px] text-[#64748B] break-words">{disposeItem.name || disposeItem.item} · 현재 보유 {disposeItem.quantity} {disposeItem.unit || 'EA'}</p>
+              </div>
+              <button type="button" onClick={() => setDisposeItem(null)} disabled={disposeSubmitting} aria-label="닫기"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleSubmitDispose} className="flex min-h-0 flex-1 flex-col text-xs">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+                <div>
+                  <label className="mb-1 block font-semibold text-[#64748B]">폐기 수량</label>
+                  <input type="number" inputMode="numeric" onFocus={e => e.target.select()} min="1" max={Number(disposeItem.quantity || 0)} step="1" required value={disposeQty} onChange={e => setDisposeQty(Number(e.target.value))} className="w-full rounded-md border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 py-2 font-bold text-[#1F2937]" />
+                  <p className="mt-1 text-[11px] text-red-700">폐기 후 보유수량: {Math.max(0, Number(disposeItem.quantity || 0) - (Number(disposeQty) > 0 ? Number(disposeQty) : 0))} {disposeItem.unit || 'EA'}</p>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-[#64748B]">폐기 사유 <span className="text-red-500">*</span></label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DISPOSE_REASONS.map(reason => (
+                      <button key={reason} type="button" onClick={() => setDisposeReason(reason)} className={`rounded-full border px-3 py-2 text-xs font-semibold ${disposeReason === reason ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>{reason}</button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block font-semibold text-[#64748B]">메모 (선택)</label>
+                  <textarea value={disposeMemo} onChange={e => setDisposeMemo(e.target.value)} rows={2} placeholder="상세 사유나 참고사항" className="w-full rounded-md border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 py-2 text-[#1F2937]" />
+                </div>
+              </div>
+              <div className="flex gap-2 border-t border-[#E2E5E9] px-4 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]">
+                <button type="button" disabled={disposeSubmitting} onClick={() => setDisposeItem(null)} className="flex-1 rounded-lg bg-gray-100 py-2.5 text-xs font-semibold text-[#64748B] hover:bg-gray-200 disabled:opacity-50">취소</button>
+                <button type="submit" disabled={disposeSubmitting} className="flex-1 rounded-lg bg-red-600 py-2.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50">{disposeSubmitting ? '처리 중...' : '폐기 처리'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 최소 보유수량(부족 기준) 모달 */}
+      {minQtyItem && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4" onClick={() => !minQtySaving && setMinQtyItem(null)}>
+          <div className="w-full max-w-sm space-y-4 rounded-xl border border-[#E2E5E9] bg-white p-5 shadow-2xl text-[#1F2937]" onClick={event => event.stopPropagation()}>
+            <div className="flex items-start justify-between">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold">최소 보유수량 설정</h3>
+                <p className="mt-1 text-[11px] text-[#64748B] break-words">{minQtyItem.name || minQtyItem.item} · 현재 보유 {minQtyItem.quantity} {minQtyItem.unit || 'EA'}</p>
+              </div>
+              <button type="button" onClick={() => setMinQtyItem(null)} disabled={minQtySaving} aria-label="닫기"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleSubmitMinQty} className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-[#64748B]">최소 보유수량</label>
+                <input type="number" inputMode="numeric" onFocus={e => e.target.select()} min="0" step="1" autoFocus value={minQtyInput} onChange={e => setMinQtyInput(Number(e.target.value))} className="w-full rounded-md border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 py-2 font-bold text-[#1F2937]" />
+              </div>
+              <div className="space-y-1 rounded-lg bg-[#F8FAFC] p-2.5 text-[11px] text-[#475569]">
+                <p><strong className="text-red-600">부족</strong>: {Number(minQtyInput) > 0 ? `${Number(minQtyInput)} 이하` : '기준을 입력하세요'}</p>
+                <p><strong className="text-amber-600">주의</strong>: {Number(minQtyInput) > 0 ? `${Number(minQtyInput) + 1} ~ ${Math.floor(Number(minQtyInput) * CAUTION_RATIO)}` : '-'}</p>
+                <p><strong className="text-emerald-600">정상</strong>: {Number(minQtyInput) > 0 ? `${Math.floor(Number(minQtyInput) * CAUTION_RATIO) + 1} 이상` : '0이면 기준 없이 정상으로 분류'}</p>
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button type="button" disabled={minQtySaving} onClick={() => setMinQtyItem(null)} className="flex-1 rounded-lg bg-gray-100 py-2 text-xs font-semibold text-[#64748B] hover:bg-gray-200 disabled:opacity-50">취소</button>
+                <button type="submit" disabled={minQtySaving} className="flex-1 rounded-lg bg-[#243B5A] py-2 text-xs font-bold text-white hover:bg-[#1d3049] disabled:opacity-50">{minQtySaving ? '저장 중...' : '저장'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* 기자재/소모성 추가 입고 모달 */}
       {inboundItem && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
@@ -4695,6 +4596,13 @@ if (cat !== 'VBT') return false;
                     </div>
                   </div>
 
+                  {itemType === '소모성' && (
+                    <div>
+                      <label className="mb-1 block font-semibold text-[#64748B]">최소 보유수량 <span className="font-normal text-[#94A3B8]">(이 수량 이하면 '부족')</span></label>
+                      <input type="number" inputMode="numeric" onFocus={e => e.target.select()} min="0" step="1" value={itemMinQty} onChange={e => setItemMinQty(Number(e.target.value))} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
+                    </div>
+                  )}
+
                   <div className="rounded-lg border border-[#E2E5E9]">
                     <button type="button" onClick={() => setShowMoreFields(prev => !prev)} className="flex w-full items-center justify-between px-3 py-2.5 font-semibold text-[#475569]">
                       <span>추가 옵션 <span className="font-normal text-[#94A3B8]">· 위치{itemType === '고정' ? ' · 교정' : ''} · 자재명 연결{itemType === '소모성' ? ' · 시리얼' : ''}</span></span>
@@ -4826,16 +4734,20 @@ if (cat !== 'VBT') return false;
                 />
               </div>
 
-              <div>
-                <label className="block text-[#64748B] font-semibold mb-1">사유 / 사용 목적 / 메모</label>
-                <input 
-                  type="text" 
-                  placeholder="예: 2번 탱크 불출" 
-                  value={logMemo} 
-                  onChange={e => setLogMemo(e.target.value)} 
-                  className="w-full px-2.5 py-1.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" 
-                />
-              </div>
+              {(logType === '불출' || logType === '소모성 사용') && targetItem.type !== 'CABIN' ? (
+                <UsageMemoPicker value={logMemo} onChange={setLogMemo} isAdmin={isAdmin} />
+              ) : (
+                <div>
+                  <label className="block text-[#64748B] font-semibold mb-1">사유 / 사용 목적 / 메모</label>
+                  <input
+                    type="text"
+                    placeholder="예: 2번 탱크 불출"
+                    value={logMemo}
+                    onChange={e => setLogMemo(e.target.value)}
+                    className="w-full px-2.5 py-1.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]"
+                  />
+                </div>
+              )}
 
               <div className="flex space-x-2 pt-2">
                 <button type="button" onClick={() => setShowLogSheet(false)} className="flex-1 py-2 bg-gray-100 hover:bg-gray-200 text-[#64748B] font-semibold text-xs rounded-lg transition">취소</button>
@@ -4887,8 +4799,6 @@ if (cat !== 'VBT') return false;
             <button type="button" onClick={() => { setSelectedFixedIds([]); setFixedBatchQuantities({}); setSelectedConsumableIds([]); setConsumableBatchQuantities({}); setSelectedCabinIds([]); }} className="px-2.5 py-1.5 rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[11px] sm:text-xs font-semibold text-[#64748B] hover:bg-[#EEF0F3] whitespace-nowrap">선택 해제</button>
           </div>
           <div className={`grid gap-2 ${inventoryTab === 'CABIN' ? 'grid-cols-2' : 'grid-cols-1'} sm:flex sm:flex-1 sm:justify-end`}>
-            {inventoryTab === '소모성' && <button type="button" onClick={openConsumableBatchModal} className="min-h-11 w-full rounded-xl bg-[#243B5A] px-3 py-2.5 text-xs sm:text-sm font-bold leading-tight text-white shadow-sm transition hover:bg-[#1d3049] whitespace-normal break-keep">일괄 사용 ({selectedConsumableIds.length})</button>}
-            {inventoryTab === '고정' && <button type="button" onClick={openFixedBatchModal} className="min-h-11 w-full rounded-xl bg-[#243B5A] px-3 py-2.5 text-xs sm:text-sm font-bold leading-tight text-white shadow-sm transition hover:bg-[#1d3049] whitespace-normal break-keep">일괄 불출 ({selectedFixedIds.length})</button>}
             {inventoryTab === 'CABIN' && <>
               <button type="button" onClick={() => setShowCabinBatchModal(true)} className="min-h-11 w-full rounded-xl bg-[#243B5A] px-2 py-2.5 text-xs sm:text-sm font-bold leading-tight text-white shadow-sm transition hover:bg-[#1d3049] whitespace-normal break-keep">일괄 불출 ({selectedCabinIds.length})</button>
               <button type="button" onClick={() => setShowCabinBatchReturnModal(true)} className="min-h-11 w-full rounded-xl bg-blue-600 px-2 py-2.5 text-xs sm:text-sm font-bold leading-tight text-white shadow-sm transition hover:bg-blue-700 whitespace-normal break-keep">일괄 반납 ({selectedCabinIds.length})</button>
