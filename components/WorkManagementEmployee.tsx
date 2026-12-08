@@ -441,7 +441,7 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
           <div className="mb-1 flex flex-wrap items-center gap-1.5">
             {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{isNight ? '야간' : task.time_slot}</span>}
             {task.completion_pending_review && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">관리자 확인 대기</span>}
-            {(task.photo_paths || []).length > 0 && <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">사진 {(task.photo_paths || []).length}</span>}
+            {(task.photo_paths || []).length > 0 && <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">업무참조 {(task.photo_paths || []).length}</span>}
           </div>
           <p className="break-words text-sm font-bold text-slate-800">{task.title}</p>
           {task.description && <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-500">{task.description}</p>}
