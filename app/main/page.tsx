@@ -22,7 +22,8 @@ import {
   Home,
   Ship,
   CarFront,
-  Menu
+  Menu,
+  X
 } from 'lucide-react';
 
 import { supabase } from '@/lib/supabase';
@@ -232,6 +233,12 @@ const [hrLaunchAction, setHrLaunchAction] = useState<'self-edit' | 'my-team' | '
   const [isDormitoryUser, setIsDormitoryUser] = useState(false);
 
   const [hasUnreadNotice, setHasUnreadNotice] = useState(false);
+
+  // 직원 로그인 직후: 공지 팝업 → (닫기 / 오늘 하루 보지 않기) → 안전확인서 순서로 진행합니다.
+  // noticeGateDone 이 true 가 되어야 직원 업무 화면이 안전확인서를 띄웁니다.
+  const [noticeGateDone, setNoticeGateDone] = useState(false);
+  const [showLoginNotice, setShowLoginNotice] = useState(false);
+  const [loginNotice, setLoginNotice] = useState<any | null>(null);
   const [navNewFlags, setNavNewFlags] = useState<Record<string, boolean>>({});
 
   const normalizedRole = String(currentUser?.role || '').trim().toUpperCase();
@@ -382,6 +389,7 @@ useEffect(() => {
   const isInitializedRef = useRef(false);
 
   const lastNoticeCheckRef = useRef(0);
+  // 공지 게시판(NoticeBoard)과 같은 저장 키를 사용합니다. (여기서 숨기거나 읽으면 게시판에서도 동일하게 반영)
   const checkUnreadNotices = useCallback(async (userKey: string, force = false) => {
     // 탭 전환/포커스가 잦아도 30초 안에는 다시 조회하지 않습니다. (공지 변경 알림은 force)
     if (!force && Date.now() - lastNoticeCheckRef.current < 30000) return;
@@ -407,6 +415,56 @@ useEffect(() => {
       console.error('공지 읽음 상태 확인 실패:', err);
     }
   }, []);
+
+  // 직원 로그인 직후 1회: 공지 조회를 '한 번'으로 합칩니다. (읽음 표시 판단 + 중요공지 팝업)
+  // 최근 30건만 가져오며, 팝업에는 그중 중요(is_pinned) 공지의 가장 최근 1건만 사용합니다.
+  const loadLoginNotice = useCallback(async (userKey: string) => {
+    lastNoticeCheckRef.current = Date.now();
+    try {
+      const { data, error } = await supabase
+        .from('notices')
+        .select('id, title, content, author_name, is_pinned, created_at, updated_at')
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (error) throw error;
+
+      const list = (data || []) as any[];
+      setHasUnreadNotice(list.some((n) => !localStorage.getItem(`notice_read_${userKey}_${n.id}`)));
+
+      const target = list.find((n) => n.is_pinned === true || n.is_pinned === 'true') || null;
+      let hiddenToday = false;
+      if (target) {
+        try {
+          hiddenToday = localStorage.getItem(`notice_hide_until_${userKey}_${target.id}`) === new Date().toDateString();
+        } catch {
+          // 저장소를 쓸 수 없으면 팝업을 그대로 표시합니다.
+        }
+      }
+      if (target && !hiddenToday) {
+        setLoginNotice(target);
+        setShowLoginNotice(true);
+      } else {
+        setNoticeGateDone(true);
+      }
+    } catch (err) {
+      console.error('공지 불러오기 실패:', err);
+      setNoticeGateDone(true);
+    }
+  }, []);
+
+  const closeLoginNotice = (hideToday = false) => {
+    if (loginNotice && currentUser) {
+      const userKey = String(currentUser.id || currentUser.email || currentUser.name || 'guest');
+      try {
+        if (hideToday) localStorage.setItem(`notice_hide_until_${userKey}_${loginNotice.id}`, new Date().toDateString());
+        localStorage.setItem(`notice_board_read_notice_${userKey}_${loginNotice.id}`, loginNotice.updated_at || loginNotice.created_at || new Date().toISOString());
+      } catch {
+        // 저장소 사용이 제한되면 이번 접속에서만 닫힙니다.
+      }
+    }
+    setShowLoginNotice(false);
+    setNoticeGateDone(true);
+  };
 
   // 로그인한 사용자가 기숙사 현황에 등록되어 있는지 확인하는 함수 (Supabase 호출 최소화)
   const checkDormitoryMembership = useCallback(async (userId: string) => {
@@ -643,7 +701,10 @@ if (!targetUser) {
         setMainTab('TASKS');
 
         const userKey = targetUser.id || targetUser.email || targetUser.name || 'guest';
-        await checkUnreadNotices(String(userKey));
+        const loginIsAdmin = String(targetUser.role || '').trim().toUpperCase() === 'ADMIN';
+        if (loginIsAdmin) setNoticeGateDone(true);
+        if (loginIsAdmin) await checkUnreadNotices(String(userKey));
+        else await loadLoginNotice(String(userKey));
         await checkDormitoryMembership(String(targetUser.id));
         await fetchTasks(targetUser);
 
@@ -655,7 +716,7 @@ if (!targetUser) {
     };
 
     initAuthAndData();
-  }, [router, checkUnreadNotices, checkDormitoryMembership, fetchTasks]);
+  }, [router, checkUnreadNotices, loadLoginNotice, checkDormitoryMembership, fetchTasks]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -1110,6 +1171,7 @@ const bottomMenuItems = isAdmin
             ) : (
               <WorkManagementEmployee
                 currentUser={currentUser}
+                safetyGateReady={noticeGateDone}
               />
             )
           )}
@@ -1316,6 +1378,37 @@ const bottomMenuItems = isAdmin
                 className="flex-1 py-2.5 px-4 bg-[#243B5A] text-white hover:bg-[#1a2d46] text-xs font-bold rounded-lg transition shadow-xs cursor-pointer"
               >
                 확인
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showLoginNotice && !isAdmin && loginNotice && (
+        <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/40 p-4">
+          <div role="dialog" aria-modal="true" aria-label="중요 공지 알림" className="relative flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[#E2E5E9] bg-white text-[#1F2937] shadow-xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#E2E5E9] p-4 sm:p-5">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#243B5A] px-2 py-1 text-[10px] font-bold text-white">
+                <Bell className="h-3 w-3" />
+                중요 공지 알림
+              </span>
+              <button type="button" onClick={() => closeLoginNotice(false)} className="cursor-pointer p-1 text-[#64748B] hover:text-[#1F2937]" aria-label="닫기">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+              <h2 className="text-sm font-bold sm:text-base">{String(loginNotice.title ?? '')}</h2>
+              <div className="flex items-center gap-3 border-b border-[#E2E5E9] pb-2 text-[10px] text-[#64748B]">
+                <span>작성자: {String(loginNotice.author_name ?? '')}</span>
+                <span>{String(loginNotice.created_at ?? '').slice(0, 10)}</span>
+              </div>
+              <div className="whitespace-pre-wrap py-2 text-xs leading-6 sm:text-sm">{String(loginNotice.content ?? '')}</div>
+            </div>
+            <div className="flex shrink-0 items-center justify-between border-t border-[#E2E5E9] bg-[#F5F6F8] p-4">
+              <button type="button" onClick={() => closeLoginNotice(true)} className="cursor-pointer text-xs font-medium text-[#64748B] underline hover:text-[#1F2937]">
+                오늘 하루 보지 않기
+              </button>
+              <button type="button" onClick={() => closeLoginNotice(false)} className="cursor-pointer rounded-lg bg-[#243B5A] px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#1d3049]">
+                닫기
               </button>
             </div>
           </div>

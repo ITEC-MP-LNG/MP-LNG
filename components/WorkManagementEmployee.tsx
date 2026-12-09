@@ -42,6 +42,8 @@ interface EmployeeContact {
 
 interface WorkManagementEmployeeProps {
   currentUser?: EmployeeUser | null;
+  // 로그인 공지 팝업이 닫힌 뒤(true)에 안전확인서를 표시합니다. 미지정 시 즉시 허용합니다.
+  safetyGateReady?: boolean;
 }
 
 const NAVY = '#243B5A';
@@ -85,7 +87,7 @@ const statusText: Record<TaskStatus, string> = {
   COMPLETED: '완료',
 };
 
-export default function WorkManagementEmployee({ currentUser }: WorkManagementEmployeeProps) {
+export default function WorkManagementEmployee({ currentUser, safetyGateReady = true }: WorkManagementEmployeeProps) {
   const [tasks, setTasks] = useState<EmployeeTask[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [taskView, setTaskView] = useState<'MINE' | 'ALL' | 'PAST'>('MINE');
@@ -96,7 +98,17 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
   // 안전 안내는 직원이 '내 업무'를 직접 선택할 때 표시합니다.
   // 오늘 숨기기 설정은 사용자·날짜별 브라우저 저장소에만 보관하며 DB는 변경하지 않습니다.
   const [safetyConfirmed, setSafetyConfirmed] = useState(true);
-  const [safetyPromptShown, setSafetyPromptShown] = useState(false);
+  // 탭을 오가며 화면이 다시 만들어져도 같은 날 같은 접속에서는 안전확인서를 다시 띄우지 않도록 sessionStorage로 기억합니다.
+  const [safetyPromptShown, setSafetyPromptShown] = useState(() => {
+    try {
+      if (typeof window === 'undefined') return false;
+      const d = new Date();
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return window.sessionStorage.getItem(`work-safety-prompted:${currentUser?.id || String(currentUser?.name || '').trim().toLowerCase()}:${day}`) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [hideSafetyToday, setHideSafetyToday] = useState(false);
   const [selectedTask, setSelectedTask] = useState<EmployeeTask | null>(null);
   // 사진은 '사진 보기'를 눌렀을 때만 화면에 불러옵니다. (경로만 목록과 함께 받고 이미지 요청은 그때 발생)
@@ -124,7 +136,16 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
 
   const handleMineViewClick = () => {
     setTaskView('MINE');
+    showSafetyPromptOnce();
+  };
+
+  const showSafetyPromptOnce = () => {
     if (safetyPromptShown) return;
+    try {
+      window.sessionStorage.setItem(`work-safety-prompted:${currentUser?.id || normalizedUserName}:${today}`, '1');
+    } catch {
+      // 무시
+    }
 
     let hiddenToday = false;
     try {
@@ -141,6 +162,13 @@ export default function WorkManagementEmployee({ currentUser }: WorkManagementEm
     setHideSafetyToday(false);
     setSafetyConfirmed(false);
   };
+
+  // 시작 화면이 '내 업무'이므로, 공지 팝업이 끝나면 바로 안전확인서를 표시합니다. (DB 호출 없음)
+  useEffect(() => {
+    if (!safetyGateReady || safetyPromptShown || !userName) return;
+    showSafetyPromptOnce();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [safetyGateReady, safetyPromptShown, userName]);
 
   const confirmSafety = () => {
     if (hideSafetyToday) {
