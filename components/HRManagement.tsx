@@ -1441,7 +1441,8 @@ export default function HRManagement({
     const { error: uploadError } = await supabase.storage
       .from('profile-photos')
       .upload(objectPath, file, {
-        cacheControl: '3600',
+        // 사진 주소에 ?v=시각 이 붙어 교체 시 주소가 바뀌므로 1년간 캐시합니다.
+        cacheControl: '31536000',
         upsert: true,
         contentType: file.type,
       });
@@ -3653,6 +3654,7 @@ function renderMemberCard(
             <img
               src={member.photo_url}
               alt={`${member.name} 사진`}
+              loading="lazy"
               className="w-9 h-9 rounded-full object-cover border border-[#E2E5E9] shrink-0"
             />
           ) : (

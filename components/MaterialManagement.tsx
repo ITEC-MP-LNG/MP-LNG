@@ -4072,9 +4072,7 @@ if (cat !== 'VBT') return false;
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#64748B]">
                   <span>최근 {filteredRecentInventoryLogs.length}건 · 반납 완료 건은 아래 반납 이력에서 확인</span>
                   <div className="flex items-center gap-1.5">
-                    {/* [보류] 불출/반납 아날로그 처리: 반납 이력 보기
                     <button type="button" onClick={handleOpenReturnHistory} className="rounded-md border border-[#E2E5E9] bg-white px-2 py-1 font-semibold text-[#243B5A]">기자재 반납 이력</button>
-                    */}
                     {isAdmin && (
                       <button type="button" onClick={() => { setLogSelectMode(prev => !prev); setSelectedLogIds([]); }} className={`rounded-md border px-2 py-1 font-semibold ${logSelectMode ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#243B5A]'}`}>
                         {logSelectMode ? '선택 끝내기' : '선택'}

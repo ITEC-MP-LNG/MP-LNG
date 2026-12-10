@@ -235,6 +235,8 @@ const downloadFilesAsZip = async (files: { url: string; name: string }[], zipFil
 
 // 업무 조회 범위: 기본은 오늘 기준 최근 N일 + 앞으로의 업무 + 확인 대기 업무. 더 오래된 이력은 '더 불러오기'로 필요할 때만 조회합니다.
 const TASK_WINDOW_DAYS = 14;
+// 화면 복귀 시 인원/휴무 정보를 다시 조회하는 최소 간격
+const APP_USERS_REFRESH_MS = 5 * 60 * 1000;
 const TASK_SELECT = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, created_at, updated_at, completed_by_id, completed_by_name, completed_at, completion_pending_review, photo_paths, require_all_assignees_consent, qr_scan_enabled, latitude, longitude, qr_scanned_at, qr_scanned_by';
 
 const addDaysToDateString = (base: string, days: number) => {
@@ -955,6 +957,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const statusSafetyConfirmedRef = useRef(false);
   const [taskStatusConsents, setTaskStatusConsents] = useState<TaskStatusConsent[]>([]);
   const [selectedTaskStatusConsents, setSelectedTaskStatusConsents] = useState<TaskStatusConsent[]>([]);
+  // 새로고침 버튼을 누르면 값이 바뀌어 동의 현황도 다시 조회합니다.
+  const [consentRefreshKey, setConsentRefreshKey] = useState(0);
 
   // 목록에서 업무별 전원 동의 현황을 바로 표시
   const renderTaskConsentSummary = useCallback((task: Task) => {
@@ -1025,7 +1029,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
     void loadAllTaskConsents();
     return () => { cancelled = true; };
-  }, [consentTaskIdsKey]);
+  }, [consentTaskIdsKey, consentRefreshKey]);
 
   useEffect(() => {
     const task = statusChangeModal.task;
@@ -1044,7 +1048,10 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setTaskStatusConsents([]);
         return;
       }
-      setTaskStatusConsents((data || []) as TaskStatusConsent[]);
+      const rows = (data || []) as TaskStatusConsent[];
+      setTaskStatusConsents(rows);
+      // 방금 조회한 최신 동의 내역을 목록 표시에도 반영합니다 (추가 호출 없음).
+      setSelectedTaskStatusConsents(prev => [...prev.filter(row => row.task_id !== task.id), ...rows]);
     };
     void loadConsents();
     return () => { cancelled = true; };
@@ -1107,7 +1114,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [cabinShiftType, setCabinShiftType] = useState<'2교대' | '3교대'>('2교대');
   const [singleWorkerInput, setSingleWorkerInput] = useState('');
 
+  const lastAppUsersFetchAtRef = useRef(0);
   const fetchAppUsers = useCallback(async () => {
+    lastAppUsersFetchAtRef.current = Date.now();
     try {
       const { data: rows, error } = await supabase.from('app_users').select('id, name, department, position, job_title, field, phone, work_status, is_suspended');
       if (error) throw error;
@@ -1124,6 +1133,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           if (statusError) throw statusError;
           absenceRows = statusData || [];
         } catch (statusError) {
+          lastAppUsersFetchAtRef.current = 0; // 실패하면 다음 화면 복귀 때 바로 재시도
           console.warn('날짜별 휴무 조회 실패:', statusError);
         }
 
@@ -1151,6 +1161,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setDepartments(depts);
       }
     } catch (err) {
+      lastAppUsersFetchAtRef.current = 0; // 실패하면 다음 화면 복귀 때 바로 재시도
       console.error('app_users 로드 실패:', err);
     }
   }, []);
@@ -1344,6 +1355,32 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
   }, [currentUserId, currentUserNameForFetch, isAdmin]);
 
+  // 저장 직후 업무 전체를 다시 조회하지 않고, DB가 돌려준 저장 결과만 목록에 반영합니다.
+  // 결과가 없거나(권한/동시 변경) 이미 전체 조회가 진행 중이면 기존처럼 다시 조회합니다.
+  const applySavedTasks = useCallback(async (rows: any[] | null | undefined, expectedCount = 1) => {
+    const saved = (rows || []).filter(row => row?.id);
+    if (saved.length < expectedCount || tasksFetchInFlightRef.current) {
+      await fetchTasks();
+      return;
+    }
+    setTasks(prev => {
+      const merged = new Map<string, Task>(prev.map(task => [task.id, task]));
+      saved.forEach(row => merged.set(row.id, normalizeTaskRow(row)));
+      return Array.from(merged.values())
+        .sort((a, b) => String(a.start_date || '').localeCompare(String(b.start_date || '')));
+    });
+  }, [fetchTasks]);
+
+  // 삭제된 업무만 목록에서 제거합니다. 일부만 삭제됐으면 전체를 다시 조회합니다.
+  const applyDeletedTasks = useCallback(async (rows: any[] | null | undefined, expectedCount: number) => {
+    const deletedIds = new Set((rows || []).map(row => row?.id).filter(Boolean));
+    if (deletedIds.size < expectedCount || tasksFetchInFlightRef.current) {
+      await fetchTasks();
+      return;
+    }
+    setTasks(prev => prev.filter(task => !deletedIds.has(task.id)));
+  }, [fetchTasks]);
+
   const fetchTasksRef = useRef(fetchTasks);
   useEffect(() => {
     fetchTasksRef.current = fetchTasks;
@@ -1460,6 +1497,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   useEffect(() => {
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let absenceTimer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel('public:tasks')
       .on(
@@ -1517,19 +1555,30 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         'postgres_changes',
         { event: '*', schema: 'public', table: 'user_day_status' },
         () => {
-          void fetchAppUsers();
+          // 여러 날짜를 한꺼번에 저장하면 날짜 수만큼 알림이 오므로 한 번으로 묶습니다.
+          // 화면이 가려져 있으면 조회하지 않고, 돌아왔을 때 조회하도록 표시만 합니다.
+          lastAppUsersFetchAtRef.current = 0;
+          if (absenceTimer) clearTimeout(absenceTimer);
+          absenceTimer = setTimeout(() => {
+            absenceTimer = null;
+            if (document.visibilityState === 'visible') void fetchAppUsers();
+          }, 500);
         }
       )
       .subscribe();
 
     const refreshAbsencesWhenVisible = () => {
-      if (document.visibilityState === 'visible') void fetchAppUsers();
+      if (document.visibilityState !== 'visible') return;
+      // focus와 visibilitychange가 연달아 발생해도 한 번만, 그리고 5분에 한 번만 다시 조회합니다.
+      if (Date.now() - lastAppUsersFetchAtRef.current < APP_USERS_REFRESH_MS) return;
+      void fetchAppUsers();
     };
     window.addEventListener('focus', refreshAbsencesWhenVisible);
     document.addEventListener('visibilitychange', refreshAbsencesWhenVisible);
 
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
+      if (absenceTimer) clearTimeout(absenceTimer);
       window.removeEventListener('focus', refreshAbsencesWhenVisible);
       document.removeEventListener('visibilitychange', refreshAbsencesWhenVisible);
       supabase.removeChannel(channel as any);
@@ -1870,7 +1919,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         return;
       }
       try {
-        const { error: remarksError } = await supabase.from('tasks').update({
+        const { data: savedRow, error: remarksError } = await supabase.from('tasks').update({
           status: 'COMPLETED',
           remarks,
           completion_pending_review: true,
@@ -1881,7 +1930,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           longitude: pendingGpsData.lon,
           qr_scanned_at: new Date().toISOString(),
           qr_scanned_by: currentUser?.name || null,
-        }).eq('id', task.id).eq('status', 'IN_PROGRESS');
+        }).eq('id', task.id).eq('status', 'IN_PROGRESS').select(TASK_SELECT).maybeSingle();
         if (remarksError) throw remarksError;
         setTasks(prev => prev.map(item => item.id === task.id ? {
           ...item, status: 'COMPLETED', remarks, completion_pending_review: true,
@@ -1892,7 +1941,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setPendingGpsData(null);
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
         setSelectedTaskIds([]);
-        await fetchTasks();
+        await applySavedTasks([savedRow]);
         showCustomAlert('저장 완료', '종료 QR 동의와 비고가 저장되었습니다.');
       } catch (err: any) {
         showCustomAlert('저장 오류', `종료 QR 동의는 등록되었으나 비고 저장에 실패했습니다: ${err.message}`);
@@ -1976,13 +2025,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         // 종료 QR 스캔으로 이미 본인 동의가 등록된 경우, 비고도 함께 저장하고 창을 닫습니다.
         if (isQrFinishScan) {
           try {
-            const { error: remarksError } = await supabase.from('tasks').update({ remarks }).eq('id', task.id);
+            const { data: savedRow, error: remarksError } = await supabase.from('tasks').update({ remarks }).eq('id', task.id)
+              .select(TASK_SELECT).maybeSingle();
             if (remarksError) throw remarksError;
             setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks } : item));
             setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
             setPendingGpsData(null);
             setSelectedTaskIds([]);
-            await fetchTasks();
+            await applySavedTasks([savedRow]);
             showCustomAlert(
               'QR 동의 및 비고 저장 완료',
               `${currentParticipant.name}님 종료 QR 동의와 비고가 저장되었습니다.\n현재 ${participants.length - missingNames.length}/${participants.length}명 동의\n미동의: ${missingNames.join(', ')}`
@@ -2023,7 +2073,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           .update(statusPayload)
           .eq('id', task.id)
           .eq('status', task.status)
-          .select('id')
+          .select(TASK_SELECT)
           .maybeSingle();
         if (statusError) throw statusError;
         if (!updatedTask) {
@@ -2041,7 +2091,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setSelectedTaskStatusConsents(prev => prev.filter(row => row.task_id !== task.id));
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
         setSelectedTaskIds([]);
-        await fetchTasks();
+        await applySavedTasks([updatedTask]);
         showCustomAlert(
           nextStatus === 'COMPLETED' && (task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER')
             ? '완료 확인 대기'
@@ -2058,7 +2108,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
    if ((task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER') && nextStatus === 'COMPLETED') {
       try {
-        const { error } = await supabase.from('tasks').update({
+        const { data: savedRow, error } = await supabase.from('tasks').update({
           status: 'COMPLETED',
           remarks,
           ...(pendingGpsData ? {
@@ -2071,7 +2121,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           completed_by_id: null,
           completed_by_name: null,
           completed_at: null,
-        }).eq('id', task.id);
+        }).eq('id', task.id).select(TASK_SELECT).maybeSingle();
         if (error) throw error;
         if (pendingGpsData && task.qr_scan_enabled === true) {
           const { error: scanRecordError } = await supabase.from('task_qr_scan_records').upsert({
@@ -2084,7 +2134,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setPendingGpsData(null);
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
         setSelectedTaskIds([]);
-        await fetchTasks();
+        await applySavedTasks([savedRow]);
         showCustomAlert('완료 확인 대기', '업무가 완료 확인 대기 상태로 저장되었습니다. 관리자 최종 확인 후 완료이력으로 이동됩니다.');
       } catch (err: any) {
         showCustomAlert('오류', `완료 상태 저장 실패: ${err.message}`);
@@ -2097,7 +2147,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       : item));
 
     try {
-      const { error } = await supabase.from('tasks').update({
+      const { data: savedRow, error } = await supabase.from('tasks').update({
         status: nextStatus,
         remarks,
         ...(pendingGpsData ? {
@@ -2107,7 +2157,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           qr_scanned_by: currentUser?.name || null,
         } : {}),
         ...((task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER') ? { completion_pending_review: false } : {}),
-      }).eq('id', task.id);
+      }).eq('id', task.id).select(TASK_SELECT).maybeSingle();
       if (error) throw error;
       if (pendingGpsData && task.qr_scan_enabled === true) {
         const { error: scanRecordError } = await supabase.from('task_qr_scan_records').upsert({
@@ -2119,14 +2169,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       }
       setPendingGpsData(null);
       setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
-      await fetchTasks();
+      await applySavedTasks([savedRow]);
       showCustomAlert('성공', '업무 상태 및 비고란이 업데이트 되었습니다.');
     } catch (err: any) {
       showCustomAlert('오류', `상태 변경 실패: ${err.message}`);
     }
   }, [
     statusChangeModal, canModifyTaskStatus, getTaskParticipants, taskStatusConsents,
-    currentUser, fetchTasks, showCustomAlert, pendingGpsData,
+    currentUser, fetchTasks, applySavedTasks, showCustomAlert, pendingGpsData,
   ]);
 
   const renderStatusBadge = useCallback((task: Task) => {
@@ -2474,17 +2524,18 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         }
 
         let savedTaskId = editingTask?.id || null;
+        let savedRow: any = null;
         let consentResetWarning = '';
         if (editingTask) {
-          const { error } = await supabase.from('tasks').update(savePayload).eq('id', editingTask.id);
+          const { data, error } = await supabase.from('tasks').update(savePayload).eq('id', editingTask.id)
+            .select(TASK_SELECT).maybeSingle();
           if (error) throw error;
-        } else if (formData.task_type === 'DAILY' && selectedPhotoFiles.length > 0) {
-          const { data, error } = await supabase.from('tasks').insert([savePayload]).select('id').single();
-          if (error) throw error;
-          savedTaskId = data.id;
+          savedRow = data;
         } else {
-          const { error } = await supabase.from('tasks').insert([savePayload]);
+          const { data, error } = await supabase.from('tasks').insert([savePayload]).select(TASK_SELECT).single();
           if (error) throw error;
+          savedRow = data;
+          savedTaskId = savedRow.id;
         }
 
         if (
@@ -2497,11 +2548,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             .delete().eq('task_id', savedTaskId);
           if (resetConsentError) {
             consentResetWarning = `업무는 저장되었지만 기존 상태 동의 기록을 초기화하지 못했습니다: ${resetConsentError.message}`;
+          } else {
+            setSelectedTaskStatusConsents(prev => prev.filter(row => row.task_id !== savedTaskId));
           }
         }
 
         let photoSaveWarning = consentResetWarning;
-        if (formData.task_type === 'DAILY' && savedTaskId) {
+        // 사진을 추가하거나 뺀 경우에만 사진 경로를 저장합니다 (변경이 없으면 추가 호출 없음).
+        const removedPaths = (editingTask?.photo_paths || []).filter(path => !keptExistingPhotoPaths.includes(path));
+        if (formData.task_type === 'DAILY' && savedTaskId && (selectedPhotoFiles.length > 0 || removedPaths.length > 0)) {
           const uploadedPaths: string[] = [];
           try {
             for (const photo of selectedPhotoFiles) {
@@ -2516,8 +2571,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             const { error: pathError } = await supabase.from('tasks')
               .update({ photo_paths: nextPhotoPaths }).eq('id', savedTaskId);
             if (pathError) throw pathError;
+            if (savedRow) savedRow = { ...savedRow, photo_paths: nextPhotoPaths };
 
-            const removedPaths = (editingTask?.photo_paths || []).filter(path => !keptExistingPhotoPaths.includes(path));
             if (removedPaths.length > 0) {
               const { error: removeError } = await (supabase.storage
                 .from('daily-work-photos') as any)
@@ -2539,7 +2594,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setKeptExistingPhotoPaths([]);
         setIsModalOpen(false);
         setSelectedTaskIds([]);
-        await fetchTasks();
+        await applySavedTasks([savedRow]);
         showCustomAlert(photoSaveWarning ? '저장 확인' : '성공', photoSaveWarning || '업무가 정상적으로 저장되었습니다.');
       } catch (err: any) {
         showCustomAlert('오류', `저장 중 오류: ${err.message}`);
@@ -2589,7 +2644,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [
     isAdmin, canManageTask, currentUser, formData, editingTask,
     dayWorkerList, eveningWorkerList, nightWorkerList, cabinShiftType,
-    assignedList, appUsers, tasks, fetchTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent, qrScanEnabled,
+    assignedList, appUsers, tasks, applySavedTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent, qrScanEnabled,
   ]);
 
   const handleFinalizeDailyTask = useCallback((task: Task) => {
@@ -2608,7 +2663,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       '업무 내용을 확인하셨습니까? 관리자 확인 처리하면 완료이력에 기록됩니다.',
       async () => {
         try {
-          const { error } = await supabase.from('tasks').update({
+          const { data: finalizedRow, error } = await supabase.from('tasks').update({
             status: 'COMPLETED',
             completion_pending_review: false,
             completed_by_id: currentUser?.id || null,
@@ -2619,8 +2674,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             longitude: null,
             qr_scanned_at: null,
             qr_scanned_by: null,
-          }).eq('id', task.id).eq('completion_pending_review', true);
+          }).eq('id', task.id).eq('completion_pending_review', true).select(TASK_SELECT).maybeSingle();
           if (error) throw error;
+          let savedRow: any = finalizedRow;
 
           // 관리자 최종 확인 시 직원별 QR 좌표 기록도 DB에서 삭제합니다.
           const { error: qrRecordDeleteError } = await supabase.from('task_qr_scan_records')
@@ -2644,6 +2700,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
               if (clearPathError) {
                 photoDeleteFailed = true;
                 console.warn('업무 사진 경로 정리 실패:', task.id, clearPathError.message);
+              } else if (savedRow) {
+                savedRow = { ...savedRow, photo_paths: [] };
               }
             }
           }
@@ -2673,11 +2731,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             if (safetyRowsDeleteError) {
               safetyCleanupFailed = true;
               console.warn('관리자 최종 확인 후 안전 확인 기록 삭제 실패:', task.id, safetyRowsDeleteError.message);
+            } else {
+              setTaskSafetyConfirmations(prev => prev.filter(row => row.task_id !== task.id));
             }
           }
 
           setSelectedTaskIds([]);
-          await fetchTasks();
+          await applySavedTasks([savedRow]);
           showCustomAlert(
             '완료',
             photoDeleteFailed || safetyCleanupFailed || qrRecordDeleteFailed
@@ -2689,22 +2749,22 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         }
       }
     );
-  }, [isAdmin, currentUser, showCustomAlert, showCustomConfirm, fetchTasks]);
+  }, [isAdmin, currentUser, showCustomAlert, showCustomConfirm, applySavedTasks]);
 
   const handleDeleteTask = useCallback(async (id: string) => {
     const targetTask = tasks.find((task) => task.id === id);
     if (!targetTask || !canManageTask(targetTask)) { showCustomAlert('권한 제한', '야간업무진행는 작성자 본인과 관리자만 삭제할 수 있습니다.'); return; }
     showCustomConfirm('업무 삭제', '해당 항목을 정말로 삭제하시겠습니까?', async () => {
-      const { error } = await supabase.from('tasks').delete().eq('id', id);
+      const { data: deletedRows, error } = await supabase.from('tasks').delete().eq('id', id).select('id');
       if (!error) {
         setSelectedTaskIds((prev) => prev.filter((selectedId) => selectedId !== id));
-        fetchTasks();
+        void applyDeletedTasks(deletedRows, 1);
         showCustomAlert('삭제 완료', '성공적으로 삭제되었습니다.');
       } else {
         showCustomAlert('오류', `삭제 실패: ${error.message}`);
       }
     });
-  }, [tasks, canManageTask, showCustomConfirm, fetchTasks, showCustomAlert]);
+  }, [tasks, canManageTask, showCustomConfirm, applyDeletedTasks, showCustomAlert]);
 
   const handleImportWeeklyToDaily = useCallback(async () => {
     if (!isAdmin) {
@@ -2730,18 +2790,18 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         cargo_hold: wt.cargo_hold || null,
       }));
 
-      const { error } = await supabase.from('tasks').insert(newDailyInserts);
+      const { data: insertedRows, error } = await supabase.from('tasks').insert(newDailyInserts).select(TASK_SELECT);
       if (error) throw error;
       setIsWeeklyImportModalOpen(false);
       setSelectedWeeklyIdsToImport([]);
       setTaskTab('DAILY');
       setDailySubTab('ACTIVE');
-      fetchTasks();
+      void applySavedTasks(insertedRows, newDailyInserts.length);
       showCustomAlert('성공', `${importTargetDate} 일자로 선택한 주간업무가 일일업무로 등록되었습니다.`);
     } catch (err: any) {
       showCustomAlert('오류', `불러오기 실패: ${err.message}`);
     }
-  }, [isAdmin, selectedWeeklyIdsToImport, tasks, importTargetDate, fetchTasks, showCustomAlert]);
+  }, [isAdmin, selectedWeeklyIdsToImport, tasks, importTargetDate, applySavedTasks, showCustomAlert]);
 
   const handleExportDailyHistoryExcel = useCallback(async () => {
     if (!isAdmin) { showCustomAlert('권한 제한', '관리자만 엑셀 다운로드를 할 수 있습니다.'); return; }
@@ -3103,16 +3163,16 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     const ids = selectedTaskIds.filter((id) => filteredTasks.some((task) => task.id === id));
     if (ids.length === 0) { showCustomAlert('선택 항목 없음', '삭제할 업무를 먼저 선택해 주세요.'); return; }
     showCustomConfirm('일괄 삭제', `선택한 ${ids.length}개 업무를 삭제하시겠습니까?`, async () => {
-      const { error } = await supabase.from('tasks').delete().in('id', ids);
+      const { data: deletedRows, error } = await supabase.from('tasks').delete().in('id', ids).select('id');
       if (error) {
         showCustomAlert('오류', `일괄 삭제 실패: ${error.message}`);
         return;
       }
       setSelectedTaskIds((prev) => prev.filter((id) => !ids.includes(id)));
-      await fetchTasks();
+      await applyDeletedTasks(deletedRows, ids.length);
       showCustomAlert('삭제 완료', `선택한 ${ids.length}개 업무가 삭제되었습니다.`);
     });
-  }, [isAdmin, selectedTaskIds, filteredTasks, showCustomAlert, showCustomConfirm, fetchTasks]);
+  }, [isAdmin, selectedTaskIds, filteredTasks, showCustomAlert, showCustomConfirm, applyDeletedTasks]);
 
   // ── 업무명/화물창 칩: DB(task_chip_options)에 저장된 목록 (없으면 기본값) ──
   type ChipKind = 'cargo_hold' | 'title' | 'cabin_title' | 'hidden_recent';
@@ -3342,7 +3402,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   </button>
                 );
               })()}
-              <button type="button" aria-label="새로고침" onClick={() => void fetchTasks()} disabled={isLoading}
+              <button type="button" aria-label="새로고침" onClick={() => { setConsentRefreshKey(key => key + 1); void fetchTasks(); }} disabled={isLoading}
                 className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
                 <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
               </button>
@@ -4622,14 +4682,14 @@ const canChangeStatus =
                         uploadedPaths.push(storagePath);
                       }
                       saveStage = '안전 확인 내역 저장';
-                      const { error } = await supabase.from('task_safety_confirmations').insert({
+                      const { data: savedSafety, error } = await supabase.from('task_safety_confirmations').insert({
                         task_id: task.id,
                         user_id: String(currentUser.id),
                         user_name: currentUser.name,
                         confirmation_type: statusSafetyModal,
                         checked_items: checklist,
                         photo_paths: uploadedPaths,
-                      });
+                      }).select('id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at').single();
                       if (error) throw error;
 
                       statusSafetyPhotoPreviews.forEach(url => URL.revokeObjectURL(url));
@@ -4638,7 +4698,13 @@ const canChangeStatus =
                       statusSafetyConfirmedRef.current = true;
                       setStatusSafetyModal(null);
                       setStatusSafetyChecks([]);
-                      await fetchTasks();
+                      // 저장된 안전 확인 내역만 목록에 추가합니다 (업무 전체 재조회 없음).
+                      const safetyRow: any = savedSafety;
+                      setTaskSafetyConfirmations(prev => [...prev, {
+                        ...safetyRow,
+                        checked_items: Array.isArray(safetyRow.checked_items) ? safetyRow.checked_items : [],
+                        photo_paths: Array.isArray(safetyRow.photo_paths) ? safetyRow.photo_paths : [],
+                      }]);
                       // QR 종료 2차 스캔: 안전 확인 후 즉시 완료하지 않고 공용 비고 입력 단계로 이동
                       if (statusSafetyModal === 'FINISH' && pendingGpsData && task.task_type === 'DAILY' && task.status === 'IN_PROGRESS') {
                         setStatusChangeModal({ open: true, task, targetStatus: 'COMPLETED', remarks: task.remarks || '' });
