@@ -29,7 +29,6 @@ import {
 import { supabase } from '@/lib/supabase';
 import {
   AppUser,
-  Task,
   InventoryItem,
   InventoryLog,
   Education,
@@ -181,11 +180,6 @@ export default function MainPage() {
    const [mainTab, setMainTab] = useState<'NOTICE' | 'TASKS' | 'INVENTORY' | 'SHIP' | 'EDUCATION' | 'HR' | 'SHIP_LOCATION' | 'VEHICLE'>('NOTICE');
   const mainTabRef = useRef(mainTab);
   mainTabRef.current = mainTab;
-
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loadingTasks, setLoadingTasks] = useState(false);
-  const [showNoticeModal, setShowNoticeModal] = useState(false);
-  const [myPendingTasks, setMyPendingTasks] = useState<Task[]>([]);
 
   const [inventoryList, setInventoryList] = useState<InventoryItem[]>([]);
   const [inventoryLogs, setInventoryLogs] = useState<InventoryLog[]>([]);
@@ -391,14 +385,15 @@ useEffect(() => {
   const lastNoticeCheckRef = useRef(0);
   // 공지 게시판(NoticeBoard)과 같은 저장 키를 사용합니다. (여기서 숨기거나 읽으면 게시판에서도 동일하게 반영)
   const checkUnreadNotices = useCallback(async (userKey: string, force = false) => {
-    // 탭 전환/포커스가 잦아도 30초 안에는 다시 조회하지 않습니다. (공지 변경 알림은 force)
-    if (!force && Date.now() - lastNoticeCheckRef.current < 30000) return;
+    // 화면 복귀가 잦아도 5분 안에는 다시 조회하지 않습니다. (공지가 실시간으로 바뀌면 즉시 다시 조회)
+    if (!force && Date.now() - lastNoticeCheckRef.current < 5 * 60 * 1000) return;
     lastNoticeCheckRef.current = Date.now();
     try {
       const { data, error } = await supabase
         .from('notices')
         .select('id')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(30);
 
       if (error) throw error;
 
@@ -484,42 +479,6 @@ useEffect(() => {
     } catch (err) {
       console.error('기숙사 멤버십 확인 실패:', err);
       setIsDormitoryUser(false);
-    }
-  }, []);
-
-  const fetchTasks = useCallback(async (user: AppUser) => {
-    setLoadingTasks(true);
-    try {
-      const { data, error } = await supabase
-        .from('tasks')
-        .select('id, title, description, task_type, status, assigned_names, assigned_name, time_slot, start_date, created_at')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      
-      const formattedTasks: Task[] = (data || []).map((t: any) => ({
-        id: t.id,
-        title: t.title,
-        description: t.description,
-        task_type: t.task_type,
-        status: t.status,
-        assigned_names: Array.isArray(t.assigned_names) 
-          ? t.assigned_names 
-          : (t.assigned_name ? [t.assigned_name] : ['홍길동']),
-        time_slot: t.time_slot || '09:00~',
-        start_date: t.start_date || new Date().toISOString().split('T')[0],
-      }));
-
-      setTasks(formattedTasks);
-
-      const pending = formattedTasks.filter(t => t.assigned_names.includes(user.name) && t.status !== 'COMPLETED');
-      if (pending.length > 0) {
-        setMyPendingTasks(pending);
-        setShowNoticeModal(true);
-      }
-    } catch (err: any) {
-      console.error('업무 목록 불러오기 실패:', err);
-    } finally {
-      setLoadingTasks(false);
     }
   }, []);
 
@@ -649,7 +608,9 @@ useEffect(() => {
         const lookupEmail = authUser?.email || localUser?.email;
 
         if (lookupKey || lookupEmail) {
-          let query = supabase.from('app_users').select('*');
+          // 비밀번호 해시, 생년월일 등이 브라우저로 내려오지 않도록 필요한 열만 조회합니다.
+          let query = supabase.from('app_users')
+            .select('id, name, role, email, join_date, career_start_date, work_status, department, job_title, is_suspended');
 
           const hasKey = lookupKey && lookupKey !== 'undefined';
           const hasEmail = lookupEmail && lookupEmail !== 'undefined';
@@ -675,7 +636,7 @@ useEffect(() => {
           if (appUserData) {
             targetUser = {
               id: appUserData.id,
-              name: appUserData.name || appUserData.user_name || localUser?.name || '사용자',
+              name: appUserData.name || localUser?.name || '사용자',
               role: String(appUserData.role || localUser?.role || 'USER').trim().toUpperCase(),
               email: appUserData.email || authUser?.email,
               join_date: appUserData.join_date,
@@ -706,7 +667,6 @@ if (!targetUser) {
         if (loginIsAdmin) await checkUnreadNotices(String(userKey));
         else await loadLoginNotice(String(userKey));
         await checkDormitoryMembership(String(targetUser.id));
-        await fetchTasks(targetUser);
 
       } catch (e) {
         console.error('세션 및 인증 초기화 실패:', e);
@@ -716,7 +676,7 @@ if (!targetUser) {
     };
 
     initAuthAndData();
-  }, [router, checkUnreadNotices, loadLoginNotice, checkDormitoryMembership, fetchTasks]);
+  }, [router, checkUnreadNotices, loadLoginNotice, checkDormitoryMembership]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -762,9 +722,10 @@ if (!targetUser) {
     const globalChannel = supabase
       .channel('app-global-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () => {
+        // 화면이 가려져 있어도 변경 사실은 기억해 두고, 돌아왔을 때 바로 확인합니다.
+        lastNoticeCheckRef.current = 0;
         if (document.hidden) return;
         setNavNewFlags(prev => ({ ...prev, NOTICE: true }));
-        lastNoticeCheckRef.current = 0;
         scheduleUnreadCheck();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => {
@@ -794,7 +755,7 @@ if (!targetUser) {
       if (educationRefreshTimer) clearTimeout(educationRefreshTimer);
       supabase.removeChannel(globalChannel as any);
     };
-  }, [currentUser, checkUnreadNotices, fetchTasks, fetchInventory, fetchEducations]);
+  }, [currentUser, checkUnreadNotices, fetchInventory, fetchEducations]);
 
   const markNavigationAsRead = (tabId: string) => {
     setNavNewFlags((prev) => ({ ...prev, [tabId]: false }));
