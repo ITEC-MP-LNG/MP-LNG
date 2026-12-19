@@ -1,7 +1,9 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'; // 달력 모달 수정부
+import { AppSelect, YEAR_OPTIONS, MONTH_OPTIONS } from '@/components/AppSelect';
 import { supabase } from '@/lib/supabase';
+import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import * as XLSX from 'xlsx';
 import StatusComparisonExport from './StatusComparisonExport';
 import {
@@ -66,6 +68,7 @@ function ShipCalendarDatePicker({
     if (!isOpen) return;
 
     const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setIsOpen(false);
       }
@@ -193,24 +196,8 @@ function ShipCalendarDatePicker({
               </button>
 
               <div className="flex items-center gap-1">
-                <select
-                  value={viewYear}
-                  onChange={(event) => setViewYear(Number(event.target.value))}
-                  className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none"
-                >
-                  {Array.from({ length: Math.max(80, new Date().getFullYear() - 1960 + 21) }, (_, index) => 1960 + index).map(year => (
-                    <option key={year} value={year}>{year}년</option>
-                  ))}
-                </select>
-                <select
-                  value={viewMonth}
-                  onChange={(event) => setViewMonth(Number(event.target.value))}
-                  className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none"
-                >
-                  {Array.from({ length: 12 }, (_, month) => (
-                    <option key={month} value={month}>{month + 1}월</option>
-                  ))}
-                </select>
+                <AppSelect ariaLabel="연도 선택" value={viewYear} onChange={(v) => setViewYear(Number(v))} options={YEAR_OPTIONS} className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none" />
+                <AppSelect ariaLabel="월 선택" value={viewMonth} onChange={(v) => setViewMonth(Number(v))} options={MONTH_OPTIONS} className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none" />
               </div>
 
               <button type="button" onClick={() => moveMonth(1)} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]">
@@ -1729,28 +1716,13 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
   return (
     <div className="space-y-4 font-sans text-[#1F2937]">
-      {alertInfo.isOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-[999999]">
-          <div className="bg-white border border-[#E2E5E9] rounded-xl p-5 max-w-sm w-full shadow-2xl space-y-3">
-            <div className="flex items-center space-x-2">
-              {alertInfo.type === 'error' && <AlertCircle className="h-5 w-5 text-red-600" />}
-              {alertInfo.type === 'warning' && <AlertTriangle className="h-5 w-5 text-amber-500" />}
-              {alertInfo.type === 'success' && <CheckCircle2 className="h-5 w-5 text-emerald-600" />}
-              {alertInfo.type === 'info' && <Info className="h-5 w-5 text-blue-600" />}
-              <h4 className="text-sm font-bold text-[#1F2937]">{alertInfo.title}</h4>
-            </div>
-            <p className="text-xs text-[#475569] whitespace-pre-line leading-relaxed">{alertInfo.message}</p>
-            <div className="flex justify-end pt-2">
-              <button
-                onClick={() => setAlertInfo({ ...alertInfo, isOpen: false })}
-                className="px-4 py-1.5 bg-[#243B5A] text-white rounded-lg text-xs font-semibold hover:bg-[#1d3049]"
-              >
-                확인
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DialogCard
+        open={alertInfo.isOpen}
+        title={alertInfo.title}
+        message={alertInfo.message}
+        tone={alertInfo.type === 'error' ? 'danger' : alertInfo.type === 'warning' ? 'warning' : alertInfo.type === 'success' ? 'success' : 'default'}
+        onClose={() => setAlertInfo({ ...alertInfo, isOpen: false })}
+      />
 
       {/* 0. 대분류 메인 탭 네비게이션 (순서: 1.조선소 배치도 -> 2.호선 제원 정보 -> 3.Status) */}
 <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-white p-2 rounded-xl border border-[#E2E5E9] shadow-2xs">
@@ -3122,17 +3094,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
                     진행 단계 현황
                   </label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) => handleStatusChange(e.target.value as ShipStatus)}
-                    className="w-full px-2.5 py-1.5 bg-[#FFFFFF] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-semibold"
-                  >
-                    {STATUS_LIST.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
+                  <AppSelect ariaLabel="상태 선택" value={formData.status} onChange={(v) => handleStatusChange(v as ShipStatus)} options={STATUS_LIST.map((st) => ({ value: st, label: st }))} className="w-full px-2.5 py-1.5 bg-[#FFFFFF] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-semibold" />
                 </div>
 
                 <div>
@@ -3605,12 +3567,12 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                               {(step.key === 'nh3_uf' || step.key === 'nh3_welding') && (
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  <select
-                                    aria-label="No Leak 선택"
+                                  <AppSelect
+                                    ariaLabel="No Leak 선택"
                                     disabled={!isCurrentTankEnabled}
                                     value={String(currentStepData.value || '').trim().toLowerCase() === 'no leak' ? 'No Leak' : ''}
-                                    onChange={(e) => {
-                                      const selectedValue = e.target.value === 'No Leak' ? 'No Leak' : '';
+                                    onChange={(v) => {
+                                      const selectedValue = v === 'No Leak' ? 'No Leak' : '';
                                       setStatusCreateFormData(prev => ({
                                         ...prev,
                                         tank_status: {
@@ -3622,11 +3584,9 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                         },
                                       }));
                                     }}
+                                    options={[{ value: '', label: 'Leak 수량 입력' }, { value: 'No Leak', label: 'No Leak' }]}
                                     className="px-2 py-1.5 bg-white border border-[#E2E5E9] rounded-lg text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden"
-                                  >
-                                    <option value="">Leak 수량 입력</option>
-                                    <option value="No Leak">No Leak</option>
-                                  </select>
+                                  />
                                   <input
                                     type="number"
                                     min="0"
@@ -4082,12 +4042,12 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                               {(step.key === 'nh3_uf' || step.key === 'nh3_welding') && (
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  <select
-                                    aria-label="No Leak 선택"
+                                  <AppSelect
+                                    ariaLabel="No Leak 선택"
                                     disabled={!isCurrentTankEnabled}
                                     value={String(currentStepData.value || '').trim().toLowerCase() === 'no leak' ? 'No Leak' : ''}
-                                    onChange={(e) => {
-                                      const selectedValue = e.target.value === 'No Leak' ? 'No Leak' : '';
+                                    onChange={(v) => {
+                                      const selectedValue = v === 'No Leak' ? 'No Leak' : '';
                                       setStatusEditFormData(prev => ({
                                         ...prev,
                                         tank_status: {
@@ -4099,11 +4059,9 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                         },
                                       }));
                                     }}
+                                    options={[{ value: '', label: 'Leak 수량 입력' }, { value: 'No Leak', label: 'No Leak' }]}
                                     className="px-2 py-1.5 bg-white border border-[#E2E5E9] rounded-lg text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden"
-                                  >
-                                    <option value="">Leak 수량 입력</option>
-                                    <option value="No Leak">No Leak</option>
-                                  </select>
+                                  />
                                   <input
                                     type="number"
                                     min="0"
@@ -4505,7 +4463,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
       {/* 10. 삭제 확인 모달 */}
       {/* ============================================================== */}
       {isDeleteModalOpen && targetDeleteShip && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-[999999]">
+        <TopLayer><div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-[999999]">
           <div className="bg-white border border-[#E2E5E9] rounded-xl p-5 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center space-x-2 text-red-600">
               <AlertTriangle className="h-5 w-5 shrink-0" />
@@ -4531,7 +4489,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               </button>
             </div>
           </div>
-        </div>
+        </div></TopLayer>
       )}
     </div>
   );

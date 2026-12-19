@@ -8,5 +8,14 @@
         }
       ]
     }
+  },
+  "schedules": {
+    "evening-digest": {
+      "schedule": "0 17 * * *",
+      "timezone": "Asia/Seoul",
+      "jitter": 15,
+      "path": "/api/cron/evening-digest",
+      "requestMethod": "GET"
+    }
   }
 }

@@ -1,9 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppSelect, YEAR_OPTIONS, MONTH_OPTIONS } from '@/components/AppSelect';
+import { TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { supabase } from '@/lib/supabase';
 import { ChevronDown, ChevronRight, ChevronLeft, CalendarDays, Plus, Edit3, Trash2, X, Download, Award, AlertTriangle, Search, RefreshCw } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
+import { useAppDialog } from '@/components/AppDialog';
 
 type Category = 'YARD' | 'NATIONAL' | 'NDT';
 type Person = {
@@ -108,6 +111,7 @@ function CalendarDatePicker({
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setIsOpen(false);
     };
     const handleEscape = (event: KeyboardEvent) => {
@@ -216,24 +220,8 @@ function CalendarDatePicker({
             <div className="mb-3 flex items-center justify-between gap-2">
               <button type="button" onClick={() => moveMonth(-1)} aria-label="이전 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronLeft size={16} /></button>
               <div className="flex min-w-0 items-center gap-1">
-                <select
-                  aria-label="연도 선택"
-                  value={viewYear}
-                  onChange={(event) => setViewYear(Number(event.target.value))}
-                  className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]"
-                >
-                  {Array.from({ length: Math.max(80, new Date().getFullYear() - 1960 + 21) }, (_, index) => 1960 + index).map((year) => (
-                    <option key={year} value={year}>{year}년</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="월 선택"
-                  value={viewMonth}
-                  onChange={(event) => setViewMonth(Number(event.target.value))}
-                  className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]"
-                >
-                  {Array.from({ length: 12 }, (_, month) => <option key={month} value={month}>{month + 1}월</option>)}
-                </select>
+                <AppSelect ariaLabel="연도 선택" value={viewYear} onChange={(v) => setViewYear(Number(v))} options={YEAR_OPTIONS} className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
+                <AppSelect ariaLabel="월 선택" value={viewMonth} onChange={(v) => setViewMonth(Number(v))} options={MONTH_OPTIONS} className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
               </div>
               <button type="button" onClick={() => moveMonth(1)} aria-label="다음 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronRight size={16} /></button>
             </div>
@@ -357,6 +345,7 @@ export default function CertManagement({ users = [], currentUser = null, isAdmin
   const [records, setRecords] = useState<CertRecord[]>([]);
   // HRManagement의 사용자 정보가 바뀔 때마다 자격 테이블을 다시 SELECT하지 않도록 메모리에 유지합니다.
   const recordsRef = useRef<CertRecord[]>([]);
+  const hiddenRecordsRef = useRef<CertRecord[]>([]);
   const recordsLoadedRef = useRef(false);
   const [category, setCategory] = useState<Category>('YARD');
   const [subTab, setSubTab] = useState('ALL');
@@ -376,6 +365,7 @@ export default function CertManagement({ users = [], currentUser = null, isAdmin
   const [excelMenuOpen, setExcelMenuOpen] = useState(false);
 
   const notify = useCallback((message: string, type: 'success' | 'error' | 'warning' = 'success') => setNotice({ message, type }), []);
+  const appDialog = useAppDialog();
   useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(null), 3200);
@@ -396,9 +386,12 @@ export default function CertManagement({ users = [], currentUser = null, isAdmin
       const [personResult, recordResult] = await Promise.all([
         users.length
           ? Promise.resolve({ data: users as any[], error: null })
-          : supabase.from('app_users').select('id, name, department, position, experience, career_start_date, role, national_cert_details, yard_cert_details, ndt_certificates').order('name', { ascending: true }),
+          : supabase.from('app_users').select('id, name, department, position, experience, career_start_date, role, national_cert_details, yard_cert_details, ndt_certificates, is_suspended').order('name', { ascending: true }),
         recordsLoadedRef.current
-          ? Promise.resolve({ data: recordsRef.current, error: null })
+          ? Promise.resolve({ data: [
+              ...recordsRef.current,
+              ...hiddenRecordsRef.current.filter(hidden => !recordsRef.current.some(shown => String(shown.id) === String(hidden.id))),
+            ], error: null })
           : supabase.from('cert_management_records').select('*').order('category').order('title'),
       ]);
       if (personResult.error) throw new Error(`HRManagement 자격정보 조회 실패: ${personResult.error.message}`);
@@ -414,7 +407,8 @@ export default function CertManagement({ users = [], currentUser = null, isAdmin
       // 전달된 HR 목록의 전화번호 등 기타 정보는 건드리지 않고, 자격/경력 데이터는 DB의 부모 원본을 사용합니다.
       const propMap = new Map(users.map(p => [String(p.id), p]));
       const mergedPeople = parentPeople.map(p => ({ ...propMap.get(p.id), ...p }));
-      setPeople(mergedPeople);
+      setPeople(mergedPeople.filter((p: any) => !p.is_suspended));
+      const suspendedIds = new Set(mergedPeople.filter((p: any) => p.is_suspended).map(p => String(p.id)));
 
       // Cert No.는 테이블 컬럼 유무와 무관하게 detail JSONB를 기준으로 복원합니다.
       let rows = ((recordResult.data || []) as CertRecord[]).map((r: any) => ({
@@ -500,8 +494,26 @@ export default function CertManagement({ users = [], currentUser = null, isAdmin
       }
       // 신규 등록과 변경된 기존 기록을 한 번의 요청으로 저장해 자격별 UPDATE 반복을 방지합니다.
       // 기존 기록은 id를 포함해 upsert하므로, 변경이 감지된 행만 전송됩니다.
+      let newInserts = inserts;
+      if (inserts.length) {
+        // 신규 등록할 것이 있을 때만 확인 조회
+        const { data: found, error: foundError } = await supabase
+          .from('cert_management_records')
+          .select('*')
+          .in('source_key', inserts.map(row => row.source_key));
+        if (foundError) throw new Error(`자격 원본키 확인 실패: ${foundError.message}`);
+        const foundRows = (found || []) as any[];
+        const foundKeys = new Set(foundRows.map(row => String(row.source_key)));
+        newInserts = inserts.filter(row => !foundKeys.has(String(row.source_key)));
+        rows = [
+          ...rows,
+          ...foundRows
+            .filter(row => !rows.some(old => String(old.id) === String(row.id)))
+            .map(row => ({ ...row, cert_no: row.cert_no ?? row.detail?.cert_no ?? null })),
+        ];
+      }
       const syncWrites = [
-        ...inserts,
+        ...newInserts,
         ...updates.map(update => ({ ...update.values, id: update.id })),
       ];
       if (syncWrites.length) {
@@ -520,7 +532,9 @@ export default function CertManagement({ users = [], currentUser = null, isAdmin
       }
       // HRManagement에서 종목을 통합해 더 이상 존재하지 않는 이전 원본 행은 화면에서 제외합니다.
       // Cert 화면에서 별도 수정(localModified)한 기록은 보존합니다.
-      const visibleRows = rows.filter((row: any) => !(row.detail?.source === 'hrmanagement' && !row.detail?.localModified && row.source_key && !validSourceKeys.has(String(row.source_key))));
+      const visibleRows = rows.filter((row: any) => !suspendedIds.has(String(row.user_id))
+        && !(row.detail?.source === 'hrmanagement' && !row.detail?.localModified && row.source_key && !validSourceKeys.has(String(row.source_key))));
+      hiddenRecordsRef.current = rows.filter(row => !visibleRows.includes(row));
       recordsRef.current = visibleRows;
       setRecords(visibleRows);
     } catch (e: any) {
@@ -695,9 +709,11 @@ export default function CertManagement({ users = [], currentUser = null, isAdmin
       notify(`저장 실패: ${e?.message || '오류가 발생했습니다.'}`, 'error');
     } finally { setSaving(false); }
   };
-  const removeRecord = async (record: CertRecord) => {
+  const removeRecord = (record: CertRecord) => {
     if (!admin) { notify('삭제는 관리자 계정만 가능합니다.', 'warning'); return; }
-    if (!window.confirm(`${personById.get(String(record.user_id))?.name || ''} · ${record.title} 자격을 삭제하시겠습니까?`)) return;
+    appDialog.confirm('자격 삭제', `${personById.get(String(record.user_id))?.name || ''} · ${record.title} 자격을 삭제하시겠습니까?`, () => { void doRemoveRecord(record); }, { confirmLabel: '삭제' });
+  };
+  const doRemoveRecord = async (record: CertRecord) => {
     try {
       // HRManagement에서 가져온 원본 행은 삭제 표시만 남겨 두어 다음 동기화 때 재생성되지 않게 합니다.
       const detail = { ...(record.detail || {}), deleted: true, deletedAt: new Date().toISOString() };
@@ -820,6 +836,7 @@ useEffect(() => {
   const changeCategory = (next: Category) => { setCategory(next); setSubTab('ALL'); };
 
   return <div className="space-y-3 text-[#1F2937]">
+    {appDialog.dialog}
     {notice && <div className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${notice.type === 'error' ? 'border-red-200 bg-red-50 text-red-700' : notice.type === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`} role="status"><span>{notice.message}</span><button type="button" onClick={() => setNotice(null)} aria-label="알림 닫기"><X className="h-3.5 w-3.5" /></button></div>}
     <div className="rounded-xl border border-[#E2E5E9] bg-white p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -919,7 +936,7 @@ useEffect(() => {
       </div>}
     </div>
 
-    {activeAlert && !alertHidden && activeAlert.length > 0 && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/40 p-3">
+    {activeAlert && !alertHidden && activeAlert.length > 0 && <TopLayer><div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/40 p-3">
       <div className="w-full max-w-xl space-y-3 rounded-xl border border-[#E2E5E9] bg-white p-4 shadow-2xl">
         <div className="flex items-center gap-2 border-b border-[#E2E5E9] pb-2"><AlertTriangle className="h-5 w-5 text-red-600"/><h3 className="text-sm font-bold text-[#243B5A]">자격갱신 알림</h3><span className="ml-auto rounded-full bg-red-50 px-2 py-1 text-[10px] font-bold text-red-600">{activeAlert.length}건</span></div>
         <p className="text-xs text-[#64748B]">YARD 및 사내자격(NDT Level)의 유효기간이 40일 이내이거나 이미 지난 자격입니다. 알림은 5일 간격으로 표시됩니다.</p>
@@ -932,7 +949,7 @@ useEffect(() => {
         })}</div>
         <div className="flex justify-end gap-2"><button type="button" onClick={hideAlertForFiveDays} className="rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs font-bold text-[#64748B]">5일간 보지 않기</button><button type="button" onClick={() => { setAlertHidden(true); setActiveAlert(null); }} className="rounded-lg bg-[#243B5A] px-4 py-2 text-xs font-bold text-white">닫기</button></div>
       </div>
-    </div>}
+    </div></TopLayer>}
 
     {modalOpen && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/40 p-3">
       <form onSubmit={save} className="max-h-[92vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-xl border border-[#E2E5E9] bg-white p-4 shadow-2xl">

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import { AppSelect, YEAR_OPTIONS, MONTH_OPTIONS } from '@/components/AppSelect';
 import * as XLSX from 'xlsx-js-style';
 import { 
   Users, 
@@ -28,8 +29,10 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
 import CertManagement from './cert';
+import { useAppDialog } from '@/components/AppDialog';
 
 type YardCertDetail = {
   name: string;
@@ -158,6 +161,7 @@ function CalendarDatePicker({
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setIsOpen(false);
     };
     const handleEscape = (event: KeyboardEvent) => {
@@ -264,24 +268,8 @@ function CalendarDatePicker({
             <div className="mb-3 flex items-center justify-between gap-2">
               <button type="button" onClick={() => moveMonth(-1)} aria-label="이전 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronLeft size={16} /></button>
               <div className="flex min-w-0 items-center gap-1">
-                <select
-                  aria-label="연도 선택"
-                  value={viewYear}
-                  onChange={(event) => setViewYear(Number(event.target.value))}
-                  className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]"
-                >
-                  {Array.from({ length: Math.max(80, new Date().getFullYear() - 1960 + 21) }, (_, index) => 1960 + index).map((year) => (
-                    <option key={year} value={year}>{year}년</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="월 선택"
-                  value={viewMonth}
-                  onChange={(event) => setViewMonth(Number(event.target.value))}
-                  className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]"
-                >
-                  {Array.from({ length: 12 }, (_, month) => <option key={month} value={month}>{month + 1}월</option>)}
-                </select>
+                <AppSelect ariaLabel="연도 선택" value={viewYear} onChange={(v) => setViewYear(Number(v))} options={YEAR_OPTIONS} className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
+                <AppSelect ariaLabel="월 선택" value={viewMonth} onChange={(v) => setViewMonth(Number(v))} options={MONTH_OPTIONS} className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
               </div>
               <button type="button" onClick={() => moveMonth(1)} aria-label="다음 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronRight size={16} /></button>
             </div>
@@ -509,6 +497,7 @@ function StyledDropdown({ value, onChange, children, className = '', disabled = 
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setIsOpen(false);
     };
     const handleKey = (event: KeyboardEvent) => {
@@ -741,6 +730,7 @@ export default function HRManagement({
   const [callConfirmUser, setCallConfirmUser] = useState<HRUser | null>(null);
   const [absenceDatesLoading, setAbsenceDatesLoading] = useState(false);
 
+  const appDialog = useAppDialog();
   const showNotice = (
     message: string,
     type: 'success' | 'error' | 'warning' | 'info' = 'info'
@@ -1108,10 +1098,12 @@ export default function HRManagement({
     }
   };
 
-  const deleteDormitoryLocation = async (name: string) => {
+  const deleteDormitoryLocation = (name: string) => {
     if (!canManageDormitories) return;
     if (dormitoryRows.some((row) => row.dormitory_name === name)) { showNotice('사용 중인 기숙사명은 먼저 해당 현황을 변경하거나 삭제해야 합니다.', 'warning'); return; }
-    if (!window.confirm(`기숙사명 '${name}'을 삭제하시겠습니까?`)) return;
+    appDialog.confirm('기숙사명 삭제', `기숙사명 '${name}'을 삭제하시겠습니까?`, () => { void doDeleteDormitoryLocation(name); }, { confirmLabel: '삭제' });
+  };
+  const doDeleteDormitoryLocation = async (name: string) => {
     try {
       const { error } = await supabase.from('dormitory_locations').update({ is_active: false }).eq('name', name);
       if (error) throw error;
@@ -1246,13 +1238,15 @@ export default function HRManagement({
     }
   };
 
-  const deleteSelectedDormitoryRows = async () => {
+  const deleteSelectedDormitoryRows = () => {
     const ids = selectedDormitoryIds.filter((id) => filteredDormitoryRows.some((row) => String(row.id) === id));
     if (!ids.length) { showNotice('삭제할 현황을 선택해주세요.', 'warning'); return; }
     if (!canManageDormitories && ids.some((id) => !canEditDormitoryRecord(filteredDormitoryRows.find((row) => String(row.id) === id)))) {
       showNotice('삭제 권한이 없는 항목이 포함되어 있습니다.', 'warning'); return;
     }
-    if (!window.confirm(`선택한 ${ids.length}건의 기숙사 현황을 삭제하시겠습니까? 삭제한 데이터는 복구할 수 없습니다.`)) return;
+    appDialog.confirm('기숙사 현황 삭제', `선택한 ${ids.length}건의 기숙사 현황을 삭제하시겠습니까?\n삭제한 데이터는 복구할 수 없습니다.`, () => { void doDeleteSelectedDormitoryRows(ids); }, { confirmLabel: '삭제' });
+  };
+  const doDeleteSelectedDormitoryRows = async (ids: string[]) => {
     try {
       const { error } = await supabase.from('dormitory_records').delete().in('id', ids);
       if (error) throw error;
@@ -1435,7 +1429,8 @@ export default function HRManagement({
     const { error: uploadError } = await supabase.storage
       .from('profile-photos')
       .upload(objectPath, file, {
-        cacheControl: '3600',
+        // 사진 주소에 ?v=시각 이 붙어 교체 시 주소가 바뀌므로 1년간 캐시합니다.
+        cacheControl: '31536000',
         upsert: true,
         contentType: file.type,
       });
@@ -1947,29 +1942,13 @@ const { error: photoUpdateError } = await supabase
     : [selectedSubCategory];
 
   return (
-    <div className="w-full min-h-screen bg-[#F5F6F8] text-[#1F2937] p-2 sm:p-3 space-y-3 font-sans box-border">
-      {notice && (
-        <div className="fixed top-3 left-3 right-3 sm:top-5 sm:left-auto sm:right-5 z-[160] w-auto sm:w-[min(92vw,420px)] pt-[env(safe-area-inset-top)]">
-          <div role="status" aria-live="polite" className={`overflow-hidden rounded-xl border bg-white shadow-[0_12px_32px_rgba(15,23,42,0.16)] ${
-            notice.type === 'success' ? 'border-emerald-200' :
-            notice.type === 'error' ? 'border-rose-200' :
-            notice.type === 'warning' ? 'border-amber-200' : 'border-[#CBD5E1]'
-          }`}>
-            <div className="flex items-center justify-between bg-[#243B5A] px-3.5 py-2">
-              <span className="text-[11px] font-bold tracking-wide text-white">현장관리 알림</span>
-              <button type="button" onClick={() => setNotice(null)} aria-label="알림 닫기" className="rounded-md px-1.5 text-lg leading-none text-white/80 hover:bg-white/10 hover:text-white">×</button>
-            </div>
-            <div className="flex items-start gap-3 px-4 py-3">
-              <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold text-white ${
-                notice.type === 'success' ? 'bg-emerald-600' :
-                notice.type === 'error' ? 'bg-rose-600' :
-                notice.type === 'warning' ? 'bg-amber-500' : 'bg-[#64748B]'
-              }`}>{notice.type === 'success' ? '✓' : notice.type === 'error' ? '!' : notice.type === 'warning' ? '!' : 'i'}</div>
-              <p className="flex-1 pt-0.5 text-sm font-medium leading-5 text-[#1F2937]">{notice.message}</p>
-            </div>
-          </div>
-        </div>
-      )}
+    <div className="w-full min-h-screen bg-transparent text-[#1F2937] p-2 sm:p-3 space-y-3 font-sans box-border">
+      {appDialog.dialog}
+      <TopNotice
+        message={notice?.message}
+        tone={notice?.type === 'success' ? 'success' : notice?.type === 'error' ? 'danger' : notice?.type === 'warning' ? 'warning' : 'default'}
+        onClose={() => setNotice(null)}
+      />
 
       <div className="bg-white p-3 rounded-xl border border-[#E2E5E9] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center space-x-3">
@@ -3512,7 +3491,7 @@ const { error: photoUpdateError } = await supabase
       )}
 
       {partDeleteTarget && isAdmin && (
-        <div className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-900/40 p-3 backdrop-blur-xs sm:p-4" onClick={() => setPartDeleteTarget(null)}>
+        <TopLayer><div className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-900/40 p-3 backdrop-blur-xs sm:p-4" onClick={() => setPartDeleteTarget(null)}>
           <div role="dialog" aria-modal="true" aria-label="파트 삭제 확인" className="w-full max-w-sm overflow-hidden rounded-xl border border-rose-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.18)]" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between bg-[#243B5A] px-3.5 py-2.5"><span className="text-xs font-bold tracking-wide text-white">현장관리 알림</span><button type="button" onClick={() => setPartDeleteTarget(null)} aria-label="닫기" className="rounded-md px-1.5 text-lg leading-none text-white/80 hover:bg-white/10">×</button></div>
             <div className="flex items-start gap-3 px-4 py-4"><div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[11px] font-extrabold text-white">!</div><div><h3 className="text-sm font-bold text-[#1F2937]">파트 삭제 확인</h3><p className="mt-1 text-xs leading-5 text-[#475569]">'{partDeleteTarget}' 파트를 삭제하시겠습니까?<br />소속 직원은 '미지정 파트'로 변경됩니다.</p></div></div>
@@ -3532,82 +3511,32 @@ const { error: photoUpdateError } = await supabase
               } catch (error: any) { setPartDeleteTarget(null); showNotice(`파트 삭제 실패: ${error?.message || '오류'}`, 'error'); }
             }} className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700">삭제</button></div>
           </div>
-        </div>
+        </div></TopLayer>
       )}
 
-      {confirmUser && (
-        <div className="fixed inset-0 z-[110] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-xl border border-rose-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.16)] animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between bg-[#243B5A] px-3.5 py-2">
-              <span className="text-[11px] font-bold tracking-wide text-white">현장관리 알림</span>
-              <button type="button" onClick={() => setConfirmUser(null)} aria-label="알림 닫기" className="rounded-md px-1.5 text-lg leading-none text-white/80 hover:bg-white/10 hover:text-white">×</button>
-            </div>
-            <div className="flex items-start gap-3 px-4 py-4">
-              <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[11px] font-extrabold text-white">!</div>
-              <div className="flex-1 space-y-1">
-                <h3 className="text-sm font-bold text-[#1F2937]">구성원 삭제 확인</h3>
-                <p className="text-xs leading-5 text-[#475569]">
-                  정말로 <span className="font-bold text-[#1F2937]">[{confirmUser.name}]</span> 님의 인사 정보를 삭제하시겠습니까?
-                  <br />삭제된 데이터는 복구할 수 없습니다.
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 bg-[#F8FAFC] px-4 py-3 border-t border-[#E2E5E9]">
-              <button
-                type="button"
-                onClick={() => setConfirmUser(null)}
-                className="rounded-lg border border-[#E2E5E9] bg-white px-3.5 py-1.5 text-xs font-bold text-[#64748B] hover:bg-[#F5F6F8] transition"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700 transition"
-              >
-                삭제
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DialogCard
+        open={!!confirmUser}
+        kind="confirm"
+        danger
+        tone="danger"
+        title="구성원 삭제 확인"
+        message={confirmUser ? `정말로 [${confirmUser.name}] 님의 인사 정보를 삭제하시겠습니까?\n삭제된 데이터는 복구할 수 없습니다.` : ''}
+        confirmLabel="삭제"
+        onClose={() => setConfirmUser(null)}
+        onConfirm={handleConfirmDelete}
+      />
 
-      {confirmDormitoryRow && (
-        <div className="fixed inset-0 z-[110] bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div role="dialog" aria-modal="true" className="w-full max-w-md overflow-hidden rounded-xl border border-rose-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.16)] animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between bg-[#243B5A] px-3.5 py-2">
-              <span className="text-[11px] font-bold tracking-wide text-white">현장관리 알림</span>
-              <button type="button" onClick={() => setConfirmDormitoryRow(null)} aria-label="알림 닫기" className="rounded-md px-1.5 text-lg leading-none text-white/80 hover:bg-white/10 hover:text-white">×</button>
-            </div>
-            <div className="flex items-start gap-3 px-4 py-4">
-              <div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[11px] font-extrabold text-white">!</div>
-              <div className="flex-1 space-y-1">
-                <h3 className="text-sm font-bold text-[#1F2937]">기숙사 현황 삭제 확인</h3>
-                <p className="text-xs leading-5 text-[#475569]">
-                  해당 기숙사 현황을 삭제하시겠습니까?
-                  <br />삭제된 데이터는 복구할 수 없습니다.
-                </p>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 bg-[#F8FAFC] px-4 py-3 border-t border-[#E2E5E9]">
-              <button
-                type="button"
-                onClick={() => setConfirmDormitoryRow(null)}
-                className="rounded-lg border border-[#E2E5E9] bg-white px-3.5 py-1.5 text-xs font-bold text-[#64748B] hover:bg-[#F5F6F8] transition"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteDormitory}
-                className="rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700 transition"
-              >
-                삭제
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DialogCard
+        open={!!confirmDormitoryRow}
+        kind="confirm"
+        danger
+        tone="danger"
+        title="기숙사 현황 삭제 확인"
+        message={'해당 기숙사 현황을 삭제하시겠습니까?\n삭제된 데이터는 복구할 수 없습니다.'}
+        confirmLabel="삭제"
+        onClose={() => setConfirmDormitoryRow(null)}
+        onConfirm={handleConfirmDeleteDormitory}
+      />
       </>}
     </div>
   );
@@ -3646,6 +3575,7 @@ function renderMemberCard(
             <img
               src={member.photo_url}
               alt={`${member.name} 사진`}
+              loading="lazy"
               className="w-9 h-9 rounded-full object-cover border border-[#E2E5E9] shrink-0"
             />
           ) : (

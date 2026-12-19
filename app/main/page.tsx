@@ -16,28 +16,38 @@ import {
   Calendar,
   Briefcase,
   Anchor,
-  AlertCircle,
-  CheckCircle2,
   Bell,
-  Home
+  Home,
+  Ship,
+  CarFront,
+  Menu,
+  X,
+  Sparkles
 } from 'lucide-react';
 
 import { supabase } from '@/lib/supabase';
 import {
   AppUser,
-  Task,
   InventoryItem,
   InventoryLog,
   Education,
   EducationRecord
 } from '@/lib/types';
 
-import WorkManagement from '@/components/WorkManagement';
+import WorkManagement, { AdminVehicleManagement } from '@/components/WorkManagement';
+import WorkManagementEmployee from '@/components/WorkManagementEmployee';
+import VehicleManagementEmployee from '@/components/VehicleManagementEmployee';
 import MaterialManagement from '@/components/MaterialManagement';
+import MaterialEmployee from '@/components/materialemployee';
 import EducationManagement from '@/components/EducationManagement';
 import HRManagement from '@/components/HRManagement';
 import ShipInfo from '@/components/ShipInfo';
+import ShipLocationEmployee from '@/components/ShipLocationEmployee';
 import NoticeBoard from '@/components/NoticeBoard';
+import ProcedureAiModal from '@/components/ProcedureAiModal';
+import { PROCEDURE_AI_ADMIN_ONLY } from '@/lib/procedureAccess';
+import { DialogCard, TopNotice, TopLayer } from '@/components/TopLayer';
+import { useAppDialog } from '@/components/AppDialog';
 
 function calculateCareerDetails(startDateStr?: string) {
   if (!startDateStr) return null;
@@ -72,116 +82,25 @@ interface ExtendedAppUser extends AppUser {
   work_status?: '근무중' | '휴무' | string;
 }
 
-type CompactTimeOption = {
-  value: string;
-  label: string;
-};
-
-function CompactTimeSelect({
-  value,
-  options,
-  onChange,
-  ariaLabel,
-}: {
-  value: string;
-  options: CompactTimeOption[];
-  onChange: (value: string) => void;
-  ariaLabel: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const selected = options.find(option => option.value === value);
-
-  useEffect(() => {
-    if (!open) return;
-
-    const closeOutside = (event: MouseEvent | TouchEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-
-    const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-
-    document.addEventListener('mousedown', closeOutside);
-    document.addEventListener('touchstart', closeOutside);
-    document.addEventListener('keydown', closeEscape);
-
-    return () => {
-      document.removeEventListener('mousedown', closeOutside);
-      document.removeEventListener('touchstart', closeOutside);
-      document.removeEventListener('keydown', closeEscape);
-    };
-  }, [open]);
-
-  return (
-    <div ref={rootRef} className="relative min-w-0">
-      <button
-        type="button"
-        aria-label={ariaLabel}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen(current => !current)}
-        className="flex h-9 w-full min-w-0 items-center justify-between gap-1 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 text-xs font-semibold tabular-nums text-[#1F2937] outline-none transition-colors hover:border-[#243B5A] focus:border-[#243B5A] focus:bg-white"
-      >
-        <span className="truncate">{selected?.label || value}</span>
-        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-      </button>
-
-      {open && (
-        <div
-          role="listbox"
-          aria-label={ariaLabel}
-          className="absolute left-0 top-[calc(100%+4px)] z-[80] max-h-48 w-full min-w-[76px] overflow-y-auto rounded-lg border border-[#E2E5E9] bg-white p-1 shadow-[0_8px_20px_rgba(15,23,42,0.16)]"
-        >
-          {options.map(option => (
-            <button
-              key={option.value}
-              type="button"
-              role="option"
-              aria-selected={option.value === value}
-              onClick={() => {
-                onChange(option.value);
-                setOpen(false);
-              }}
-              className={`mb-0.5 flex w-full items-center justify-center rounded-md px-2 py-2 text-xs tabular-nums last:mb-0 ${
-                option.value === value
-                  ? 'bg-[#243B5A] font-bold text-white'
-                  : 'text-[#1F2937] hover:bg-[#F5F6F8]'
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function MainPage() {
+  const appDialog = useAppDialog();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<ExtendedAppUser | null>(null);
   const noticeBoardUser = useMemo(() => {
     if (!currentUser) return undefined;
     return { id: currentUser.id, name: currentUser.name, email: currentUser.email };
   }, [currentUser?.id, currentUser?.name, currentUser?.email]);
-  const [mainTab, setMainTab] = useState<'NOTICE' | 'TASKS' | 'INVENTORY' | 'SHIP' | 'EDUCATION' | 'HR'>('NOTICE');
+   const [mainTab, setMainTab] = useState<'NOTICE' | 'TASKS' | 'INVENTORY' | 'SHIP' | 'EDUCATION' | 'HR' | 'SHIP_LOCATION' | 'VEHICLE'>('NOTICE');
   const mainTabRef = useRef(mainTab);
   mainTabRef.current = mainTab;
-
-  const [tasks, setTasks] = useState<Task[]>([]);
-  const [loadingTasks, setLoadingTasks] = useState(false);
-  const [showNoticeModal, setShowNoticeModal] = useState(false);
-  const [myPendingTasks, setMyPendingTasks] = useState<Task[]>([]);
 
   const [inventoryList, setInventoryList] = useState<InventoryItem[]>([]);
   const [inventoryLogs, setInventoryLogs] = useState<InventoryLog[]>([]);
   const [loadingInventory, setLoadingInventory] = useState(false);
   const [showMinStockAlert, setShowMinStockAlert] = useState(false);
   const [lowStockItems, setLowStockItems] = useState<InventoryItem[]>([]);
+  // [보류] 관리자 자재 '사용 | 관리' 전환용 상태 (현재 화면에서는 숨김)
+  // const [materialAdminView, setMaterialAdminView] = useState<'USE' | 'MANAGE'>('USE');
 
   const [educations, setEducations] = useState<Education[]>([]);
   const [eduRecords, setEduRecords] = useState<EducationRecord[]>([]);
@@ -200,8 +119,11 @@ export default function MainPage() {
 };
   const [showExitModal, setShowExitModal] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [procedureAiOpen, setProcedureAiOpen] = useState(false);
   const [pushSettingsOpen, setPushSettingsOpen] = useState(false);
   const [pushSettingsEnabled, setPushSettingsEnabled] = useState(true);
+// 시각·문구는 화면에서 고치지 않고, 서버에 저장된 값을 그대로 다시 보냅니다. (설정 API 형식 유지용)
 const [pushSettingsHour, setPushSettingsHour] = useState('07');
 const [pushSettingsMinute, setPushSettingsMinute] = useState('30');
 const [pushNotificationTitle, setPushNotificationTitle] = useState('통합 현장 관리');
@@ -220,6 +142,12 @@ const [hrLaunchAction, setHrLaunchAction] = useState<'self-edit' | 'my-team' | '
   const [isDormitoryUser, setIsDormitoryUser] = useState(false);
 
   const [hasUnreadNotice, setHasUnreadNotice] = useState(false);
+
+  // 직원 로그인 직후: 공지 팝업 → (닫기 / 오늘 하루 보지 않기) → 안전확인서 순서로 진행합니다.
+  // noticeGateDone 이 true 가 되어야 직원 업무 화면이 안전확인서를 띄웁니다.
+  const [noticeGateDone, setNoticeGateDone] = useState(false);
+  const [showLoginNotice, setShowLoginNotice] = useState(false);
+  const [loginNotice, setLoginNotice] = useState<any | null>(null);
   const [navNewFlags, setNavNewFlags] = useState<Record<string, boolean>>({});
 
   const normalizedRole = String(currentUser?.role || '').trim().toUpperCase();
@@ -262,11 +190,6 @@ const handleTestPush = async () => {
 const handleSavePushSettings = async () => {
   if (pushSettingsSaving || pushSettingsLoading) return;
 
-  if (!pushNotificationTitle.trim() || !pushNotificationBody.trim()) {
-    alert('알림 제목과 내용을 입력해 주세요.');
-    return;
-  }
-
   setPushSettingsSaving(true);
 
   try {
@@ -295,7 +218,8 @@ const handleSavePushSettings = async () => {
   } catch (error) {
     console.error('[Push Settings] 저장 오류:', error);
 
-    alert(
+    appDialog.alert(
+      '저장 실패',
       error instanceof Error
         ? error.message
         : '푸시 알림 설정 저장에 실패했습니다.'
@@ -368,12 +292,18 @@ useEffect(() => {
 }, [pushSettingsOpen, isAdmin]);  
   const isInitializedRef = useRef(false);
 
-  const checkUnreadNotices = useCallback(async (userKey: string) => {
+  const lastNoticeCheckRef = useRef(0);
+  // 공지 게시판(NoticeBoard)과 같은 저장 키를 사용합니다. (여기서 숨기거나 읽으면 게시판에서도 동일하게 반영)
+  const checkUnreadNotices = useCallback(async (userKey: string, force = false) => {
+    // 화면 복귀가 잦아도 5분 안에는 다시 조회하지 않습니다. (공지가 실시간으로 바뀌면 즉시 다시 조회)
+    if (!force && Date.now() - lastNoticeCheckRef.current < 5 * 60 * 1000) return;
+    lastNoticeCheckRef.current = Date.now();
     try {
       const { data, error } = await supabase
         .from('notices')
         .select('id')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(30);
 
       if (error) throw error;
 
@@ -390,6 +320,56 @@ useEffect(() => {
       console.error('공지 읽음 상태 확인 실패:', err);
     }
   }, []);
+
+  // 직원 로그인 직후 1회: 공지 조회를 '한 번'으로 합칩니다. (읽음 표시 판단 + 중요공지 팝업)
+  // 최근 30건만 가져오며, 팝업에는 그중 중요(is_pinned) 공지의 가장 최근 1건만 사용합니다.
+  const loadLoginNotice = useCallback(async (userKey: string) => {
+    lastNoticeCheckRef.current = Date.now();
+    try {
+      const { data, error } = await supabase
+        .from('notices')
+        .select('id, title, content, author_name, is_pinned, created_at, updated_at')
+        .order('created_at', { ascending: false })
+        .limit(30);
+      if (error) throw error;
+
+      const list = (data || []) as any[];
+      setHasUnreadNotice(list.some((n) => !localStorage.getItem(`notice_read_${userKey}_${n.id}`)));
+
+      const target = list.find((n) => n.is_pinned === true || n.is_pinned === 'true') || null;
+      let hiddenToday = false;
+      if (target) {
+        try {
+          hiddenToday = localStorage.getItem(`notice_hide_until_${userKey}_${target.id}`) === new Date().toDateString();
+        } catch {
+          // 저장소를 쓸 수 없으면 팝업을 그대로 표시합니다.
+        }
+      }
+      if (target && !hiddenToday) {
+        setLoginNotice(target);
+        setShowLoginNotice(true);
+      } else {
+        setNoticeGateDone(true);
+      }
+    } catch (err) {
+      console.error('공지 불러오기 실패:', err);
+      setNoticeGateDone(true);
+    }
+  }, []);
+
+  const closeLoginNotice = (hideToday = false) => {
+    if (loginNotice && currentUser) {
+      const userKey = String(currentUser.id || currentUser.email || currentUser.name || 'guest');
+      try {
+        if (hideToday) localStorage.setItem(`notice_hide_until_${userKey}_${loginNotice.id}`, new Date().toDateString());
+        localStorage.setItem(`notice_board_read_notice_${userKey}_${loginNotice.id}`, loginNotice.updated_at || loginNotice.created_at || new Date().toISOString());
+      } catch {
+        // 저장소 사용이 제한되면 이번 접속에서만 닫힙니다.
+      }
+    }
+    setShowLoginNotice(false);
+    setNoticeGateDone(true);
+  };
 
   // 로그인한 사용자가 기숙사 현황에 등록되어 있는지 확인하는 함수 (Supabase 호출 최소화)
   const checkDormitoryMembership = useCallback(async (userId: string) => {
@@ -409,42 +389,6 @@ useEffect(() => {
     } catch (err) {
       console.error('기숙사 멤버십 확인 실패:', err);
       setIsDormitoryUser(false);
-    }
-  }, []);
-
-  const fetchTasks = useCallback(async (user: AppUser) => {
-    setLoadingTasks(true);
-    try {
-      const { data, error } = await supabase
-        .from('tasks')
-        .select('id, title, description, task_type, status, assigned_names, assigned_name, time_slot, start_date, created_at')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      
-      const formattedTasks: Task[] = (data || []).map((t: any) => ({
-        id: t.id,
-        title: t.title,
-        description: t.description,
-        task_type: t.task_type,
-        status: t.status,
-        assigned_names: Array.isArray(t.assigned_names) 
-          ? t.assigned_names 
-          : (t.assigned_name ? [t.assigned_name] : ['홍길동']),
-        time_slot: t.time_slot || '09:00~',
-        start_date: t.start_date || new Date().toISOString().split('T')[0],
-      }));
-
-      setTasks(formattedTasks);
-
-      const pending = formattedTasks.filter(t => t.assigned_names.includes(user.name) && t.status !== 'COMPLETED');
-      if (pending.length > 0) {
-        setMyPendingTasks(pending);
-        setShowNoticeModal(true);
-      }
-    } catch (err: any) {
-      console.error('업무 목록 불러오기 실패:', err);
-    } finally {
-      setLoadingTasks(false);
     }
   }, []);
 
@@ -574,7 +518,9 @@ useEffect(() => {
         const lookupEmail = authUser?.email || localUser?.email;
 
         if (lookupKey || lookupEmail) {
-          let query = supabase.from('app_users').select('*');
+          // 비밀번호 해시, 생년월일 등이 브라우저로 내려오지 않도록 필요한 열만 조회합니다.
+          let query = supabase.from('app_users')
+            .select('id, name, role, email, join_date, career_start_date, work_status, department, job_title, is_suspended');
 
           const hasKey = lookupKey && lookupKey !== 'undefined';
           const hasEmail = lookupEmail && lookupEmail !== 'undefined';
@@ -589,10 +535,18 @@ useEffect(() => {
 
           const { data: appUserData } = await query.maybeSingle();
 
+          // 이미 로그인한 상태에서 정지된 계정은 다시 들어올 때 로그아웃
+          if (appUserData?.is_suspended) {
+            await supabase.auth.signOut();
+            localStorage.removeItem('currentUser');
+            router.replace('/login');
+            return;
+          }
+
           if (appUserData) {
             targetUser = {
               id: appUserData.id,
-              name: appUserData.name || appUserData.user_name || localUser?.name || '사용자',
+              name: appUserData.name || localUser?.name || '사용자',
               role: String(appUserData.role || localUser?.role || 'USER').trim().toUpperCase(),
               email: appUserData.email || authUser?.email,
               join_date: appUserData.join_date,
@@ -615,10 +569,14 @@ if (!targetUser) {
 
         setCurrentUser(targetUser);
 
+        setMainTab('TASKS');
+
         const userKey = targetUser.id || targetUser.email || targetUser.name || 'guest';
-        await checkUnreadNotices(String(userKey));
+        const loginIsAdmin = String(targetUser.role || '').trim().toUpperCase() === 'ADMIN';
+        if (loginIsAdmin) setNoticeGateDone(true);
+        if (loginIsAdmin) await checkUnreadNotices(String(userKey));
+        else await loadLoginNotice(String(userKey));
         await checkDormitoryMembership(String(targetUser.id));
-        await fetchTasks(targetUser);
 
       } catch (e) {
         console.error('세션 및 인증 초기화 실패:', e);
@@ -628,26 +586,26 @@ if (!targetUser) {
     };
 
     initAuthAndData();
-  }, [router, checkUnreadNotices, checkDormitoryMembership, fetchTasks]);
+  }, [router, checkUnreadNotices, loadLoginNotice, checkDormitoryMembership]);
 
   useEffect(() => {
     if (!currentUser) return;
 
     if (mainTab === 'INVENTORY' && !hasLoadedInventoryRef.current) {
       fetchInventory();
-      fetchInventoryLogs();
+      // 이력은 관리자 화면에서만 사용
+      if (isAdmin) fetchInventoryLogs();
     } else if (mainTab === 'EDUCATION' && !hasLoadedEducationRef.current) {
       fetchEducations();
       fetchEducationRecords();
     }
-  }, [mainTab, currentUser, fetchInventory, fetchInventoryLogs, fetchEducations, fetchEducationRecords]);
+  }, [mainTab, currentUser, isAdmin, fetchInventory, fetchInventoryLogs, fetchEducations, fetchEducationRecords]);
 
   useEffect(() => {
     if (!currentUser) return;
 
     const userKey = currentUser.id || currentUser.email || currentUser.name || 'guest';
     let noticeCheckTimer: ReturnType<typeof setTimeout> | null = null;
-    let tasksRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let inventoryRefreshTimer: ReturnType<typeof setTimeout> | null = null;
     let educationRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -674,6 +632,8 @@ if (!targetUser) {
     const globalChannel = supabase
       .channel('app-global-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () => {
+        // 화면이 가려져 있어도 변경 사실은 기억해 두고, 돌아왔을 때 바로 확인합니다.
+        lastNoticeCheckRef.current = 0;
         if (document.hidden) return;
         setNavNewFlags(prev => ({ ...prev, NOTICE: true }));
         scheduleUnreadCheck();
@@ -681,9 +641,6 @@ if (!targetUser) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => {
         if (document.hidden) return;
         setNavNewFlags(prev => ({ ...prev, TASKS: true }));
-        if (mainTabRef.current === 'TASKS') {
-          tasksRefreshTimer = schedule(tasksRefreshTimer, () => fetchTasks(currentUser));
-        }
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'inventory' }, () => {
         if (document.hidden) return;
@@ -704,12 +661,11 @@ if (!targetUser) {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (noticeCheckTimer) clearTimeout(noticeCheckTimer);
-      if (tasksRefreshTimer) clearTimeout(tasksRefreshTimer);
       if (inventoryRefreshTimer) clearTimeout(inventoryRefreshTimer);
       if (educationRefreshTimer) clearTimeout(educationRefreshTimer);
       supabase.removeChannel(globalChannel as any);
     };
-  }, [currentUser, checkUnreadNotices, fetchTasks, fetchInventory, fetchEducations]);
+  }, [currentUser, checkUnreadNotices, fetchInventory, fetchEducations]);
 
   const markNavigationAsRead = (tabId: string) => {
     setNavNewFlags((prev) => ({ ...prev, [tabId]: false }));
@@ -819,6 +775,47 @@ if (!targetUser) {
     };
   }, [currentUser?.id]);
 
+  // 사용 중 세션 연장: 화면을 만지거나 다시 볼 때 5분에 한 번만 쿠키를 갱신합니다. (Supabase 호출 없음)
+  useEffect(() => {
+    if (!currentUser) return;
+
+    let lastRefresh = Date.now();
+    let inFlight = false;
+
+    const refreshSession = async () => {
+      if (inFlight || Date.now() - lastRefresh < 5 * 60 * 1000) return;
+      inFlight = true;
+      lastRefresh = Date.now();
+      try {
+        const res = await fetch('/api/auth/refresh', { method: 'POST' });
+        if (res.status === 401) {
+          localStorage.removeItem('currentUser');
+          localStorage.removeItem('login_timestamp');
+          localStorage.removeItem('last_activity_timestamp');
+          router.replace('/login');
+        }
+      } catch {
+        // 네트워크 오류는 다음 활동 때 다시 시도합니다.
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    const onVisible = () => {
+      if (!document.hidden) void refreshSession();
+    };
+
+    window.addEventListener('pointerdown', refreshSession, { passive: true });
+    window.addEventListener('keydown', refreshSession);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      window.removeEventListener('pointerdown', refreshSession);
+      window.removeEventListener('keydown', refreshSession);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [currentUser?.id]);
+
 
   const confirmExitApp = async () => {
     setShowExitModal(false);
@@ -874,7 +871,7 @@ if (!targetUser) {
       setAccountMenuOpen(false);
     } catch (error: any) {
       console.error('근무 상태 변경 실패:', error?.message || error);
-      window.alert(`근무 상태를 저장하지 못했습니다.\n${error?.message || 'app_users 권한 및 work_status 컬럼을 확인해주세요.'}`);
+      appDialog.alert('근무 상태 저장 실패', `근무 상태를 저장하지 못했습니다.\n${error?.message || 'app_users 권한 및 work_status 컬럼을 확인해주세요.'}`);
     }
   };
 
@@ -883,19 +880,57 @@ if (!targetUser) {
   const companyCareer = calculateCareerDetails(currentUser.join_date);
   const totalCareer = calculateCareerDetails(currentUser.career_start_date);
 
-  const menuItems = [
+  // 관리자: 자주 쓰는 3개는 하단에 바로, 나머지는 '더보기'
+  const adminMainItems = [
+    { id: 'TASKS', label: '업무', icon: ListTodo },
+    { id: 'INVENTORY', label: '자재', icon: Package },
+    { id: 'VEHICLE', label: '차량', icon: CarFront },
+  ];
+  const adminMoreItems = [
     { id: 'NOTICE', label: '게시판', icon: Bell },
-    { id: 'TASKS', label: '업무 현황', icon: ListTodo },
-    { id: 'INVENTORY', label: '자재/소모성', icon: Package },
     { id: 'SHIP', label: '호선 현황', icon: Anchor },
     { id: 'EDUCATION', label: '교육 & EVENT', icon: GraduationCap },
     { id: 'HR', label: '인사 관리', icon: Users },
   ];
+  const menuItems = [...adminMainItems, ...adminMoreItems];
+
+  const employeeMenuItems = [
+  { id: 'TASKS', label: '업무', icon: ListTodo },
+  { id: 'VEHICLE', label: '차량', icon: CarFront },
+  { id: 'SHIP_LOCATION', label: '호선 위치', icon: Ship },
+  { id: 'EDUCATION', label: '교육·이벤트', icon: GraduationCap },
+  //{ id: 'INVENTORY', label: '자재', icon: Package },
+];
+
+  const employeeBottomMenuItems = [
+  { id: 'TASKS', label: '업무', icon: ListTodo },
+  { id: 'VEHICLE', label: '차량', icon: CarFront },
+  { id: 'SHIP_LOCATION', label: '호선 위치', icon: Ship },
+  { id: 'EDUCATION', label: '교육·이벤트', icon: GraduationCap },
+  //{ id: 'INVENTORY', label: '자재', icon: Package },
+];
+
+const desktopMenuItems = isAdmin
+  ? menuItems
+  : employeeMenuItems;
+
+const bottomMenuItems = isAdmin
+  ? adminMainItems
+  : employeeBottomMenuItems;
 
   return (
-    <div className="min-h-screen bg-[#F5F6F8] text-[#1F2937] flex flex-col pb-20 md:pb-0 font-sans relative">
-      <header className="bg-white border-b border-[#E2E5E9] sticky top-0 z-30 shadow-2xs">
-        <div className="max-w-full mx-auto px-2 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
+    <div className="min-h-screen bg-[#F5F6F8] text-[#1F2937] flex flex-col pb-20 md:pb-0 font-sans relative isolate">
+      {/* 배경 사진: 로그인 화면과 같은 방식. 진하기는 opacity 값으로 조절 (0.2~0.35 권장) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10 bg-cover bg-center"
+        style={{ backgroundImage: "url('/mainmenu.webp')", opacity: 0.3 }}
+      />
+      {appDialog.dialog}
+      <header className="isolate border-b border-white/70 sticky top-0 z-30 shadow-2xs">
+        {/* 유리 효과는 뒤쪽 층에만 줍니다. 요소 자체에 backdrop-blur를 주면 안쪽 팝업(fixed)이 화면이 아니라 이 요소 안에 갇힙니다. */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/55 backdrop-blur-md" />
+        <div className="relative max-w-full mx-auto px-2 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
             <div className="bg-[#243B5A] p-2 rounded-lg text-white shadow-xs">
               <Layers className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -937,14 +972,35 @@ if (!targetUser) {
             >
               <Bell className="h-4 w-4" />
             </button>
-{toastMessage && (
- <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[9999] bg-[#243B5A] text-white px-6 py-5 rounded-2xl shadow-xl flex items-start gap-3 text-sm sm:text-base font-semibold border border-slate-600 min-w-[280px] max-w-[90vw]">
-  <CheckCircle2 className="h-5 w-5 text-emerald-300 shrink-0 mt-0.5" />
-  <span className="whitespace-normal break-words leading-relaxed min-w-0">
-    {toastMessage}
-  </span>
-</div>
-)}
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => setMainTab('NOTICE')}
+                className={`hidden md:flex items-center justify-center p-2 rounded-lg border transition shrink-0 ${
+                  hasUnreadNotice
+                    ? 'bg-red-50 text-red-600 border-red-200'
+                    : 'bg-sky-50 text-sky-400 border-sky-200'
+                }`}
+                title={hasUnreadNotice ? '읽지 않은 새 공지가 있습니다.' : '모든 공지를 확인했습니다.'}
+                aria-label="게시판"
+              >
+                <Bell className="h-4 w-4" />
+              </button>
+            )}
+            
+            {(!PROCEDURE_AI_ADMIN_ONLY || isAdmin) && ( // 관리자 전용 여부는 lib/procedureAccess.ts에서 바꿉니다
+            <button
+              type="button"
+              onClick={() => setProcedureAiOpen(true)}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#243B5A]/25 bg-[#243B5A]/10 text-[#243B5A] hover:bg-[#243B5A] hover:text-white transition shrink-0 cursor-pointer"
+              title="절차서 AI 열기"
+              aria-label="절차서 AI"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="text-[11px] font-bold leading-none">AI</span>
+            </button>
+            )}
+<TopNotice message={toastMessage} tone="auto" />
             <div className="relative shrink-0">
               <button type="button" onClick={() => setAccountMenuOpen((open) => !open)} aria-expanded={accountMenuOpen} aria-haspopup="menu" className="flex items-center space-x-1.5 sm:space-x-2 bg-[#F5F6F8] px-2 sm:px-3 py-1.5 rounded-lg border border-[#E2E5E9] max-w-[170px] sm:max-w-none hover:bg-[#E9EDF2] transition">
                 <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#243B5A] shrink-0" />
@@ -998,11 +1054,12 @@ if (!targetUser) {
       </header>
 
       <div className="flex-1 max-w-full w-full mx-auto flex">
-        <aside className="hidden md:block w-56 bg-white border-r border-[#E2E5E9] p-3 space-y-1 shrink-0">
+        <aside className="hidden md:block relative isolate w-56 border-r border-white/70 p-3 space-y-1 shrink-0">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/45 backdrop-blur-md" />
           <div className="px-3 py-2 text-[10px] font-bold text-[#64748B] uppercase tracking-wider">
             통합 현장관리 Navigation
           </div>
-          {menuItems.map((item) => {
+          {desktopMenuItems.map((item) => {
             const Icon = item.icon;
             const isActive = mainTab === item.id;
             return (
@@ -1034,24 +1091,86 @@ if (!targetUser) {
           )}
 
           {mainTab === 'TASKS' && (
-            <WorkManagement
+            isAdmin ? (
+              <WorkManagement
+                currentUser={currentUser}
+              />
+            ) : (
+              <WorkManagementEmployee
+                currentUser={currentUser}
+                safetyGateReady={noticeGateDone}
+              />
+            )
+          )}
+
+  {mainTab === 'VEHICLE' && isAdmin && (
+            <AdminVehicleManagement currentUser={currentUser} />
+          )}
+
+  {mainTab === 'VEHICLE' && !isAdmin && (
+            <VehicleManagementEmployee
               currentUser={currentUser}
             />
           )}
 
+{mainTab === 'SHIP_LOCATION' && !isAdmin && (
+  <ShipLocationEmployee />
+)}
+
           {mainTab === 'INVENTORY' && (
-            <MaterialManagement
-              currentUser={currentUser}
-              isAdmin={isAdmin}
-              inventoryList={inventoryList}
-              inventoryLogs={inventoryLogs}
-              loadingInventory={loadingInventory}
-              showMinStockAlert={showMinStockAlert}
-              setShowMinStockAlert={setShowMinStockAlert}
-              lowStockItems={lowStockItems}
-              fetchInventory={fetchInventory}
-              fetchInventoryLogs={fetchInventoryLogs}
-            />
+            isAdmin ? (
+              <div className="space-y-3">
+                {/* ★ 추후 '사용' 탭을 사용할 예정입니다. 사용 탭을 다시 켜려면 이 부분만 처리하세요. (현재는 미정이라 숨김)
+                    1) 이 주석의 시작 표시와 아래쪽 끝 표시를 지워 안쪽 코드를 살리고
+                    2) 맨 아래 주석 처리된 닫는 괄호 줄을 일반 닫는 괄호로 바꾸고
+                    3) 위쪽 materialAdminView 상태(useState)의 주석도 해제합니다.
+                    사용 탭 화면 = MaterialEmployee (직원 자재 화면과 동일)
+                <div className="grid grid-cols-2 gap-1 rounded-2xl bg-[#DDE3EC] p-1" role="group" aria-label="자재 화면 전환">
+                  {([['USE', '사용'], ['MANAGE', '관리']] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={materialAdminView === value}
+                      onClick={() => setMaterialAdminView(value)}
+                      className={`min-h-11 rounded-xl text-sm font-bold ${materialAdminView === value ? 'bg-white text-[#243B5A] shadow-sm' : 'text-[#475569]'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {materialAdminView === 'USE' ? (
+                  <MaterialEmployee
+                    currentUser={currentUser}
+                    inventoryList={inventoryList}
+                    loadingInventory={loadingInventory}
+                    fetchInventory={fetchInventory}
+                    fetchInventoryLogs={fetchInventoryLogs}
+                  />
+                ) : (
+                */}
+                  <MaterialManagement
+                    currentUser={currentUser}
+                    isAdmin={isAdmin}
+                    inventoryList={inventoryList}
+                    inventoryLogs={inventoryLogs}
+                    loadingInventory={loadingInventory}
+                    showMinStockAlert={showMinStockAlert}
+                    setShowMinStockAlert={setShowMinStockAlert}
+                    lowStockItems={lowStockItems}
+                    fetchInventory={fetchInventory}
+                    fetchInventoryLogs={fetchInventoryLogs}
+                  />
+                {/* )} */}
+              </div>
+            ) : (
+              <MaterialEmployee
+                currentUser={currentUser}
+                inventoryList={inventoryList}
+                loadingInventory={loadingInventory}
+                fetchInventory={fetchInventory}
+                fetchInventoryLogs={fetchInventoryLogs}
+              />
+            )
           )}
 
           {mainTab === 'SHIP' && (
@@ -1094,14 +1213,15 @@ if (!targetUser) {
         </main>
       </div>
 
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-[#E2E5E9] z-40 px-1 py-1.5 flex justify-between items-center shadow-lg">
-        {menuItems.map((item) => {
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 isolate border-t border-white/70 z-40 px-1 py-1.5 flex justify-between items-center shadow-lg">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/60 backdrop-blur-md" />
+        {bottomMenuItems.map((item) => {
           const Icon = item.icon;
           const isActive = mainTab === item.id;
           return (
             <button
               key={item.id}
-              onClick={() => { setMainTab(item.id as any); markNavigationAsRead(item.id); }}
+              onClick={() => { setMainTab(item.id as any); markNavigationAsRead(item.id); setMoreMenuOpen(false); }}
               className={`flex-1 flex flex-col items-center justify-center py-1.5 px-0.5 rounded-lg transition min-w-0 ${
                 isActive ? 'text-[#243B5A] font-bold' : 'text-[#64748B] font-medium'
               }`}
@@ -1116,39 +1236,99 @@ if (!targetUser) {
             </button>
           );
         })}
+        {isAdmin && (
+          <button
+            type="button"
+            aria-expanded={moreMenuOpen}
+            onClick={() => setMoreMenuOpen(open => !open)}
+            className={`flex-1 flex flex-col items-center justify-center py-1.5 px-0.5 rounded-lg min-w-0 ${
+              adminMoreItems.some(item => item.id === mainTab) ? 'text-[#243B5A] font-bold' : 'text-[#64748B] font-medium'
+            }`}
+          >
+            <Menu className="h-5 w-5 mb-1 shrink-0" />
+            <span className="flex items-center gap-1 text-[10px] sm:text-[11px] leading-tight">
+              더보기
+              {adminMoreItems.some(item => navNewFlags[item.id]) && <span className="text-[8px] font-black text-red-600">N</span>}
+            </span>
+          </button>
+        )}
       </nav>
 
-      {showExitModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl max-w-sm w-full p-5 shadow-xl border border-[#E2E5E9] space-y-4">
-            <div className="flex items-center space-x-3">
-              <div className="p-2.5 bg-[#243B5A]/10 rounded-xl text-[#243B5A]">
-                <AlertCircle className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-[#1F2937]">시스템 종료</h3>
-                <p className="text-xs text-[#64748B]">시스템을 종료하고 로그아웃 하시겠습니까?</p>
-              </div>
-            </div>
+      {isAdmin && moreMenuOpen && (
+        <div className="md:hidden">
+          <button type="button" aria-label="더보기 닫기" onClick={() => setMoreMenuOpen(false)} className="fixed inset-0 z-[45] bg-slate-900/30" />
+          <div className="fixed inset-x-2 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-[46] grid grid-cols-2 gap-2 rounded-2xl border border-[#E2E5E9] bg-white p-3 shadow-xl">
+            {adminMoreItems.map(item => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => { setMainTab(item.id as any); markNavigationAsRead(item.id); setMoreMenuOpen(false); }}
+                  className={`flex min-h-16 items-center gap-2 rounded-xl border px-3 text-sm font-bold ${
+                    mainTab === item.id ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] text-[#1F2937]'
+                  }`}
+                >
+                  <Icon className="h-5 w-5 shrink-0" />
+                  <span>{item.label}</span>
+                  {navNewFlags[item.id] && <span className="text-[9px] font-black text-red-600">N</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-            <div className="flex space-x-2 pt-2">
-              <button
-                type="button"
-                onClick={cancelExitApp}
-                className="flex-1 py-2.5 px-4 bg-[#F5F6F8] text-[#1F2937] hover:bg-[#E2E5E9] text-xs font-semibold rounded-lg transition border border-[#E2E5E9] cursor-pointer"
-              >
-                취소
+        
+     <ProcedureAiModal
+        open={procedureAiOpen && (!PROCEDURE_AI_ADMIN_ONLY || isAdmin)}
+        onClose={() => setProcedureAiOpen(false)}
+        isAdmin={isAdmin}
+        userId={currentUser.id}
+        userEmail={currentUser.email}
+      />
+   
+
+      {/* 뒤로가기 종료 확인: AI 창 등 어떤 화면보다도 맨 앞에 뜹니다 */}
+      <DialogCard
+        open={showExitModal}
+        kind="confirm"
+        title="시스템 종료"
+        message="시스템을 종료하고 로그아웃 하시겠습니까?"
+        confirmLabel="종료"
+        onClose={cancelExitApp}
+        onConfirm={confirmExitApp}
+      />
+      {showLoginNotice && !isAdmin && loginNotice && (
+        <TopLayer><div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/40 p-4">
+          <div role="dialog" aria-modal="true" aria-label="중요 공지 알림" className="relative flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[#E2E5E9] bg-white text-[#1F2937] shadow-xl">
+            <div className="flex shrink-0 items-center justify-between border-b border-[#E2E5E9] p-4 sm:p-5">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#243B5A] px-2 py-1 text-[10px] font-bold text-white">
+                <Bell className="h-3 w-3" />
+                중요 공지 알림
+              </span>
+              <button type="button" onClick={() => closeLoginNotice(false)} className="cursor-pointer p-1 text-[#64748B] hover:text-[#1F2937]" aria-label="닫기">
+                <X className="h-5 w-5" />
               </button>
-              <button
-                type="button"
-                onClick={confirmExitApp}
-                className="flex-1 py-2.5 px-4 bg-[#243B5A] text-white hover:bg-[#1a2d46] text-xs font-bold rounded-lg transition shadow-xs cursor-pointer"
-              >
-                확인
+            </div>
+            <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
+              <h2 className="text-sm font-bold sm:text-base">{String(loginNotice.title ?? '')}</h2>
+              <div className="flex items-center gap-3 border-b border-[#E2E5E9] pb-2 text-[10px] text-[#64748B]">
+                <span>작성자: {String(loginNotice.author_name ?? '')}</span>
+                <span>{String(loginNotice.created_at ?? '').slice(0, 10)}</span>
+              </div>
+              <div className="whitespace-pre-wrap py-2 text-xs leading-6 sm:text-sm">{String(loginNotice.content ?? '')}</div>
+            </div>
+            <div className="flex shrink-0 items-center justify-between border-t border-[#E2E5E9] bg-[#F5F6F8] p-4">
+              <button type="button" onClick={() => closeLoginNotice(true)} className="cursor-pointer text-xs font-medium text-[#64748B] underline hover:text-[#1F2937]">
+                오늘 하루 보지 않기
+              </button>
+              <button type="button" onClick={() => closeLoginNotice(false)} className="cursor-pointer rounded-lg bg-[#243B5A] px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#1d3049]">
+                닫기
               </button>
             </div>
           </div>
-        </div>
+        </div></TopLayer>
       )}
       {pushSettingsOpen && isAdmin && (
   <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">
@@ -1159,18 +1339,18 @@ if (!targetUser) {
         </div>
         <div>
           <h3 className="text-sm font-bold text-[#1F2937]">푸시 알림 설정</h3>
-          <p className="text-xs text-[#64748B]">직원 일일업무 자동 발송 설정</p>
+          <p className="text-xs text-[#64748B]">테스트 발송 · 아침 일괄 알림 사용 여부</p>
         </div>
       </div>
 
       <div className="rounded-lg border border-[#E2E5E9] p-3 space-y-3">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-[#1F2937]">자동 발송</span>
-          <span className="text-xs text-[#64748B]">기본 사용</span>
+          <span className="text-xs font-bold text-[#1F2937]">아침 일괄 알림</span>
+          <span className="text-xs text-[#64748B]">사용 안 함 권장</span>
         </div>
 
         <label className="flex items-center justify-between cursor-pointer">
-          <span className="text-xs text-[#475569]">매일 업무 알림 발송</span>
+          <span className="text-xs text-[#475569]">매일 아침 당일 업무 요약 발송</span>
           <input
   type="checkbox"
   checked={pushSettingsEnabled}
@@ -1180,63 +1360,7 @@ if (!targetUser) {
 />
         </label>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-  <CompactTimeSelect
-    ariaLabel="발송 시간 시"
-    value={pushSettingsHour}
-    options={Array.from({ length: 24 }, (_, hour) =>
-      String(hour).padStart(2, '0')
-    ).map(hour => ({ value: hour, label: `${hour}시` }))}
-    onChange={setPushSettingsHour}
-  />
-
-  <span className="text-sm font-bold text-[#64748B]">:</span>
-
-  <CompactTimeSelect
-    ariaLabel="발송 시간 분"
-    value={pushSettingsMinute}
-    options={Array.from({ length: 60 }, (_, minute) =>
-      String(minute).padStart(2, '0')
-    ).map(minute => ({ value: minute, label: `${minute}분` }))}
-    onChange={setPushSettingsMinute}
-  />
-</div>
         </div>
-                <div className="border-t border-[#E2E5E9] pt-3 space-y-3">
-          <div>
-            <label className="block text-xs font-bold text-[#1F2937] mb-2">
-              알림 제목
-            </label>
-            <input
-              type="text"
-              value={pushNotificationTitle}
-              onChange={(e) => setPushNotificationTitle(e.target.value)}
-              maxLength={100}
-              disabled={pushSettingsLoading || pushSettingsSaving}
-              placeholder="알림 제목을 입력하세요"
-              className="h-9 w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 text-xs text-[#1F2937] outline-none focus:border-[#243B5A] disabled:opacity-50"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-[#1F2937] mb-2">
-              알림 내용
-            </label>
-            <textarea
-              value={pushNotificationBody}
-              onChange={(e) => setPushNotificationBody(e.target.value)}
-              maxLength={300}
-              rows={3}
-              disabled={pushSettingsLoading || pushSettingsSaving}
-              placeholder="직원에게 전달할 알림 내용을 입력하세요"
-              className="w-full resize-none rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-xs text-[#1F2937] outline-none focus:border-[#243B5A] disabled:opacity-50"
-            />
-            <p className="mt-1 text-right text-[10px] text-[#94A3B8]">
-              {pushNotificationBody.length}/300자
-            </p>
-          </div>
-        </div>
-
 <div className="space-y-2 pt-1">
   <button
     type="button"

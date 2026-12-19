@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useMemo, useCallback } from 'react';
+import { DialogCard, TopLayer } from '@/components/TopLayer';
 import {
   Plus,
   Pencil,
@@ -10,7 +11,6 @@ import {
   Pin,
   Calendar,
   AlertCircle,
-  CheckCircle2,
   Lightbulb,
   MessageSquare,
   Send,
@@ -1189,7 +1189,7 @@ export default function NoticeBoard({
 
       {/* 커스텀 삭제 확인 모달 */}
       {showDeleteConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <TopLayer><div className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl max-w-sm w-full p-5 shadow-xl border border-[#E2E5E9] space-y-4">
             <div className="flex items-center space-x-3">
               <div className="p-2.5 bg-red-50 rounded-xl text-red-600 border border-red-100">
@@ -1221,51 +1221,21 @@ export default function NoticeBoard({
               </button>
             </div>
           </div>
-        </div>
+        </div></TopLayer>
       )}
 
-      {/* 커스텀 알림/성공 모달 */}
-      {alertModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white rounded-xl max-w-sm w-full p-5 shadow-xl border border-[#E2E5E9] space-y-4">
-            <div className="flex items-center space-x-3">
-              <div
-                className={`p-2.5 rounded-xl border ${
-                  alertModal.type === 'error'
-                    ? 'bg-red-50 text-red-600 border-red-100'
-                    : alertModal.type === 'info'
-                    ? 'bg-sky-50 text-sky-600 border-sky-100'
-                    : 'bg-[#243B5A]/10 text-[#243B5A] border-[#243B5A]/20'
-                }`}
-              >
-                {alertModal.type === 'error' || alertModal.type === 'info' ? (
-                  <AlertCircle className="h-6 w-6" />
-                ) : (
-                  <CheckCircle2 className="h-6 w-6" />
-                )}
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-[#1F2937]">{alertModal.title}</h3>
-                <p className="text-xs text-[#64748B] whitespace-pre-wrap mt-0.5">{alertModal.message}</p>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  const callback = alertModal.onConfirm;
-                  setAlertModal((prev) => ({ ...prev, isOpen: false, onConfirm: undefined }));
-                  if (callback) callback();
-                }}
-                className="w-full py-2.5 px-4 bg-[#243B5A] text-white hover:bg-[#1a2d46] text-xs font-bold rounded-lg transition shadow-xs cursor-pointer"
-              >
-                확인
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 알림 팝업: 항상 맨 앞 */}
+      <DialogCard
+        open={alertModal.isOpen}
+        title={alertModal.title}
+        message={alertModal.message}
+        tone={alertModal.type === 'error' ? 'danger' : alertModal.type === 'success' ? 'success' : 'default'}
+        onClose={() => {
+          const callback = alertModal.onConfirm;
+          setAlertModal((prev) => ({ ...prev, isOpen: false, onConfirm: undefined }));
+          if (callback) callback();
+        }}
+      />
     </div>
   );
 }

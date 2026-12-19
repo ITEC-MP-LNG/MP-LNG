@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { AppSelect } from '@/components/AppSelect';
 import { 
   Clock, User, CheckCircle2, Pencil, Trash2, Calendar as CalendarIcon, 
   Plus, X, ChevronLeft, ChevronRight, Bell, Home, Tag, Sun, Moon, 
@@ -9,8 +10,17 @@ import {
   Camera, MapPin, RefreshCw
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
+import { syncLinkedWeeklyStatus, type WeeklyStatusPatch } from '@/lib/weeklyStatusSync';
 import * as ExcelJS from 'exceljs';
 import QrScanModal from '@/components/QrScanModal';
+import VehicleManagementEmployee from '@/components/VehicleManagementEmployee';
+import {
+  DEFAULT_TASK_TITLES, DEFAULT_CABIN_TITLES, DEFAULT_CARGO_HOLDS, TRASH_KEEP_DAYS,
+  EMPTY_TRANSFER_DRAFT, RemarkTransferPicker, TransferIncludeDialog, TaskTrashModal,
+  saveRemarkTransfer, fetchPendingTransfers, matchTransfers, formatTransferBlock, snapshotTasksToTrash,
+} from '@/components/RemarkTransfer';
+import type { TransferDraft, RemarkTransfer } from '@/components/RemarkTransfer';
 
 export interface Task {
   id: string;
@@ -96,6 +106,10 @@ const isFormerAppUser = (user?: AppUser | null) => {
 };
 
 const C = { navy: '#243B5A', pale: '#F5F6F8', border: '#E2E5E9', text: '#1F2937', muted: '#64748B' };
+// ── 업무 등록 칩 목록: 현장에 맞게 자유롭게 수정하세요 (개수 제한 없음) ──
+// 관리자가 화면에서 칩을 추가/삭제하면 DB(task_chip_options)에 저장되고, 저장된 목록이 이 기본값을 대신합니다.
+// 기본 칩 목록(DEFAULT_TASK_TITLES 등)은 '@/components/RemarkTransfer'에서 가져옵니다. (직원 화면과 공유)
+
 const inputClass = 'w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-xs text-[#1F2937] outline-none focus:border-[#243B5A] focus:bg-white transition-colors';
 
 const compressDailyWorkPhoto = async (file: File): Promise<File> => {
@@ -226,6 +240,52 @@ const downloadFilesAsZip = async (files: { url: string; name: string }[], zipFil
 };
 
 
+// 업무 조회 범위: 기본은 오늘 기준 최근 N일 + 앞으로의 업무 + 확인 대기 업무. 더 오래된 이력은 '더 불러오기'로 필요할 때만 조회합니다.
+const TASK_WINDOW_DAYS = 14;
+// 화면 복귀 시 인원/휴무 정보를 다시 조회하는 최소 간격
+const APP_USERS_REFRESH_MS = 5 * 60 * 1000;
+const TASK_SELECT = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, created_at, updated_at, completed_by_id, completed_by_name, completed_at, completion_pending_review, photo_paths, require_all_assignees_consent, qr_scan_enabled, latitude, longitude, qr_scanned_at, qr_scanned_by';
+const TASK_COLUMNS = TASK_SELECT.split(',').map(col => col.trim()); // 휴지통 보관용 컬럼 목록
+
+// 업무 등록·변경·삭제 시 담당자에게 푸시 알림 (실패해도 화면 동작에는 영향 없음)
+const notifyTaskPush = (body: Record<string, unknown>) => {
+  void fetch('/api/push/notify', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => {});
+};
+
+const taskAssigneeNames = (task: Partial<Task> | null | undefined): string[] => {
+  if (!task) return [];
+  const list = task.task_type === 'CABIN'
+    ? [...(task.day_workers || []), ...(task.evening_workers || []), ...(task.night_workers || [])]
+    : [...(task.assigned_names || [])];
+  return list.map((n) => String(n || '').trim()).filter(Boolean);
+};
+
+const addDaysToDateString = (base: string, days: number) => {
+  const d = new Date(`${base}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const toNameList = (value: any): string[] => (Array.isArray(value) ? value : (value ? String(value).split(',').map((s: string) => s.trim()) : []));
+
+const normalizeTaskRow = (t: any): Task => ({
+  ...t,
+  status: t.status || 'PENDING',
+  completion_pending_review: t.completion_pending_review === true,
+  require_all_assignees_consent: t.require_all_assignees_consent === true,
+  qr_scan_enabled: t.qr_scan_enabled === true,
+  assigned_names: toNameList(t.assigned_names),
+  day_workers: toNameList(t.day_workers),
+  night_workers: toNameList(t.night_workers),
+  evening_workers: toNameList(t.evening_workers),
+  shift_type: t.shift_type || '2교대',
+});
+
 const formatDateToYYYYMMDD = (d: Date) => {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -277,34 +337,111 @@ function isOperationsOrManagement(user: AppUser): boolean {
   return department.includes('운영') || department.includes('관리');
 }
 
-type VehicleRow = {
-  id: string;
-  vehicle_number: string;
-  created_at?: string;
-};
-type VehicleUsageRow = {
-  id: string;
-  vehicle_id: string;
-  vehicle_number: string;
-  user_id: string | null;
-  user_name: string;
-  used_at: string;
-  mileage: number | null;
-  destination: string;
-  purpose: string;
-  is_business_trip?: boolean | null;
-  driver_changed_from?: string | null;
-  maintenance_start_date: string | null;
-  maintenance_end_date: string | null;
-  is_parked: boolean;
-  parking_remarks: string | null;
-  parking_updated_by_id?: string | null;
-  parking_updated_by_name?: string | null;
-  companions?: string[];
-  speed_rule_confirmed_at?: string | null;
-  created_at?: string;
-};
-type VehicleDriver = { id: string; name: string; yard_cert_details?: Array<{ name?: string }> };
+/** 탭해서 고르는 칩 선택기. 직접 입력도 가능 (타이핑 최소화용). editable 이면 칩 추가/삭제 가능 */
+function ChipPicker({
+  options,
+  value,
+  onChange,
+  placeholder,
+  required = false,
+  alwaysShowInput = false,
+  allowClear = true,
+  editable = false,
+  onAddOption,
+  onRemoveOption,
+}: {
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  required?: boolean;
+  alwaysShowInput?: boolean;
+  allowClear?: boolean;
+  editable?: boolean;
+  onAddOption?: (label: string) => void | Promise<void>;
+  onRemoveOption?: (label: string) => void | Promise<void>;
+}) {
+  const [typing, setTyping] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const isCustomValue = value.trim() !== '' && !options.includes(value);
+  const showInput = alwaysShowInput || typing || isCustomValue;
+
+  const submitNew = async () => {
+    const label = newLabel.trim();
+    if (!label || !onAddOption) return;
+    await onAddOption(label);
+    setNewLabel('');
+  };
+
+  return (
+    <div className="space-y-1.5">
+      {editable && (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setEditing(v => !v)} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${editing ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
+            {editing ? '편집 완료' : '칩 편집'}
+          </button>
+        </div>
+      )}
+      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+        {options.map(option => {
+          if (editing) {
+            return (
+              <span key={option} className="inline-flex items-center gap-1 rounded-full border border-[#E2E5E9] bg-white py-1 pl-3 pr-1.5 text-xs font-semibold text-[#475569]">
+                {option}
+                <button type="button" aria-label={`${option} 삭제`} onClick={() => void onRemoveOption?.(option)} className="flex h-5 w-5 items-center justify-center rounded-full text-red-600 hover:bg-red-50"><X className="h-3 w-3" /></button>
+              </span>
+            );
+          }
+          const selected = value === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              onClick={() => { setTyping(false); onChange(selected && allowClear ? '' : option); }}
+              className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${selected ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569] active:bg-[#F5F6F8]'}`}
+            >
+              {option}
+            </button>
+          );
+        })}
+        {options.length === 0 && !editing && <span className="px-1 text-[11px] text-[#94A3B8]">등록된 칩이 없습니다.</span>}
+        {!alwaysShowInput && !editing && (
+          <button
+            type="button"
+            onClick={() => { if (showInput) { setTyping(false); if (isCustomValue) onChange(''); } else { setTyping(true); onChange(''); } }}
+            className={`rounded-full border border-dashed px-3 py-1.5 text-xs font-semibold ${showInput ? 'border-[#243B5A] bg-[#F1F5F9] text-[#243B5A]' : 'border-[#CBD5E1] bg-white text-[#64748B]'}`}
+          >
+            {showInput ? '직접 입력 닫기' : '+ 직접 입력'}
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div className="flex gap-1.5">
+          <input
+            type="text"
+            value={newLabel}
+            onChange={(event) => setNewLabel(event.target.value)}
+            onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); void submitNew(); } }}
+            placeholder="추가할 칩 이름"
+            className={inputClass}
+          />
+          <button type="button" onClick={() => void submitNew()} className="shrink-0 rounded-lg bg-[#243B5A] px-3 text-xs font-semibold text-white">추가</button>
+        </div>
+      ) : showInput ? (
+        <input
+          type="text"
+          required={required}
+          autoFocus={typing}
+          placeholder={placeholder}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className={inputClass}
+        />
+      ) : null}
+    </div>
+  );
+}
 
 /** 달력 모달 안에서 사용하는 앱 공통 스타일의 연도·월 선택 메뉴 */
 function CalendarPickerSelect({
@@ -384,6 +521,7 @@ function CalendarDatePicker({
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setIsOpen(false);
     };
     const handleEscape = (event: KeyboardEvent) => {
@@ -607,6 +745,7 @@ function CompactTimeSelect({
   useEffect(() => {
     if (!open) return;
     const closeOutside = (event: MouseEvent | TouchEvent) => {
+      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
     };
     const closeEscape = (event: KeyboardEvent) => {
@@ -705,1207 +844,15 @@ function AppStyledSelect({
     </div>}
   </>;
 }
-// 차량배차 수정
-function VehicleManagementPanel({ currentUser, isAdmin, showCustomAlert, showCustomConfirm }: {
-  currentUser?: { id: string; name: string; role: string } | null;
-  isAdmin: boolean;
-  showCustomAlert: (title: string, message: string) => void;
-  showCustomConfirm: (title: string, message: string, onConfirm: () => void) => void;
-}) {
-  const [vehicles, setVehicles] = useState<VehicleRow[]>([]);
-  const [usageRows, setUsageRows] = useState<VehicleUsageRow[]>([]);
-  const [drivers, setDrivers] = useState<VehicleDriver[]>([]);
-  const [activeVehicleId, setActiveVehicleId] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [selectedUsageIds, setSelectedUsageIds] = useState<string[]>([]);
-  const [managerOpen, setManagerOpen] = useState(false);
-  const [vehicleInput, setVehicleInput] = useState('');
-  const [editingVehicleId, setEditingVehicleId] = useState('');
-  const [usageModalOpen, setUsageModalOpen] = useState(false);
-  // Yard 구역별 속도기준 사전 확인 모달 State
-  const [isSpeedRuleModalOpen, setIsSpeedRuleModalOpen] = useState(false);
-  const [speedRuleConfirmed, setSpeedRuleConfirmed] = useState(false);
-
-  const [parkingRow, setParkingRow] = useState<VehicleUsageRow | null>(null);
-  const [isParkedCheck, setIsParkedCheck] = useState(false);
-  const [parkingRemarks, setParkingRemarks] = useState('');
-  const [driverChangeRow, setDriverChangeRow] = useState<VehicleUsageRow | null>(null);
-  const [driverChangeForm, setDriverChangeForm] = useState({ driverId: '', destination: '', purpose: '' });
-
-  // 운행 중 동승자 추가를 위한 동승자 등록 모달 및 Yard 구역별 속도기준 모달 추가
-  const [passengerModalLog, setPassengerModalLog] = useState<VehicleUsageRow | null>(null);
-  const [selectedPassengers, setSelectedPassengers] = useState<string[]>([]);
-  // 일반 직원 본인 동승 등록용
-  const [selfPassengerLog, setSelfPassengerLog] = useState<VehicleUsageRow | null>(null);
-  const [notice, setNotice] = useState<{type:'success'|'error'|'warning'; message:string}|null>(null);
-  const [rideRole, setRideRole] = useState<'DRIVER' | 'COMPANION'>('DRIVER');
-  
-  const getDefaultDateTime = () => {
-    const now = new Date();
-    return {
-      date: formatDateToYYYYMMDD(now),
-      hour: String(now.getHours()).padStart(2, '0'),
-      minute: String(now.getMinutes()).padStart(2, '0')
-    };
-  };
-
-  const [initialDefaultTime, setInitialDefaultTime] = useState({ date: formatDateToYYYYMMDD(new Date()), hour: '09', minute: '00' });
-  const [usageForm, setUsageForm] = useState({
-    used_at: `${formatDateToYYYYMMDD(new Date())}T09:00`,
-    mileage: '',
-    destination: '',
-    purpose: '',
-    isMaintenance: false,
-    isTrip: false,
-    maintenance_start_date: '',
-    maintenance_end_date: ''
-  });
-
-  const currentId = String(currentUser?.id || '');
-  const currentName = String(currentUser?.name || '').trim();
-  const notify = useCallback((message: string, type: 'success'|'error'|'warning' = 'success') => setNotice({message,type}), []);
-  
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 3200);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
-
-  const loadVehicleData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [vehicleResult, usageResult, driverResult] = await Promise.all([
-        supabase.from('work_vehicles').select('id, vehicle_number, created_at').order('vehicle_number', {ascending:true}),
-        supabase.from('work_vehicle_usage').select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at').order('used_at', {ascending:false}),
-        supabase.from('app_users').select('id, name, yard_cert_details')
-      ]);
-      if (vehicleResult.error) throw vehicleResult.error;
-      if (usageResult.error) throw usageResult.error;
-      if (driverResult.error) throw driverResult.error;
-      const vehicleList = (vehicleResult.data || []) as VehicleRow[];
-      setVehicles(vehicleList);
-      setUsageRows((usageResult.data || []) as VehicleUsageRow[]);
-      setDrivers(((driverResult.data || []) as any[]).map(d => ({...d, id:String(d.id), name:String(d.name || ''), yard_cert_details:Array.isArray(d.yard_cert_details) ? d.yard_cert_details : []})));
-      setActiveVehicleId(prev => vehicleList.some(v => v.id === prev) ? prev : (vehicleList[0]?.id || ''));
-    } catch (error: any) {
-      showCustomAlert('차량 정보 조회 오류', `차량 정보를 불러오지 못했습니다.\n${error?.message || ''}`);
-    } finally { setLoading(false); }
-  }, [showCustomAlert]);
-
-  useEffect(() => { void loadVehicleData(); }, [loadVehicleData]);
-
-  const selectedVehicle = vehicles.find(v => v.id === activeVehicleId);
-  const visibleUsage = useMemo(() => [...usageRows].sort((a,b)=>String(b.used_at).localeCompare(String(a.used_at))), [usageRows]);
-  
-  const eligibleDrivers = useMemo(() => drivers.filter(d => (d.yard_cert_details || []).some(cert => String(cert?.name || '').replace(/\s/g,'').includes('작업용차량운전자교육'))), [drivers]);
-  const isPersonEligibleDriver = useCallback((name: string) => {
-    const cleanName = name.replace(/\(동승\)/g, '').trim();
-    if (!cleanName) return false;
-    return eligibleDrivers.some(d => d.name.trim() === cleanName);
-  }, [eligibleDrivers]);
-
-  const currentIsEligible = useMemo(() => {
-    return eligibleDrivers.some(d => (currentId && d.id === currentId) || (currentName && d.name.trim() === currentName));
-  }, [eligibleDrivers, currentId, currentName]);
-
-  const activeOngoingUsageForSelected = useMemo(() => {
-    if (!activeVehicleId) return null;
-    const ongoing = usageRows
-      .filter(r => r.vehicle_id === activeVehicleId && !r.is_parked)
-      .sort((a, b) => String(b.used_at).localeCompare(String(a.used_at)));
-    return ongoing[0] || null;
-  }, [usageRows, activeVehicleId]);
-
-  // 💡 [요청 1 반영] 출장중과 정비중 상태 배지 판별 순서 및 조건 수정
-  const getVehicleStatus = useCallback((vehicleId: string) => {
-    const now = new Date();
-    const today = formatDateToYYYYMMDD(now);
-    const vehicleUsages = usageRows
-      .filter(row => row.vehicle_id === vehicleId)
-      .sort((a, b) => String(b.used_at).localeCompare(String(a.used_at)));
-
-    const latest = vehicleUsages[0];
-    
-    // 1. 출장중 판별 (is_business_trip 또는 [출장] 포함, 주차 안 된 최신 건)
-    const inTrip = vehicleUsages.find(row => !row.is_parked && (row.is_business_trip || /\[출장\]/.test(row.purpose)));
-    if (inTrip) {
-      const companionsInfo = (inTrip.companions || []).map(name => ({ name, educated: isPersonEligibleDriver(name) }));
-      return {
-        label: '출장중',
-        badgeClass: 'bg-purple-100 text-purple-800 border-purple-200',
-        detail: `출장: ${inTrip.user_name} (${inTrip.destination})`,
-        companionsInfo,
-        latestUsage: inTrip,
-      };
-    }
-
-    // 2. 정비중 판별 (목적에 [정비] 포함 또는 기간 내, 주차 안 된 최신 건)
-    const inMaintenance = vehicleUsages.find(row =>
-      (!row.is_parked && (/\[정비\]/.test(row.purpose) || (row.maintenance_start_date && row.maintenance_end_date && today >= row.maintenance_start_date && today <= row.maintenance_end_date)))
-    );
-    if (inMaintenance) {
-      const companionsInfo = (inMaintenance.companions || []).map(name => ({ name, educated: isPersonEligibleDriver(name) }));
-      return {
-        label: '정비중',
-        badgeClass: 'bg-red-100 text-red-700 border-red-200',
-        detail: `정비: ${inMaintenance.user_name} (${inMaintenance.destination})`,
-        companionsInfo,
-        latestUsage: inMaintenance,
-      };
-    }
-
-    if (!latest) {
-      return {
-        label: '운행가능',
-        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-        detail: '사용 이력 없음',
-        companionsInfo: [] as { name: string; educated: boolean }[],
-        latestUsage: null,
-      };
-    }
-
-    if (!latest.is_parked) {
-      const companionsInfo = (latest.companions || []).map(name => ({ name, educated: isPersonEligibleDriver(name) }));
-      const usedDateObj = new Date(latest.used_at);
-      const isFutureReservation = /\[예약\]/.test(latest.purpose) && usedDateObj.getTime() > now.getTime();
-
-      if (isFutureReservation) {
-        const timeStr = usedDateObj.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
-        return {
-          label: '사용예약',
-          badgeClass: 'bg-blue-100 text-blue-800 border-blue-200',
-          detail: `예약: ${latest.user_name} (${timeStr} · ${latest.destination})`,
-          companionsInfo,
-          latestUsage: latest,
-        };
-      }
-
-      return {
-        label: '운행중',
-        badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
-        detail: `운전: ${latest.user_name} (${latest.destination})`,
-        companionsInfo,
-        latestUsage: latest,
-      };
-    }
-
-    return {
-      label: '주차완료',
-      badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
-      detail: latest.parking_remarks || '사무실/지정구역 주차',
-      companionsInfo: [] as { name: string; educated: boolean }[],
-      latestUsage: latest,
-    };
-  }, [usageRows, isPersonEligibleDriver]);
-
-  const saveVehicle = async () => {
-    if (!isAdmin) { showCustomAlert('권한 제한','관리자만 차량을 등록하거나 수정할 수 있습니다.'); return; }
-    const number = vehicleInput.trim().toUpperCase();
-    if (!number) { notify('차량번호를 입력해주세요.','warning'); return; }
-    setSaving(true);
-    try {
-      if (editingVehicleId) {
-        const {data,error} = await supabase.from('work_vehicles').update({vehicle_number:number,updated_at:new Date().toISOString()}).eq('id',editingVehicleId).select('id,vehicle_number,created_at').single();
-        if (error) throw error;
-        setVehicles(prev=>prev.map(v=>v.id===editingVehicleId?data as VehicleRow:v).sort((a,b)=>a.vehicle_number.localeCompare(b.vehicle_number,'ko')));
-        setEditingVehicleId(''); notify('차량번호를 수정했습니다.');
-      } else {
-        const {data,error} = await supabase.from('work_vehicles').insert({vehicle_number:number}).select('id,vehicle_number,created_at').single();
-        if (error) throw error;
-        setVehicles(prev=>[...prev,data as VehicleRow].sort((a,b)=>a.vehicle_number.localeCompare(b.vehicle_number,'ko')));
-        setActiveVehicleId((data as VehicleRow).id); notify('차량을 등록했습니다.');
-      }
-      setVehicleInput('');
-    } catch (error:any) { showCustomAlert('차량 저장 오류', `차량 저장에 실패했습니다.\n${error?.message || ''}`); }
-    finally { setSaving(false); }
-  };
-
-  const deleteVehicle = (vehicle: VehicleRow) => {
-    if (!isAdmin) { showCustomAlert('권한 제한','관리자만 차량을 삭제할 수 있습니다.'); return; }
-    if (usageRows.some(row=>row.vehicle_id===vehicle.id)) { showCustomAlert('차량 삭제 제한','이 차량의 사용 이력이 남아 있습니다.'); return; }
-    showCustomConfirm('차량 삭제', `${vehicle.vehicle_number} 차량을 삭제하시겠습니까?`, async () => {
-      const {error} = await supabase.from('work_vehicles').delete().eq('id',vehicle.id);
-      if (error) { showCustomAlert('삭제 오류',error.message); return; }
-      setVehicles(prev=>prev.filter(v=>v.id!==vehicle.id));
-      setActiveVehicleId(prev=>prev===vehicle.id?'':prev);
-      notify('차량을 삭제했습니다.');
-    });
-  };
-
-  // [차량 사용 등록] 버튼 클릭 시 -> 속도기준 서약창 먼저 오픈
-  const handleOpenVehicleUsage = () => {
-    setSpeedRuleConfirmed(false);
-    setIsSpeedRuleModalOpen(true);
-  };
-
-  // 속도기준 서약 [확인] 클릭 시 -> 실제 차량 사용 등록 모달 오픈
-  const handleConfirmSpeedRule = () => {
-    setSpeedRuleConfirmed(true);
-    setIsSpeedRuleModalOpen(false);
-    openUsage(); // 기존 openUsage 호출
-  };
-  
-  const openUsage = () => {
-    if (vehicles.length === 0) { showCustomAlert('차량 선택','먼저 관리자에게 차량 등록을 요청해주세요.'); return; }
-    if (!currentName) { showCustomAlert('사용자 확인','로그인 사용자 이름을 확인할 수 없습니다.'); return; }
-    
-    const currentStatus = getVehicleStatus(activeVehicleId);
-    if (['운행중', '정비중', '출장중'].includes(currentStatus.label)) {
-      showCustomAlert('차량 사용 불가', `해당 차량은 현재 [${currentStatus.label}] 상태입니다. 주차 완료 처리 후 사용할 수 있습니다.`);
-      return;
-    }
-
-    const defaultRole: 'DRIVER' | 'COMPANION' = currentIsEligible ? 'DRIVER' : 'COMPANION';
-    setRideRole(defaultRole);
-
-    const def = getDefaultDateTime();
-    setInitialDefaultTime({ date: def.date, hour: def.hour, minute: def.minute });
-
-    const ongoing = usageRows
-      .filter(r => r.vehicle_id === activeVehicleId && !r.is_parked)
-      .sort((a, b) => String(b.used_at).localeCompare(String(a.used_at)))[0];
-
-    setUsageForm({
-      used_at: `${def.date}T${def.hour}:${def.minute}`,
-      mileage: '',
-      destination: defaultRole === 'COMPANION' && ongoing ? ongoing.destination : '',
-      purpose: defaultRole === 'COMPANION' && ongoing ? ongoing.purpose : '',
-      isMaintenance: false,
-      isTrip: false,
-      maintenance_start_date: '',
-      maintenance_end_date: ''
-    });
-    setUsageModalOpen(true);
-  };
-
-  const handleRoleChange = (nextRole: 'DRIVER' | 'COMPANION') => {
-    if (nextRole === 'DRIVER' && !currentIsEligible) {
-      showCustomAlert('운전자 등록 제한', '작업용차량운전자교육 이수자만 운전자로 등록할 수 있습니다.');
-      return;
-    }
-    setRideRole(nextRole);
-    if (nextRole === 'COMPANION' && activeOngoingUsageForSelected) {
-      setUsageForm(prev => ({
-        ...prev,
-        destination: prev.destination || activeOngoingUsageForSelected.destination,
-        purpose: prev.purpose || activeOngoingUsageForSelected.purpose,
-      }));
-    }
-  };
-
-  const isReservation = useMemo(() => {
-    if (!usageForm.used_at || !usageForm.used_at.includes('T')) return false;
-    const [datePart, timePart] = usageForm.used_at.split('T');
-    const [curH, curM] = timePart.split(':');
-    return datePart !== initialDefaultTime.date || curH !== initialDefaultTime.hour || curM !== initialDefaultTime.minute;
-  }, [usageForm.used_at, initialDefaultTime]);
-
-  const saveUsage = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!selectedVehicle || !currentUser) { notify('사용창에서 차량번호를 선택해주세요.','warning'); return; }
-    
-    if (rideRole === 'DRIVER' && !currentIsEligible) {
-      showCustomAlert('차량 사용 제한','운전교육 자격이 확인되지 않아 운전자로 등록할 수 없습니다.');
-      return;
-    }
-
-    setSaving(true);
-    try {
-      if (rideRole === 'COMPANION' && activeOngoingUsageForSelected) {
-        if (activeOngoingUsageForSelected.user_name.trim() === currentName) {
-          notify('본인이 이미 해당 차량의 운전자로 운행 중입니다.', 'warning');
-          setSaving(false);
-          return;
-        }
-        const existingCompanions = Array.isArray(activeOngoingUsageForSelected.companions) ? activeOngoingUsageForSelected.companions : [];
-        if (existingCompanions.includes(currentName)) {
-          notify('이미 해당 운행 건의 동승자로 등록되어 있습니다.', 'warning');
-          setUsageModalOpen(false);
-          setSaving(false);
-          return;
-        }
-        const nextCompanions = [...existingCompanions, currentName];
-        const { data, error } = await supabase
-          .from('work_vehicle_usage')
-          .update({ companions: nextCompanions, ...(speedRuleConfirmed ? { speed_rule_confirmed_at: new Date().toISOString() } : {}), updated_at: new Date().toISOString() })
-          .eq('id', activeOngoingUsageForSelected.id)
-          .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at')
-          .single();
-
-        if (error) throw error;
-
-        setUsageRows(prev => prev.map(row => row.id === activeOngoingUsageForSelected.id ? data as VehicleUsageRow : row));
-        setSpeedRuleConfirmed(false);
-        setUsageModalOpen(false);
-        notify(`${activeOngoingUsageForSelected.user_name} 운전자의 차량에 동승자로 등록되었습니다.`);
-        return;
-      }
-
-      if (!usageForm.used_at || !usageForm.destination.trim() || !usageForm.purpose.trim()) {
-        notify('사용시간, 이동장소, 사용목적을 입력해주세요.','warning');
-        setSaving(false);
-        return;
-      }
-      
-      if ((usageForm.isMaintenance || usageForm.isTrip) && (!usageForm.maintenance_start_date || !usageForm.maintenance_end_date)) {
-        notify('정비 또는 출장을 체크할 경우 시작일과 종료일을 모두 선택해주세요.','warning');
-        setSaving(false);
-        return;
-      }
-
-      const payload = {
-        vehicle_id: selectedVehicle.id,
-        vehicle_number: selectedVehicle.vehicle_number,
-        user_id: currentId || null,
-        user_name: currentName,
-        used_at: new Date(usageForm.used_at).toISOString(),
-        mileage: usageForm.mileage.trim() === '' ? null : Number(usageForm.mileage),
-        destination: usageForm.destination.trim(),
-        purpose: usageForm.purpose.trim() + (usageForm.isMaintenance ? ' [정비]' : usageForm.isTrip ? ' [출장]' : '') + (isReservation ? ' [예약]' : ''),
-        companions: [],
-        is_business_trip: usageForm.isTrip,
-        maintenance_start_date: usageForm.maintenance_start_date || null,
-        maintenance_end_date: usageForm.maintenance_end_date || null,
-        is_parked: false,
-        parking_remarks: null,
-        speed_rule_confirmed_at: speedRuleConfirmed ? new Date().toISOString() : null
-      };
-
-      const {data,error} = await supabase.from('work_vehicle_usage').insert(payload).select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at').single();
-      if (error) throw error;
-      setUsageRows(prev=>[data as VehicleUsageRow,...prev]);
-      setSpeedRuleConfirmed(false);
-      setUsageModalOpen(false);
-      notify(isReservation ? '차량 사용 예약이 완료되었습니다.' : '차량 운행 등록을 완료했습니다.');
-    } catch (error:any) { showCustomAlert('차량 사용 등록 오류',`저장에 실패했습니다.\n${error?.message || ''}`); }
-    finally { setSaving(false); }
-  };
-
-  const deleteUsageSelected = () => {
-    if (!isAdmin) { showCustomAlert('권한 제한','관리자만 사용 이력을 삭제할 수 있습니다.'); return; }
-    const ids = visibleUsage.filter(row=>selectedUsageIds.includes(row.id)).map(row=>row.id);
-    if (!ids.length) { notify('삭제할 사용 이력을 선택해주세요.','warning'); return; }
-    showCustomConfirm('사용 이력 선택 삭제',`선택한 ${ids.length}건의 사용 이력을 삭제하시겠습니까?`,async()=>{
-      const {error} = await supabase.from('work_vehicle_usage').delete().in('id',ids);
-      if (error) {showCustomAlert('이력 삭제 오류',error.message);return;}
-      setUsageRows(prev=>prev.filter(row=>!ids.includes(row.id)));
-      setSelectedUsageIds(prev=>prev.filter(id=>!ids.includes(id)));
-      notify(`선택한 ${ids.length}건을 삭제했습니다.`);
-    });
-  };
-
-  const deleteAllUsage = () => {
-    if (!isAdmin) { showCustomAlert('권한 제한','관리자만 전체 이력을 삭제할 수 있습니다.'); return; }
-    if (visibleUsage.length === 0) { notify('삭제할 이력이 없습니다.','warning'); return; }
-    showCustomConfirm('사용 이력 전체 삭제',`등록된 모든 차량 사용 이력(${visibleUsage.length}건)을 완전히 삭제하시겠습니까?\n이 작업은 되돌릴 수 없습니다.`,async()=>{
-      const allIds = visibleUsage.map(r => r.id);
-      const {error} = await supabase.from('work_vehicle_usage').delete().in('id', allIds);
-      if (error) {showCustomAlert('전체 삭제 오류',error.message);return;}
-      setUsageRows([]);
-      setSelectedUsageIds([]);
-      notify('모든 차량 사용 이력을 삭제했습니다.');
-    });
-  };
-
-  // 대기/운행가능 상태 등에서 차량을 등록하려고 할 때 바로 openUsage()를 호출하지 않고,
-  // 속도기준 서약 모달(isSpeedRuleModalOpen)을 먼저 띄우도록 변경합니다.
-  const handleBadgeClick = (vehicleId: string) => {
-    setActiveVehicleId(vehicleId);
-    const status = getVehicleStatus(vehicleId);
-    if (status.latestUsage && !status.latestUsage.is_parked) {
-      openSettingsModal(status.latestUsage);
-    } else {
-      setSpeedRuleConfirmed(false);
-      setIsSpeedRuleModalOpen(true); // 차량 등록 전 속도 서약 모달 오픈
-    }
-  };
-
-const openSettingsModal = (row: VehicleUsageRow) => {
-  const isRowDriver = row.user_name.replace(/\(동승\)/g, '').trim() === currentName;
-  if (!isAdmin && !isRowDriver) {
-    showCustomAlert('권한 제한', '현재 차량의 운전자 또는 관리자만 주차 완료 및 상태를 설정할 수 있습니다.');
-    return;
-  }
-  setParkingRow(row);
-  setIsParkedCheck(!!row.is_parked);
-  setParkingRemarks(row.parking_remarks || '');
-};
-
-const openDriverChangeModal = (row: VehicleUsageRow) => {
-  if (row.is_parked) {
-    showCustomAlert('운전자 변경 제한', '주차 완료된 차량은 운전자를 변경할 수 없습니다.');
-    return;
-  }
-  if (!currentIsEligible) {
-    showCustomAlert('운전자 변경 제한', '작업용차량운전자교육 이수자만 운전자를 변경할 수 있습니다.');
-    return;
-  }
-  if (!currentUser?.id || !currentName) {
-    showCustomAlert('로그인 정보 확인', '현재 로그인한 사용자 정보를 확인할 수 없습니다. 다시 로그인해 주세요.');
-    return;
-  }
-  if (row.user_id === currentUser.id || row.user_name.replace(/\(동승\)/g, '').trim() === currentName) {
-    showCustomAlert('운전자 변경', '현재 운전자와 다른 교육 이수자가 운전자 변경을 진행해야 합니다.');
-    return;
-  }
-  setDriverChangeRow(row);
-  setDriverChangeForm({
-    driverId: currentUser.id,
-    destination: row.destination || '',
-    purpose: row.purpose || '',
-  });
-};
-
-const saveDriverChange = async (event: React.FormEvent) => {
-  event.preventDefault();
-  if (!driverChangeRow) return;
-  const nextDriver = eligibleDrivers.find(driver => driver.id === currentUser?.id || driver.name.trim() === currentName);
-  if (!currentIsEligible || !nextDriver) {
-    showCustomAlert('운전자 변경 제한', '작업용차량운전자교육 이수자만 운전자를 변경할 수 있습니다.');
-    return;
-  }
-  if (nextDriver.name.trim() === driverChangeRow.user_name.replace(/\(동승\)/g, '').trim()) {
-    showCustomAlert('운전자 변경', '현재 운전자와 다른 인원을 선택해 주세요.');
-    return;
-  }
-  if (!driverChangeForm.destination.trim() || !driverChangeForm.purpose.trim()) {
-    showCustomAlert('입력 확인', '이동 장소와 사용 목적을 모두 입력해 주세요.');
-    return;
-  }
-
-  setSaving(true);
-  try {
-    const { data, error } = await supabase
-      .from('work_vehicle_usage')
-      .update({
-        user_id: nextDriver.id || null,
-        user_name: nextDriver.name.trim(),
-        driver_changed_from: `${driverChangeRow.user_name} -> ${nextDriver.name.trim()}`,
-        destination: driverChangeForm.destination.trim(),
-        purpose: driverChangeForm.purpose.trim(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', driverChangeRow.id)
-      .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at')
-      .single();
-
-    if (error) throw error;
-    setUsageRows(prev => prev.map(row => row.id === driverChangeRow.id ? data as VehicleUsageRow : row));
-    setDriverChangeRow(null);
-    notify(`운전자가 ${nextDriver.name.trim()}님으로 변경되었습니다.`);
-  } catch (error: any) {
-    showCustomAlert('운전자 변경 오류', `운전자 변경에 실패했습니다.\n${error?.message || ''}`);
-  } finally {
-    setSaving(false);
-  }
-};
-
- 
-// 일반 직원 본인 동승 등록 시작
-const handleOpenSelfPassengerModal = (row: VehicleUsageRow) => {
-  
-  if (row.is_parked) {
-    notify('이미 운행이 종료된 차량에는 동승 등록할 수 없습니다.', 'warning');
-    return;
-  }
-
-  const driverName = row.user_name.replace(/\(동승\)/g, '').trim();
-
-  if (driverName === currentName) {
-    notify('본인이 운전자이므로 동승자로 등록할 수 없습니다.', 'warning');
-    return;
-  }
-
-  const existingCompanions = Array.isArray(row.companions)
-    ? row.companions.map(name => String(name).trim())
-    : [];
-
-  if (existingCompanions.includes(currentName.trim())) {
-  showCustomAlert('동승자 등록', '이미 동승자 등록된 인원입니다.');
-  return;
-}
-
-  setSelfPassengerLog(row);
-  setSpeedRuleConfirmed(false);
-  setIsSpeedRuleModalOpen(true);
-};
-
-// 관리자 동승자 추가 / 수정 창 열기
-const handleOpenPassengerModal = (row: VehicleUsageRow) => {
-  
-  setPassengerModalLog(row);
-  setSelectedPassengers(
-    Array.isArray(row.companions) ? row.companions : []
-  );
-};
-
-// 일반 직원 본인 동승 등록 해제
-const handleCancelSelfPassenger = (row: VehicleUsageRow) => {
-  const existingCompanions = Array.isArray(row.companions)
-    ? row.companions
-    : [];
-
-  const myName = currentName.trim();
-
-  if (!existingCompanions.some(name => String(name).trim() === myName)) {
-    showCustomAlert('동승자 등록', '이미 동승자 등록이 해제되었습니다.');
-    return;
-  }
-
-  showCustomConfirm(
-    '동승자 등록 해제',
-    '해당 차량의 동승자 등록을 해제하시겠습니까?',
-    () => {
-      void (async () => {
-        setSaving(true);
-
-        try {
-          const nextCompanions = existingCompanions.filter(
-            name => String(name).trim() !== myName
-          );
-
-          const { error } = await supabase
-            .from('work_vehicle_usage')
-            .update({
-              companions: nextCompanions,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', row.id);
-
-          if (error) throw error;
-
-          setUsageRows(prev =>
-            prev.map(item =>
-              item.id === row.id
-                ? { ...item, companions: nextCompanions }
-                : item
-            )
-          );
-
-          notify('동승자 등록이 해제되었습니다.');
-        } catch (err: any) {
-          showCustomAlert('동승자 해제 오류', err.message);
-        } finally {
-          setSaving(false);
-        }
-      })();
-    }
-  );
-};
-
-// 최근 사용내역에서 본인 동승 등록 서약 확인
-const handleConfirmSelfPassenger = async () => {
-  if (!selfPassengerLog) return;
-
-  setSpeedRuleConfirmed(true);
-  setIsSpeedRuleModalOpen(false);
-  setSaving(true);
-
-  try {
-    const existingCompanions = Array.isArray(selfPassengerLog.companions)
-  ? selfPassengerLog.companions
-  : [];
-
-if (existingCompanions.includes(currentName.trim())) {
-  showCustomAlert('동승자 등록', '이미 동승자 등록된 인원입니다.');
-  return;
-}
-
-    const nextCompanions = [...existingCompanions, currentName];
-
-    const { data, error } = await supabase
-      .from('work_vehicle_usage')
-      .update({
-  companions: nextCompanions,
-  updated_at: new Date().toISOString()
-})
-      .eq('id', selfPassengerLog.id)
-      .select('*')
-      .single();
-
-    if (error) throw error;
-
-    setUsageRows(prev =>
-      prev.map(row =>
-        row.id === selfPassengerLog.id
-         ? { ...row, companions: nextCompanions }
-          : row
-      )
-    );
-
-    setSelfPassengerLog(null);
-    notify('야드 속도 준수 서약 확인 및 동승 등록이 완료되었습니다.');
-  } catch (err: any) {
-    showCustomAlert('동승 등록 오류', err.message);
-  } finally {
-    setSaving(false);
-    setSpeedRuleConfirmed(false);
-  }
-};
-
-  const togglePassenger = (name: string) => {
-    setSelectedPassengers(prev => 
-      prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name]
-    );
-  };
-
-  const handleSavePassengers = async () => {
-    if (!passengerModalLog) return;
-    setSaving(true);
-    try {
-      const { error } = await supabase
-        .from('work_vehicle_usage')
-        .update({ companions: selectedPassengers, updated_at: new Date().toISOString() })
-        .eq('id', passengerModalLog.id);
-      if (error) throw error;
-      
-      setUsageRows(prev => prev.map(r => r.id === passengerModalLog.id ? { ...r, companions: selectedPassengers } : r));
-      setPassengerModalLog(null);
-      notify('동승자가 등록되었습니다.');
-    } catch (err: any) {
-      showCustomAlert('오류', err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // 주차 완료 및 주차 위치/비고 저장
-  const saveParkingOrChangeDriver = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!parkingRow) return;
-    setSaving(true);
-    try {
-      let updatedPurpose = parkingRow.purpose;
-      if (isParkedCheck) {
-        updatedPurpose = updatedPurpose.replace(/\s*\[예약\]/g, '').trim();
-      }
-
-      const patch: Record<string, any> = {
-        is_parked: isParkedCheck,
-        purpose: updatedPurpose,
-        parking_remarks: parkingRemarks.trim() || null,
-        parking_updated_by_id: currentId || null,
-        parking_updated_by_name: currentName || null,
-        updated_at: new Date().toISOString()
-      };
-
-      const { data, error } = await supabase
-        .from('work_vehicle_usage')
-        .update(patch)
-        .eq('id', parkingRow.id)
-        .select('id, vehicle_id, vehicle_number, user_id, user_name, used_at, mileage, destination, purpose, companions, is_business_trip, driver_changed_from, maintenance_start_date, maintenance_end_date, is_parked, parking_remarks, parking_updated_by_id, parking_updated_by_name, speed_rule_confirmed_at, created_at')
-        .single();
-      if (error) throw error;
-
-      setUsageRows(prev => prev.map(row => row.id === parkingRow.id ? data as VehicleUsageRow : row));
-      setParkingRow(null);
-      setParkingRemarks('');
-      notify(isParkedCheck ? '주차 완료 및 위치 비고가 저장되었습니다.' : '차량 상태 설정이 저장되었습니다.');
-    } catch (error: any) {
-      showCustomAlert('저장 오류', `저장에 실패했습니다.\n${error?.message || ''}`);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return <div className="space-y-3 p-2 sm:p-3">
-    {notice && <div role="status" className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${notice.type==='error'?'border-red-200 bg-red-50 text-red-700':notice.type==='warning'?'border-amber-200 bg-amber-50 text-amber-800':'border-emerald-200 bg-emerald-50 text-emerald-700'}`}><span className="whitespace-pre-wrap">{notice.message}</span><button type="button" onClick={()=>setNotice(null)} aria-label="알림 닫기"><X className="h-3.5 w-3.5"/></button></div>}
-    <div className="rounded-xl border border-[#E2E5E9] bg-white p-3 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="text-sm font-bold text-[#243B5A]">차량 관리</h3><p className="mt-0.5 text-[11px] text-[#64748B]">배지를 클릭하여 차량 사용 등록 또는 운전자 인계·주차 처리를 진행할 수 있습니다.</p></div>
-        {isAdmin && <button type="button" onClick={()=>setManagerOpen(true)} className="flex items-center gap-1 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-xs font-bold text-[#243B5A] hover:bg-[#EEF2F7] transition-colors"><Settings className="h-3.5 w-3.5"/> 차량 등록·수정·삭제</button>}
-      </div>
-      
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-        {vehicles.map(vehicle => {
-          const status = getVehicleStatus(vehicle.id);
-          const isSelected = activeVehicleId === vehicle.id;
-          return (
-            <div
-              key={vehicle.id}
-              className={`flex flex-col items-start gap-1.5 rounded-xl border p-2.5 text-left transition-all ${
-                isSelected ? 'border-[#243B5A] bg-[#243B5A] text-white shadow-xs' : 'border-[#E2E5E9] bg-white text-[#1F2937] hover:border-[#243B5A]'
-              }`}
-            >
-              <div className="flex w-full items-center justify-between gap-2">
-                <span className="text-xs font-extrabold cursor-pointer" onClick={() => { setActiveVehicleId(vehicle.id); setSelectedUsageIds([]); }}>{vehicle.vehicle_number}</span>
-                
-                <button
-                  type="button"
-                  onClick={() => handleBadgeClick(vehicle.id)}
-                  className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition hover:opacity-80 shadow-xs ${
-                    isSelected ? 'border-white/30 bg-white/20 text-white' : status.badgeClass
-                  }`}
-                  title="클릭하여 차량 사용 등록 또는 상태 설정"
-                >
-                  {status.label} ⚙️
-                </button>
-              </div>
-              <span className={`w-full truncate text-[11px] font-medium ${isSelected ? 'text-blue-100' : 'text-[#64748B]'}`} onClick={() => { setActiveVehicleId(vehicle.id); setSelectedUsageIds([]); }}>
-                {status.detail}
-              </span>
-
-              {status.latestUsage && !status.latestUsage.is_parked && currentIsEligible && (
-                <button
-                  type="button"
-                  onClick={() => openDriverChangeModal(status.latestUsage as VehicleUsageRow)}
-                  className={`mt-0.5 rounded-full border px-2.5 py-1 text-[10px] font-bold transition-colors ${
-                    isSelected
-                      ? 'border-white/30 bg-white/15 text-white hover:bg-white/25'
-                      : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]'
-                  }`}
-                >
-                  운전자 변경
-                </button>
-              )}
-
-              {(status.label === '운행중' || status.label === '사용예약' || status.label === '정비중' || status.label === '출장중') && (
-                <div className={`mt-0.5 flex w-full flex-wrap items-center gap-1 border-t pt-1.5 text-[10px] ${
-                  isSelected ? 'border-white/15 text-blue-100' : 'border-[#F1F3F5] text-[#64748B]'
-                }`}>
-                  <span className="font-bold">동승자:</span>
-                  {status.companionsInfo.length > 0 ? (
-                    status.companionsInfo.map((c, i) => (
-                      <span key={`${vehicle.id}-comp-${i}`} className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 font-semibold ${isSelected ? 'bg-white/15 text-white' : c.educated ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'}`}>
-                        {c.name}({c.educated ? '교육이수' : '미이수'})
-                      </span>
-                    ))
-                  ) : (
-                    <span>없음</span>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {vehicles.length === 0 && <span className="text-xs text-[#64748B]">등록된 차량이 없습니다.</span>}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E2E5E9]">
-        <button type="button" disabled={!selectedVehicle || saving} onClick={handleOpenVehicleUsage} className="flex items-center gap-1.5 rounded-lg bg-[#243B5A] px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-[#1B2F49]"><Plus className="h-3.5 w-3.5"/> 차량 사용 (운전자/동승자)</button>
-        <span className={`text-[11px] ${currentIsEligible?'text-emerald-700 font-medium':'text-[#64748B]'}`}>{currentIsEligible?'운전교육 이수 확인됨':'교육 미이수자 (동승자 등록 가능)'}</span>
-        <button type="button" onClick={()=>void loadVehicleData()} disabled={loading} className="ml-auto rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8] transition-colors"><span className="inline-flex items-center gap-1"><CalendarIcon className="h-3.5 w-3.5"/> 새로고침</span></button>
-      </div>
+/** 하단 메뉴의 '차량'에서 바로 여는 관리자 차량 화면 */
+export function AdminVehicleManagement({ currentUser }: { currentUser?: { id: string; name: string; role: string } | null }) {
+  return (
+    <div className="p-0">
+      <VehicleManagementEmployee currentUser={currentUser ? { id: currentUser.id, name: currentUser.name, role: currentUser.role } : null} isAdmin />
     </div>
-    
-    <div className="rounded-xl border border-[#E2E5E9] bg-white p-3 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="text-sm font-bold text-[#243B5A]">최근 사용 내역 · 전체 차량</h3><p className="text-[11px] text-[#64748B]">운전자 변경 이력이 있는 경우 기존 운전자와 현재 운전자가 함께 표시됩니다.</p></div>
-        
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-1.5 text-xs font-semibold text-[#243B5A] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={visibleUsage.length > 0 && visibleUsage.every(row => selectedUsageIds.includes(row.id))}
-                onChange={e => setSelectedUsageIds(e.target.checked ? visibleUsage.map(r => r.id) : [])}
-                className="accent-[#243B5A]"
-              />
-              전체 선택
-            </label>
-            <button
-              type="button"
-              onClick={deleteUsageSelected}
-              className="flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> 선택 삭제 ({selectedUsageIds.length})
-            </button>
-            <button
-              type="button"
-              onClick={deleteAllUsage}
-              className="flex items-center gap-1 rounded-lg border border-red-300 bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 transition-colors"
-            >
-              전체 삭제
-            </button>
-          </div>
-        )}
-      </div>
-
-      {loading ? <div className="py-10 text-center text-xs text-[#64748B]">로딩 중...</div> : visibleUsage.length===0 ? <div className="py-10 text-center text-xs text-[#64748B]">사용 이력이 없습니다.</div> :
-        <div className="space-y-2">
-          {visibleUsage.map(row => {
-            const isRowReservation = !row.is_parked && /\[예약\]/.test(row.purpose) && new Date(row.used_at).getTime() > Date.now();
-            const isRowMaintenance = /\[정비\]/.test(row.purpose);
-            const isRowTrip = row.is_business_trip || /\[출장\]/.test(row.purpose);
-            
-            const isRowDriver = row.user_name.replace(/\(동승\)/g, '').trim() === currentName;
-            const isRowCompanionEducated = Array.isArray(row.companions) && row.companions.includes(currentName) && currentIsEligible;
-            const canShowSettings = isAdmin || isRowDriver || isRowCompanionEducated;
-
-            return (
-              <div key={row.id} className="rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3">
-                <div className="flex items-start gap-2">
-                  {isAdmin && (
-                    <input
-                      type="checkbox"
-                      checked={selectedUsageIds.includes(row.id)}
-                      onChange={e => setSelectedUsageIds(prev => e.target.checked ? [...prev, row.id] : prev.filter(id => id !== row.id))}
-                      className="mt-1 accent-[#243B5A]"
-                      aria-label={`${row.user_name} 사용 이력 선택`}
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-[10px] font-bold text-[#243B5A]">{row.vehicle_number}</span>
-                      <span className="text-xs font-bold text-[#243B5A]">
-                        운전자: {row.driver_changed_from ? <span className="text-blue-600 font-extrabold">{row.driver_changed_from} (변경됨)</span> : row.user_name}
-                      </span>
-                      <span className="text-[11px] text-[#64748B]">{new Date(row.used_at).toLocaleString('ko-KR',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>
-                      <span className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                        row.is_parked
-                          ? 'bg-slate-100 text-slate-700'
-                          : isRowMaintenance
-                            ? 'bg-red-100 text-red-700'
-                            : isRowTrip
-                              ? 'bg-purple-100 text-purple-800'
-                              : isRowReservation
-                                ? 'bg-blue-100 text-blue-800'
-                                : 'bg-amber-100 text-amber-800'
-                      }`}>
-                        {row.is_parked ? '주차완료' : isRowMaintenance ? '정비중' : isRowTrip ? '출장중' : isRowReservation ? '사용예약' : '운행중'}
-                      </span>
-                    </div>
-
-                    <div className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
-                      <div><span className="text-[#64748B]">이동장소: </span><span className="font-medium">{row.destination}</span></div>
-                      <div><span className="text-[#64748B]">사용목적: </span><span className="font-medium">{row.purpose}</span></div>
-                      <div className="sm:col-span-2 flex flex-wrap items-center gap-1">
-                        <span className="text-[#64748B]">동승자: </span>
-                        {row.companions && row.companions.length > 0 ? (
-                          row.companions.map((compName, idx) => {
-                            const educated = isPersonEligibleDriver(compName);
-                            return (
-                              <span key={`${row.id}-comp-${idx}`} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${educated ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-600'}`}>
-                                {compName} ({educated ? '교육이수' : '미이수'})
-                              </span>
-                            );
-                          })
-                        ) : (
-                          <span className="font-medium text-[#64748B]">없음</span>
-                        )}
-                      </div>
-                      <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
-                        {row.speed_rule_confirmed_at && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
-                            <CheckCircle2 className="h-3 w-3" /> 속도 준수 서약 확인완료
-                          </span>
-                        )}
-                       {isAdmin ? (
-  <button
-    type="button"
-    onClick={() => handleOpenPassengerModal(row)}
-    className="rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-[10px] font-bold text-[#243B5A]"
-  >
-    동승자 추가 / 수정
-  </button>
-) : (
-  (() => {
-    const isMyCompanion = Array.isArray(row.companions) &&
-      row.companions.some(name => String(name).trim() === currentName.trim());
-
-    return (
-      <button
-        type="button"
-        onClick={() => isMyCompanion
-          ? handleCancelSelfPassenger(row)
-          : handleOpenSelfPassengerModal(row)
-        }
-        disabled={saving}
-        className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-bold ${
-          isMyCompanion
-            ? 'border-red-200 bg-red-50 text-red-700'
-            : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-        }`}
-      >
-        {isMyCompanion ? '동승자 등록 해제' : '동승자 등록'}
-      </button>
-    );
-  })()
-)}
-                      </div>
-                      {(row.maintenance_start_date || row.maintenance_end_date) && <div><span className="text-[#64748B]">기간: </span><span>{row.maintenance_start_date} ~ {row.maintenance_end_date}</span></div>}
-                    </div>
-                    {row.parking_remarks && <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-2 text-xs"><span className="font-bold text-amber-900">주차 위치 / 비고: </span>{row.parking_remarks}</div>}
-                  </div>
-                  
-                  {canShowSettings && (
-                    <button type="button" onClick={() => openSettingsModal(row)} className="shrink-0 rounded-lg border border-[#E2E5E9] bg-white px-2.5 py-2 text-xs font-bold text-[#243B5A] hover:bg-[#F5F6F8]">설정</button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>}
-    </div>
-
-    {passengerModalLog && (
-      <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setPassengerModalLog(null)}>
-        <div role="dialog" aria-modal="true" aria-label="동승자 추가 및 수정" onClick={e => e.stopPropagation()} className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E2E5E9] bg-white p-4 shadow-2xl space-y-3">
-          <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-3">
-            <div><h3 className="text-sm font-bold text-[#243B5A]">동승자 추가 / 수정</h3><p className="mt-1 text-[11px] text-[#64748B]">{passengerModalLog.vehicle_number} · {passengerModalLog.user_name}</p></div>
-            <button type="button" onClick={() => setPassengerModalLog(null)} className="rounded-lg p-1.5 text-[#64748B] hover:bg-slate-100" aria-label="닫기"><X className="h-4 w-4" /></button>
-          </div>
-          <p className="text-xs text-[#64748B]">동승자로 등록할 직원을 선택하세요. 선택을 해제하면 동승자에서 제외됩니다.</p>
-          <div className="max-h-[48dvh] space-y-1 overflow-y-auto rounded-xl border border-[#E2E5E9] p-2">
-            {drivers.filter(person => person.name.trim() && person.name.trim() !== passengerModalLog.user_name.replace(/\(동승\)/g, '').trim()).sort((a,b) => a.name.localeCompare(b.name, 'ko')).map(person => (
-              <label key={person.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-xs hover:bg-slate-50">
-                <input type="checkbox" checked={selectedPassengers.includes(person.name)} onChange={() => togglePassenger(person.name)} className="h-4 w-4 accent-[#243B5A]" />
-                <span className="font-semibold text-[#1F2937]">{person.name}</span>
-                <span className="ml-auto text-[10px] text-[#64748B]">{isPersonEligibleDriver(person.name) ? '운전자 교육이수' : '교육 미이수'}</span>
-              </label>
-            ))}
-            {drivers.length === 0 && <p className="py-5 text-center text-xs text-[#64748B]">직원 목록을 불러오지 못했습니다.</p>}
-          </div>
-          <div className="flex justify-end gap-2 border-t border-[#E2E5E9] pt-3">
-            <button type="button" onClick={() => setPassengerModalLog(null)} className="rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs font-semibold text-[#475569]">취소</button>
-            <button type="button" onClick={() => void handleSavePassengers()} disabled={saving} className="rounded-lg bg-[#243B5A] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{saving ? '저장 중...' : '동승자 저장'}</button>
-          </div>
-        </div>
-      </div>
-    )}
-
-    {managerOpen && isAdmin && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/25 p-4" onClick={()=>setManagerOpen(false)}>
-      <div role="dialog" aria-modal="true" aria-label="차량 관리" onClick={e=>e.stopPropagation()} className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-white p-4 shadow-xl space-y-4">
-        <div className="flex items-center justify-between border-b pb-3"><h3 className="text-sm font-bold text-[#243B5A]">차량 등록 · 관리</h3><button onClick={()=>setManagerOpen(false)}><X className="h-4 w-4"/></button></div>
-        <div className="flex gap-2"><input value={vehicleInput} onChange={e=>setVehicleInput(e.target.value)} placeholder="차량번호" className={inputClass}/><button onClick={()=>void saveVehicle()} className="bg-[#243B5A] text-white px-3 py-2 text-xs rounded-lg font-bold">추가</button></div>
-        <div className="space-y-2">{vehicles.map(v=><div key={v.id} className="flex justify-between items-center border p-2 rounded-lg text-xs"><span>{v.vehicle_number}</span><button onClick={()=>deleteVehicle(v)} className="text-red-600"><Trash2 className="h-3.5 w-3.5"/></button></div>)}</div>
-      </div>
-    </div>}
-
-    {usageModalOpen && vehicles.length > 0 && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/25 p-4" onClick={()=>setUsageModalOpen(false)}>
-      <form onSubmit={saveUsage} onClick={e=>e.stopPropagation()} className="max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border bg-white p-4 shadow-xl text-[#1F2937]">
-        <div className="flex items-center justify-between border-b pb-3">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-bold text-[#243B5A]">차량 사용 등록</h3>
-            {isReservation && (
-              <span className="rounded-full bg-blue-100 text-blue-800 border border-blue-200 px-2 py-0.5 text-[10px] font-bold">
-                사용 예약
-              </span>
-            )}
-          </div>
-          <button type="button" onClick={()=>setUsageModalOpen(false)}><X className="h-4 w-4"/></button>
-        </div>
-
-        
-
-        <div className="space-y-1"><label className="block text-[11px] font-semibold text-[#1F2937]">차량 선택</label>
-          <AppStyledSelect ariaLabel="차량 선택" value={activeVehicleId} onChange={setActiveVehicleId} placeholder="차량 선택" options={vehicles.map(v => ({ value: v.id, label: v.vehicle_number }))} />
-        </div>
-
-        {rideRole === 'COMPANION' && activeOngoingUsageForSelected ? (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs space-y-1">
-            <div className="font-bold text-[#243B5A]">현재 운행 중인 차량에 동승자로 합류합니다</div>
-            <div>운전자: <strong>{activeOngoingUsageForSelected.user_name}</strong> · 목적지: <strong>{activeOngoingUsageForSelected.destination}</strong></div>
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <CalendarDatePicker
-                label="사용 날짜"
-                value={usageForm.used_at ? usageForm.used_at.split('T')[0] : ''}
-                onChange={date => setUsageForm(p => {
-                  const time = p.used_at.split('T')[1] || '09:00';
-                  return { ...p, used_at: date ? `${date}T${time}` : '' };
-                })}
-              />
-              <div className="space-y-1 min-w-0">
-                <label className="block text-[11px] font-semibold text-[#1F2937]">사용 시간</label>
-                <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-                  <CompactTimeSelect
-                    ariaLabel="사용 시간 시"
-                    value={(usageForm.used_at && usageForm.used_at.includes('T') ? usageForm.used_at.split('T')[1] : '09:00').split(':')[0] || '09'}
-                    options={Array.from({ length: 24 }, (_, hour) => String(hour).padStart(2, '0')).map(hour => ({ value: hour, label: `${hour}시` }))}
-                    onChange={hour => setUsageForm(p => {
-                      const date = p.used_at.split('T')[0] || formatDateToYYYYMMDD(new Date());
-                      const currentTime = p.used_at.split('T')[1] || '09:00';
-                      const minute = currentTime.split(':')[1] || '00';
-                      return { ...p, used_at: `${date}T${hour}:${minute}` };
-                    })}
-                  />
-                  <span className="text-sm font-bold text-[#64748B]">:</span>
-                  <CompactTimeSelect
-                    ariaLabel="사용 시간 분"
-                    value={(usageForm.used_at && usageForm.used_at.includes('T') ? usageForm.used_at.split('T')[1] : '09:00').split(':')[1] || '00'}
-                    options={Array.from({ length: 60 }, (_, minute) => String(minute).padStart(2, '0')).map(minute => ({ value: minute, label: `${minute}분` }))}
-                    onChange={minute => setUsageForm(p => {
-                      const date = p.used_at.split('T')[0] || formatDateToYYYYMMDD(new Date());
-                      const currentTime = p.used_at.split('T')[1] || '09:00';
-                      const hour = currentTime.split(':')[0] || '09';
-                      return { ...p, used_at: `${date}T${hour}:${minute}` };
-                    })}
-                  />
-                </div>
-                <p className="text-[10px] text-[#64748B]">기본은 현재 시각입니다.</p>
-              </div>
-            </div>
-
-            <div className="space-y-1"><label className="block text-[11px] font-semibold">운행거리 (km)</label><input type="number" value={usageForm.mileage} onChange={e=>setUsageForm(p=>({...p,mileage:e.target.value}))} placeholder="정비,출장시 필수 입력" className={inputClass}/></div>
-            
-            <div className="space-y-1"><label className="block text-[11px] font-semibold">이동장소</label><input value={usageForm.destination} onChange={e=>setUsageForm(p=>({...p,destination:e.target.value}))} required placeholder="이동장소" className={inputClass}/></div>
-            <div className="space-y-1"><label className="block text-[11px] font-semibold">사용목적</label><input value={usageForm.purpose} onChange={e=>setUsageForm(p=>({...p,purpose:e.target.value}))} required placeholder="사용목적" className={inputClass}/></div>
-
-            <div className="rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3 space-y-2">
-              <span className="text-[11px] font-bold text-[#243B5A]">정비, 출장 선택 후 기간입력</span>
-              <div className="flex gap-4">
-                <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                  <input type="checkbox" checked={usageForm.isMaintenance} onChange={e => setUsageForm(p => ({ ...p, isMaintenance: e.target.checked, isTrip: false }))} className="accent-[#243B5A]" />
-                  정비
-                </label>
-                <label className="flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                  <input type="checkbox" checked={usageForm.isTrip} onChange={e => setUsageForm(p => ({ ...p, isTrip: e.target.checked, isMaintenance: false }))} className="accent-[#243B5A]" />
-                  출장
-                </label>
-              </div>
-
-              {(usageForm.isMaintenance || usageForm.isTrip) && (
-                <div className="grid grid-cols-1 gap-2 pt-2 sm:grid-cols-2 border-t">
-                  <CalendarDatePicker label="시작일" value={usageForm.maintenance_start_date} onChange={v=>setUsageForm(p=>({...p,maintenance_start_date:v}))}/>
-                  <CalendarDatePicker label="종료일" value={usageForm.maintenance_end_date} onChange={v=>setUsageForm(p=>({...p,maintenance_end_date:v}))}/>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        <div className="flex justify-end gap-2 border-t pt-3">
-          <button type="button" onClick={()=>setUsageModalOpen(false)} className="border px-3 py-2 text-xs rounded-lg">취소</button>
-          <button type="submit" disabled={saving} className="bg-[#243B5A] text-white px-4 py-2 text-xs font-bold rounded-lg">{saving ? '저장 중...' : isReservation ? '예약 등록' : '등록'}</button>
-        </div>
-      </form>
-    </div>}
-
-    {parkingRow && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/25 p-4" onClick={()=>setParkingRow(null)}>
-      <form onSubmit={saveParkingOrChangeDriver} onClick={e=>e.stopPropagation()} className="w-full max-w-md space-y-4 rounded-2xl border bg-white p-4 shadow-xl">
-        <div className="flex items-center justify-between border-b pb-3">
-          <div>
-            <h3 className="text-sm font-bold text-[#243B5A]">차량 상태 설정</h3>
-            <p className="text-[11px] text-[#64748B]">{parkingRow.vehicle_number} · 현재 운전자: {parkingRow.user_name}</p>
-          </div>
-          <button type="button" onClick={()=>setParkingRow(null)}><X className="h-4 w-4"/></button>
-        </div>
-
-        <div className="rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-3">
-          <label className="flex items-center gap-2 text-xs font-bold text-[#243B5A] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isParkedCheck}
-              onChange={e => setIsParkedCheck(e.target.checked)}
-              className="h-4 w-4 accent-[#243B5A]"
-            />
-            <span>주차 완료 (체크 시 차량 상태가 '주차완료'로 전환됩니다)</span>
-          </label>
-        </div>
-
-        <div className="space-y-1">
-          <label className="block text-[11px] font-semibold text-[#1F2937]">주차 위치 / 비고</label>
-          <textarea
-            rows={3}
-            value={parkingRemarks}
-            onChange={e=>setParkingRemarks(e.target.value)}
-            placeholder="주차 위치를 작성해주세요 (예: 사무실 앞 주차 / 3도크 안벽 앞)"
-            className="w-full resize-y p-3 border rounded-lg text-xs bg-[#F5F6F8] outline-none focus:border-[#243B5A] focus:bg-white"
-          />
-        </div>
-
-        <div className="flex justify-end gap-2 border-t pt-3">
-          <button type="button" onClick={()=>setParkingRow(null)} className="border px-3 py-2 text-xs rounded-lg">취소</button>
-          <button type="submit" disabled={saving} className="bg-[#243B5A] text-white px-4 py-2 text-xs font-bold rounded-lg">{saving ? '저장 중...' : '설정 저장'}</button>
-        </div>
-      </form>
-    </div>}
-
-    {driverChangeRow && (
-      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setDriverChangeRow(null)}>
-        <form onSubmit={saveDriverChange} onClick={event => event.stopPropagation()} className="w-full max-w-md space-y-4 rounded-2xl border border-[#E2E5E9] bg-white p-4 shadow-2xl">
-          <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-3">
-            <div>
-              <h3 className="text-sm font-bold text-[#243B5A]">운전자 변경</h3>
-              <p className="mt-1 text-[11px] text-[#64748B]">{driverChangeRow.vehicle_number} · 현재 운전자: {driverChangeRow.user_name}</p>
-            </div>
-            <button type="button" onClick={() => setDriverChangeRow(null)} aria-label="닫기" className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F5F6F8]"><X className="h-4 w-4" /></button>
-          </div>
-
-          <div className="space-y-1 rounded-lg border border-emerald-200 bg-emerald-50 p-3">
-            <label className="block text-[11px] font-semibold text-emerald-800">변경 후 운전자</label>
-            <p className="text-sm font-bold text-emerald-900">{currentName}</p>
-            <p className="text-[10px] text-emerald-700">현재 로그인 계정이 새 운전자로 등록됩니다. (운전자교육 이수 확인)</p>
-          </div>
-
-          <div className="space-y-1">
-            <label className="block text-[11px] font-semibold text-[#1F2937]">이동 장소</label>
-            <input
-              type="text"
-              value={driverChangeForm.destination}
-              onChange={event => setDriverChangeForm(prev => ({ ...prev, destination: event.target.value }))}
-              placeholder="이동 장소를 입력해 주세요"
-              className={inputClass}
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="block text-[11px] font-semibold text-[#1F2937]">사용 목적</label>
-            <textarea
-              rows={3}
-              value={driverChangeForm.purpose}
-              onChange={event => setDriverChangeForm(prev => ({ ...prev, purpose: event.target.value }))}
-              placeholder="사용 목적을 입력해 주세요"
-              className="w-full resize-y rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-xs text-[#1F2937] outline-none focus:border-[#243B5A] focus:bg-white"
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-[#E2E5E9] pt-3">
-            <button type="button" onClick={() => setDriverChangeRow(null)} className="rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs font-semibold text-[#475569]">취소</button>
-            <button type="submit" disabled={saving || !currentIsEligible} className="rounded-lg bg-[#243B5A] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{saving ? '저장 중...' : '운전자 변경 저장'}</button>
-          </div>
-        </form>
-      </div>
-    )}
-
-    {isSpeedRuleModalOpen && (
-      <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setIsSpeedRuleModalOpen(false)}>
-        <div className="w-full max-w-xl bg-white rounded-2xl border border-[#E2E5E9] shadow-2xl overflow-hidden p-4 space-y-3" onClick={e => e.stopPropagation()}>
-          <div className="flex items-center justify-between border-b pb-2">
-            <h3 className="text-sm font-bold text-[#243B5A] flex items-center gap-1.5">
-              <AlertTriangle className="h-4 w-4 text-amber-500" /> Yard 구역별 속도기준
-            </h3>
-            <button onClick={() => {
-  setIsSpeedRuleModalOpen(false);
-  setSelfPassengerLog(null);
-}}><X className="h-4 w-4" /></button>
-          </div>
-
-          <div className="rounded-xl border bg-slate-100 overflow-hidden max-h-[50vh] flex items-center justify-center">
-            <img src="/yard_road.png" alt="Yard 제한속도" className="w-full h-auto object-contain" />
-          </div>
-
-          <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-center">
-            <p className="text-xs font-bold text-red-700">속도 및 일반통행 위반 시 절대수칙이 적용됩니다. 확인하셨습니까?</p>
-          </div>
-
-          <div className="flex justify-end gap-2 pt-2 border-t">
-            <button onClick={() => {
-  setIsSpeedRuleModalOpen(false);
-  setSelfPassengerLog(null);
-}}className="px-3 py-1.5 border text-xs rounded-lg">취소</button>
-           <button
-  onClick={() => {
-    if (selfPassengerLog) {
-      void handleConfirmSelfPassenger();
-    } else {
-      handleConfirmSpeedRule();
-    }
-  }}
-  className="px-4 py-1.5 bg-[#243B5A] text-white text-xs font-bold rounded-lg"
->
-  확인
-</button>
-          </div>
-        </div>
-      </div>
-    )}
-  </div>;
+  );
 }
+
 export default function WorkManagement({ currentUser }: { currentUser?: { id: string; name: string; role: string } | null }) {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [vessels, setVessels] = useState<CabinVessel[]>([]);
@@ -1950,7 +897,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [appUsers]);
 
   const [taskTab, setTaskTab] = useState<'DAILY' | 'WEEKLY' | 'CABIN' | 'VEHICLE'>('DAILY');
-  const [dailySubTab, setDailySubTab] = useState<'ACTIVE' | 'OTHER' | 'HISTORY'>('ACTIVE'); 
+  const [dailySubTab, setDailySubTab] = useState<'ACTIVE' | 'OTHER' | 'HISTORY' | 'MINE'>('ACTIVE'); 
   const [cabinSubTab, setCabinSubTab] = useState<string>('ALL');
   const [cabinStatusSubTab, setCabinStatusSubTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
@@ -2038,6 +985,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const statusSafetyConfirmedRef = useRef(false);
   const [taskStatusConsents, setTaskStatusConsents] = useState<TaskStatusConsent[]>([]);
   const [selectedTaskStatusConsents, setSelectedTaskStatusConsents] = useState<TaskStatusConsent[]>([]);
+  // 새로고침 버튼을 누르면 값이 바뀌어 동의 현황도 다시 조회합니다.
+  const [consentRefreshKey, setConsentRefreshKey] = useState(0);
 
   // 목록에서 업무별 전원 동의 현황을 바로 표시
   const renderTaskConsentSummary = useCallback((task: Task) => {
@@ -2073,10 +1022,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [getTaskParticipants, selectedTaskStatusConsents]);
 
   // 목록에 표시되는 전원 동의 대상 업무들의 동의 현황을 한 번에 조회
+  const consentTaskIdsKey = useMemo(() => tasks
+    .filter(item => item.require_all_assignees_consent === true)
+    .map(item => String(item.id))
+    .sort()
+    .join(','), [tasks]);
+
   useEffect(() => {
-    const consentTaskIds = tasks
-      .filter(item => item.require_all_assignees_consent === true)
-      .map(item => item.id);
+    // 업무 상태가 실시간으로 바뀌어도 동의 대상 업무 목록이 같으면 다시 조회하지 않습니다.
+    const consentTaskIds = consentTaskIdsKey ? consentTaskIdsKey.split(',') : [];
 
     if (consentTaskIds.length === 0) {
       setSelectedTaskStatusConsents([]);
@@ -2103,7 +1057,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
     void loadAllTaskConsents();
     return () => { cancelled = true; };
-  }, [tasks]);
+  }, [consentTaskIdsKey, consentRefreshKey]);
 
   useEffect(() => {
     const task = statusChangeModal.task;
@@ -2122,7 +1076,10 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setTaskStatusConsents([]);
         return;
       }
-      setTaskStatusConsents((data || []) as TaskStatusConsent[]);
+      const rows = (data || []) as TaskStatusConsent[];
+      setTaskStatusConsents(rows);
+      // 방금 조회한 최신 동의 내역을 목록 표시에도 반영합니다 (추가 호출 없음).
+      setSelectedTaskStatusConsents(prev => [...prev.filter(row => row.task_id !== task.id), ...rows]);
     };
     void loadConsents();
     return () => { cancelled = true; };
@@ -2178,6 +1135,72 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     cargo_hold: '',
   });
 
+  // ── 비고 전달 / 휴지통 ──
+  const remarkTransferRef = useRef<TransferDraft>(EMPTY_TRANSFER_DRAFT);
+  const [pendingTransfers, setPendingTransfers] = useState<RemarkTransfer[]>([]);
+  const [transferPrompt, setTransferPrompt] = useState<RemarkTransfer[] | null>(null);
+  const answeredTransferIdsRef = useRef<Set<string>>(new Set());
+  const includedDeleteIdsRef = useRef<string[]>([]);
+  const [isTrashOpen, setIsTrashOpen] = useState(false);
+
+  // 비고 저장에 성공한 뒤 호출합니다. 전달할 업무를 고르지 않았으면 아무것도 저장하지 않습니다(비고에만 남음).
+  const flushRemarkTransfer = useCallback(async (task: Task, remarks: string) => {
+    const draft = remarkTransferRef.current;
+    remarkTransferRef.current = EMPTY_TRANSFER_DRAFT;
+    const result = await saveRemarkTransfer(
+      draft,
+      remarks,
+      { id: task.id, title: task.title, category: task.category, cargo_hold: task.cargo_hold },
+      { id: currentUser?.id, name: currentUser?.name },
+    );
+    if (result.error) {
+      showCustomAlert('전달 저장 실패', `비고는 저장되었지만 다음 업무로 전달하지 못했습니다.\n${result.error}`);
+    }
+  }, [currentUser, showCustomAlert]);
+
+  // 새 업무 등록창을 열 때 한 번만 전달 목록을 조회합니다 (관리자만).
+  useEffect(() => {
+    if (!isModalOpen) {
+      setPendingTransfers(prev => (prev.length ? [] : prev));
+      setTransferPrompt(null);
+      includedDeleteIdsRef.current = [];
+      answeredTransferIdsRef.current = new Set();
+      return;
+    }
+    if (editingTask || !isAdmin) return;
+    let cancelled = false;
+    void fetchPendingTransfers().then(list => { if (!cancelled) setPendingTransfers(list); });
+    return () => { cancelled = true; };
+  }, [isModalOpen, editingTask, isAdmin]);
+
+  // 업무명(호선·화물창 포함)이 전달 대상과 맞으면 포함 여부를 묻습니다.
+  useEffect(() => {
+    if (!isModalOpen || editingTask || !isAdmin || formData.task_type === 'CABIN' || transferPrompt) return;
+    if (pendingTransfers.length === 0) return;
+    const matched = matchTransfers(pendingTransfers, formData)
+      .filter(item => !answeredTransferIdsRef.current.has(item.id));
+    if (matched.length > 0) setTransferPrompt(matched);
+  }, [pendingTransfers, formData.title, formData.category, formData.cargo_hold, formData.task_type, isModalOpen, editingTask, isAdmin, transferPrompt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleTransferInclude = (deleteAfter: boolean) => {
+    if (!transferPrompt) return;
+    const items = transferPrompt;
+    const block = formatTransferBlock(items);
+    setFormData(prev => ({
+      ...prev,
+      description: prev.description.trim() ? `${prev.description.trimEnd()}\n\n${block}` : block,
+    }));
+    items.forEach(item => answeredTransferIdsRef.current.add(item.id));
+    if (deleteAfter) includedDeleteIdsRef.current = [...includedDeleteIdsRef.current, ...items.map(item => item.id)];
+    setTransferPrompt(null);
+  };
+
+  const handleTransferSkip = () => {
+    if (!transferPrompt) return;
+    transferPrompt.forEach(item => answeredTransferIdsRef.current.add(item.id));
+    setTransferPrompt(null);
+  };
+
   const [assignedList, setAssignedList] = useState<string[]>([]);
   const [dayWorkerList, setDayWorkerList] = useState<string[]>([]);
   const [nightWorkerList, setNightWorkerList] = useState<string[]>([]);
@@ -2185,11 +1208,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [cabinShiftType, setCabinShiftType] = useState<'2교대' | '3교대'>('2교대');
   const [singleWorkerInput, setSingleWorkerInput] = useState('');
 
+  const lastAppUsersFetchAtRef = useRef(0);
   const fetchAppUsers = useCallback(async () => {
+    lastAppUsersFetchAtRef.current = Date.now();
     try {
-      const { data, error } = await supabase.from('app_users').select('id, name, department, position, job_title, field, phone, work_status');
+      const { data: rows, error } = await supabase.from('app_users').select('id, name, department, position, job_title, field, phone, work_status, is_suspended');
       if (error) throw error;
-      if (data) {
+      if (rows) {
+        // 계정 정지 인원은 인원 수, 배정 목록에서 제외
+        const data = rows.filter((user: any) => !user.is_suspended);
         const today = formatDateToYYYYMMDD(new Date());
         let absenceRows: any[] = [];
         try {
@@ -2200,6 +1227,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           if (statusError) throw statusError;
           absenceRows = statusData || [];
         } catch (statusError) {
+          lastAppUsersFetchAtRef.current = 0; // 실패하면 다음 화면 복귀 때 바로 재시도
           console.warn('날짜별 휴무 조회 실패:', statusError);
         }
 
@@ -2227,6 +1255,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setDepartments(depts);
       }
     } catch (err) {
+      lastAppUsersFetchAtRef.current = 0; // 실패하면 다음 화면 복귀 때 바로 재시도
       console.error('app_users 로드 실패:', err);
     }
   }, []);
@@ -2314,6 +1343,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     return <span className="text-[10px] font-extrabold text-red-600 ml-1">N</span>;
   }, [isTaskNew]);
 
+  // 현재 불러온 업무의 가장 이른 날짜 (더 불러오기를 누르면 앞당겨짐)
+  const tasksLoadedFromRef = useRef<string>(addDaysToDateString(formatDateToYYYYMMDD(new Date()), -TASK_WINDOW_DAYS));
+  const [tasksLoadedFrom, setTasksLoadedFrom] = useState<string>(tasksLoadedFromRef.current);
+  const [isLoadingOlderTasks, setIsLoadingOlderTasks] = useState(false);
+  const tasksRef = useRef<Task[]>([]);
+  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
+  const currentUserNameRef = useRef('');
+  useEffect(() => { currentUserNameRef.current = String(currentUserNameForFetch || '').trim().toLowerCase(); }, [currentUserNameForFetch]);
+
   const fetchTasks = useCallback(async () => {
     if (tasksFetchInFlightRef.current) {
       tasksFetchQueuedRef.current = true;
@@ -2324,22 +1362,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     lastTasksFetchStartedAtRef.current = Date.now();
     setIsLoading(true);
     try {
-      const { data, error } = await supabase.from('tasks').select('id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, created_at, updated_at, completed_by_id, completed_by_name, completed_at, completion_pending_review, photo_paths, require_all_assignees_consent, qr_scan_enabled, latitude, longitude, qr_scanned_at, qr_scanned_by').order('start_date', { ascending: true });
+      const { data, error } = await supabase.from('tasks').select(TASK_SELECT)
+        .or(`start_date.gte.${tasksLoadedFromRef.current},end_date.gte.${tasksLoadedFromRef.current},completion_pending_review.eq.true,and(task_type.eq.CABIN,or(status.is.null,status.neq.COMPLETED))`)
+        .order('start_date', { ascending: true });
       if (error) throw error;
 
       if (data) {
-        const formatted: Task[] = data.map((t: any) => ({
-          ...t,
-          status: t.status || 'PENDING',
-          completion_pending_review: t.completion_pending_review === true,
-          require_all_assignees_consent: t.require_all_assignees_consent === true,
-          qr_scan_enabled: t.qr_scan_enabled === true,
-          assigned_names: Array.isArray(t.assigned_names) ? t.assigned_names : (t.assigned_names ? t.assigned_names.split(',').map((s: string) => s.trim()) : []),
-          day_workers: Array.isArray(t.day_workers) ? t.day_workers : (t.day_workers ? t.day_workers.split(',').map((s: string) => s.trim()) : []),
-          night_workers: Array.isArray(t.night_workers) ? t.night_workers : (t.night_workers ? t.night_workers.split(',').map((s: string) => s.trim()) : []),
-          evening_workers: Array.isArray(t.evening_workers) ? t.evening_workers : (t.evening_workers ? t.evening_workers.split(',').map((s: string) => s.trim()) : []),
-          shift_type: t.shift_type || '2교대',
-        }));
+        const formatted: Task[] = data.map(normalizeTaskRow);
 
         const userKey = currentUserId || currentUserNameForFetch || 'guest';
         const initializedKey = `work_task_n_initialized_${userKey}`;
@@ -2351,13 +1380,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
         // 안전 확인 내역은 모든 직원이 조회할 수 있도록 업무 목록과 함께 읽습니다.
         try {
-          if (formatted.length === 0) {
+          const safetyTaskIds = formatted.filter(task => task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER').map(task => task.id);
+          if (safetyTaskIds.length === 0) {
             setTaskSafetyConfirmations([]);
           } else {
             const { data: safetyRows, error: safetyReadError } = await supabase
               .from('task_safety_confirmations')
               .select('id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at')
-              .in('task_id', formatted.map(task => task.id));
+              .in('task_id', safetyTaskIds);
             if (safetyReadError) throw safetyReadError;
             setTaskSafetyConfirmations((safetyRows || []).map((row: any) => ({
               ...row,
@@ -2419,6 +1449,39 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
   }, [currentUserId, currentUserNameForFetch, isAdmin]);
 
+  // 저장 직후 업무 전체를 다시 조회하지 않고, DB가 돌려준 저장 결과만 목록에 반영합니다.
+  // 결과가 없거나(권한/동시 변경) 이미 전체 조회가 진행 중이면 기존처럼 다시 조회합니다.
+  // [주간 불러오기]로 만든 일일업무의 상태가 바뀌면 같은 주간업무(일자·업무명·호선·화물창 동일)도 똑같이 맞춥니다.
+  const syncWeeklyFromDaily = useCallback(async (task: Task, patch: WeeklyStatusPatch) => {
+    const ids = await syncLinkedWeeklyStatus(supabase, task, patch);
+    if (ids.length === 0) return;
+    setTasks(prev => prev.map(item => ids.includes(item.id) ? ({ ...item, ...patch } as Task) : item));
+  }, []);
+
+  const applySavedTasks = useCallback(async (rows: any[] | null | undefined, expectedCount = 1) => {
+    const saved = (rows || []).filter(row => row?.id);
+    if (saved.length < expectedCount || tasksFetchInFlightRef.current) {
+      await fetchTasks();
+      return;
+    }
+    setTasks(prev => {
+      const merged = new Map<string, Task>(prev.map(task => [task.id, task]));
+      saved.forEach(row => merged.set(row.id, normalizeTaskRow(row)));
+      return Array.from(merged.values())
+        .sort((a, b) => String(a.start_date || '').localeCompare(String(b.start_date || '')));
+    });
+  }, [fetchTasks]);
+
+  // 삭제된 업무만 목록에서 제거합니다. 일부만 삭제됐으면 전체를 다시 조회합니다.
+  const applyDeletedTasks = useCallback(async (rows: any[] | null | undefined, expectedCount: number) => {
+    const deletedIds = new Set((rows || []).map(row => row?.id).filter(Boolean));
+    if (deletedIds.size < expectedCount || tasksFetchInFlightRef.current) {
+      await fetchTasks();
+      return;
+    }
+    setTasks(prev => prev.filter(task => !deletedIds.has(task.id)));
+  }, [fetchTasks]);
+
   const fetchTasksRef = useRef(fetchTasks);
   useEffect(() => {
     fetchTasksRef.current = fetchTasks;
@@ -2473,6 +1536,56 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     );
   }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask, processWorkers, assignedList]);
 
+  // 더 오래된 업무를 필요할 때만 추가로 불러옵니다 (이미 불러온 범위는 다시 조회하지 않음).
+  const loadOlderTasks = useCallback(async (fromDate: string): Promise<Task[]> => {
+    const currentFrom = tasksLoadedFromRef.current;
+    if (fromDate >= currentFrom) return tasksRef.current;
+    setIsLoadingOlderTasks(true);
+    try {
+      const { data, error } = await supabase.from('tasks').select(TASK_SELECT)
+        .or(`start_date.gte.${fromDate},end_date.gte.${fromDate}`)
+        .lt('start_date', currentFrom)
+        .order('start_date', { ascending: true });
+      if (error) throw error;
+      const older = (data || []).map(normalizeTaskRow);
+      const merged = new Map<string, Task>();
+      tasksRef.current.forEach(task => merged.set(task.id, task));
+      older.forEach(task => { if (!merged.has(task.id)) merged.set(task.id, task); });
+      const mergedList = Array.from(merged.values());
+      tasksRef.current = mergedList;
+      setTasks(mergedList);
+      tasksLoadedFromRef.current = fromDate;
+      setTasksLoadedFrom(fromDate);
+
+      // 새로 불러온 업무의 안전 확인 내역도 함께 읽습니다.
+      const safetyIds = older.filter(task => task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER').map(task => task.id);
+      if (safetyIds.length > 0) {
+        try {
+          const { data: safetyRows } = await supabase.from('task_safety_confirmations')
+            .select('id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at')
+            .in('task_id', safetyIds);
+          if (safetyRows && safetyRows.length > 0) {
+            setTaskSafetyConfirmations(prev => [...prev, ...safetyRows.map((row: any) => ({
+              ...row,
+              checked_items: Array.isArray(row.checked_items) ? row.checked_items : [],
+              photo_paths: Array.isArray(row.photo_paths) ? row.photo_paths : [],
+            }))]);
+          }
+        } catch { /* 안전 확인 내역은 없어도 업무 조회에는 영향 없음 */ }
+      }
+      return mergedList;
+    } catch (err: any) {
+      showCustomAlert('이전 업무 조회 실패', `이전 업무를 불러오지 못했습니다.\n${err?.message || ''}`);
+      return tasksRef.current;
+    } finally {
+      setIsLoadingOlderTasks(false);
+    }
+  }, [showCustomAlert]);
+
+  const loadMoreHistory = useCallback((days = 30) => {
+    void loadOlderTasks(addDaysToDateString(tasksLoadedFromRef.current, -days));
+  }, [loadOlderTasks]);
+
   useEffect(() => {
     fetchAppUsers();
     fetchVessels();
@@ -2485,12 +1598,51 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   useEffect(() => {
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+    let absenceTimer: ReturnType<typeof setTimeout> | null = null;
     const channel = supabase
       .channel('public:tasks')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'tasks' },
-        () => {
+        (payload: any) => {
+          const me = currentUserNameRef.current;
+          const involvesMe = (row: any) => !!row && !!me && [row.assigned_names, row.day_workers, row.evening_workers, row.night_workers]
+            .some(list => toNameList(list).some(name => name.trim().toLowerCase() === me));
+
+          // 삭제: 목록에서만 제거 (DB 재조회 없음)
+          if (payload?.eventType === 'DELETE') {
+            const deletedId = payload?.old?.id;
+            if (deletedId) {
+              setTasks(prev => prev.filter(task => task.id !== deletedId));
+              setSelectedTaskIds(prev => prev.filter(id => id !== deletedId));
+              return;
+            }
+          }
+
+          // 추가/수정: 나와 관련된 업무, 야간업무, 정보가 불완전한 경우에는 기존처럼 다시 조회(알림 유지)하고,
+          // 그 외에는 받은 값으로 목록만 갱신해서 DB 호출을 아낍니다.
+          const row = payload?.new;
+          const before = row?.id ? tasksRef.current.find(task => task.id === row.id) : undefined;
+          const needsRefetch = !row?.id || !row.title || row.task_type === 'DAILY_OTHER' || involvesMe(row) || involvesMe(before);
+          if (!needsRefetch) {
+            const normalized = normalizeTaskRow(row);
+            const from = tasksLoadedFromRef.current;
+            const inWindow = (row.start_date || '') >= from || (row.end_date || '') >= from || row.completion_pending_review === true ||
+              (row.task_type === 'CABIN' && row.status !== 'COMPLETED');
+            setTasks(prev => {
+              const index = prev.findIndex(task => task.id === row.id);
+              if (index >= 0) {
+                const patch: any = {};
+                Object.keys(row).forEach(key => { patch[key] = (normalized as any)[key]; });
+                const next = [...prev];
+                next[index] = { ...prev[index], ...patch };
+                return next;
+              }
+              return inWindow ? [...prev, normalized] : prev;
+            });
+            return;
+          }
+
           const eventAt = Date.now();
           if (refreshTimer) clearTimeout(refreshTimer);
           refreshTimer = setTimeout(() => {
@@ -2504,19 +1656,30 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         'postgres_changes',
         { event: '*', schema: 'public', table: 'user_day_status' },
         () => {
-          void fetchAppUsers();
+          // 여러 날짜를 한꺼번에 저장하면 날짜 수만큼 알림이 오므로 한 번으로 묶습니다.
+          // 화면이 가려져 있으면 조회하지 않고, 돌아왔을 때 조회하도록 표시만 합니다.
+          lastAppUsersFetchAtRef.current = 0;
+          if (absenceTimer) clearTimeout(absenceTimer);
+          absenceTimer = setTimeout(() => {
+            absenceTimer = null;
+            if (document.visibilityState === 'visible') void fetchAppUsers();
+          }, 500);
         }
       )
       .subscribe();
 
     const refreshAbsencesWhenVisible = () => {
-      if (document.visibilityState === 'visible') void fetchAppUsers();
+      if (document.visibilityState !== 'visible') return;
+      // focus와 visibilitychange가 연달아 발생해도 한 번만, 그리고 5분에 한 번만 다시 조회합니다.
+      if (Date.now() - lastAppUsersFetchAtRef.current < APP_USERS_REFRESH_MS) return;
+      void fetchAppUsers();
     };
     window.addEventListener('focus', refreshAbsencesWhenVisible);
     document.addEventListener('visibilitychange', refreshAbsencesWhenVisible);
 
     return () => {
       if (refreshTimer) clearTimeout(refreshTimer);
+      if (absenceTimer) clearTimeout(absenceTimer);
       window.removeEventListener('focus', refreshAbsencesWhenVisible);
       document.removeEventListener('visibilitychange', refreshAbsencesWhenVisible);
       supabase.removeChannel(channel as any);
@@ -2805,6 +1968,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       const previousRemarks = task.remarks || '';
       const nextRemarks = remarks || '';
       if (previousRemarks === nextRemarks) {
+        const draft = remarkTransferRef.current;
+        if (draft.enabled && draft.titles.length > 0 && nextRemarks.trim()) {
+          void flushRemarkTransfer(task, nextRemarks);
+          setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
+          showCustomAlert('전달 완료', '비고를 다음 업무로 전달했습니다.');
+          return;
+        }
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
         return;
       }
@@ -2824,6 +1994,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           ? { ...item, remarks: nextRemarks, remarks_edited_at: data.remarks_edited_at || remarksEditedAt }
           : item));
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
+        void flushRemarkTransfer(task, nextRemarks);
         showCustomAlert('저장 완료', '비고가 수정되었습니다. 완료이력은 그대로 유지됩니다.');
       } catch (err: any) {
         showCustomAlert('오류', `비고 수정 실패: ${err.message}`);
@@ -2857,7 +2028,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         return;
       }
       try {
-        const { error: remarksError } = await supabase.from('tasks').update({
+        const { data: savedRow, error: remarksError } = await supabase.from('tasks').update({
           status: 'COMPLETED',
           remarks,
           completion_pending_review: true,
@@ -2868,7 +2039,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           longitude: pendingGpsData.lon,
           qr_scanned_at: new Date().toISOString(),
           qr_scanned_by: currentUser?.name || null,
-        }).eq('id', task.id).eq('status', 'IN_PROGRESS');
+        }).eq('id', task.id).eq('status', 'IN_PROGRESS').select(TASK_SELECT).maybeSingle();
         if (remarksError) throw remarksError;
         setTasks(prev => prev.map(item => item.id === task.id ? {
           ...item, status: 'COMPLETED', remarks, completion_pending_review: true,
@@ -2879,7 +2050,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setPendingGpsData(null);
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
         setSelectedTaskIds([]);
-        await fetchTasks();
+        await applySavedTasks([savedRow]);
+        void flushRemarkTransfer(task, remarks);
         showCustomAlert('저장 완료', '종료 QR 동의와 비고가 저장되었습니다.');
       } catch (err: any) {
         showCustomAlert('저장 오류', `종료 QR 동의는 등록되었으나 비고 저장에 실패했습니다: ${err.message}`);
@@ -2963,13 +2135,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         // 종료 QR 스캔으로 이미 본인 동의가 등록된 경우, 비고도 함께 저장하고 창을 닫습니다.
         if (isQrFinishScan) {
           try {
-            const { error: remarksError } = await supabase.from('tasks').update({ remarks }).eq('id', task.id);
+            const { data: savedRow, error: remarksError } = await supabase.from('tasks').update({ remarks }).eq('id', task.id)
+              .select(TASK_SELECT).maybeSingle();
             if (remarksError) throw remarksError;
             setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks } : item));
             setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
             setPendingGpsData(null);
             setSelectedTaskIds([]);
-            await fetchTasks();
+            await applySavedTasks([savedRow]);
+            void flushRemarkTransfer(task, remarks);
             showCustomAlert(
               'QR 동의 및 비고 저장 완료',
               `${currentParticipant.name}님 종료 QR 동의와 비고가 저장되었습니다.\n현재 ${participants.length - missingNames.length}/${participants.length}명 동의\n미동의: ${missingNames.join(', ')}`
@@ -3010,7 +2184,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           .update(statusPayload)
           .eq('id', task.id)
           .eq('status', task.status)
-          .select('id')
+          .select(TASK_SELECT)
           .maybeSingle();
         if (statusError) throw statusError;
         if (!updatedTask) {
@@ -3028,7 +2202,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setSelectedTaskStatusConsents(prev => prev.filter(row => row.task_id !== task.id));
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
         setSelectedTaskIds([]);
-        await fetchTasks();
+        await applySavedTasks([updatedTask]);
+        void syncWeeklyFromDaily(task, { status: nextStatus });
+        void flushRemarkTransfer(task, remarks);
         showCustomAlert(
           nextStatus === 'COMPLETED' && (task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER')
             ? '완료 확인 대기'
@@ -3045,7 +2221,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
    if ((task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER') && nextStatus === 'COMPLETED') {
       try {
-        const { error } = await supabase.from('tasks').update({
+        const { data: savedRow, error } = await supabase.from('tasks').update({
           status: 'COMPLETED',
           remarks,
           ...(pendingGpsData ? {
@@ -3058,7 +2234,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           completed_by_id: null,
           completed_by_name: null,
           completed_at: null,
-        }).eq('id', task.id);
+        }).eq('id', task.id).select(TASK_SELECT).maybeSingle();
         if (error) throw error;
         if (pendingGpsData && task.qr_scan_enabled === true) {
           const { error: scanRecordError } = await supabase.from('task_qr_scan_records').upsert({
@@ -3071,7 +2247,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setPendingGpsData(null);
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
         setSelectedTaskIds([]);
-        await fetchTasks();
+        await applySavedTasks([savedRow]);
+        void syncWeeklyFromDaily(task, { status: 'COMPLETED' });
+        void flushRemarkTransfer(task, remarks);
         showCustomAlert('완료 확인 대기', '업무가 완료 확인 대기 상태로 저장되었습니다. 관리자 최종 확인 후 완료이력으로 이동됩니다.');
       } catch (err: any) {
         showCustomAlert('오류', `완료 상태 저장 실패: ${err.message}`);
@@ -3084,7 +2262,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       : item));
 
     try {
-      const { error } = await supabase.from('tasks').update({
+      const { data: savedRow, error } = await supabase.from('tasks').update({
         status: nextStatus,
         remarks,
         ...(pendingGpsData ? {
@@ -3094,7 +2272,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           qr_scanned_by: currentUser?.name || null,
         } : {}),
         ...((task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER') ? { completion_pending_review: false } : {}),
-      }).eq('id', task.id);
+      }).eq('id', task.id).select(TASK_SELECT).maybeSingle();
       if (error) throw error;
       if (pendingGpsData && task.qr_scan_enabled === true) {
         const { error: scanRecordError } = await supabase.from('task_qr_scan_records').upsert({
@@ -3106,14 +2284,17 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       }
       setPendingGpsData(null);
       setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
-      await fetchTasks();
+      await applySavedTasks([savedRow]);
+      void syncWeeklyFromDaily(task, { status: nextStatus });
+      void flushRemarkTransfer(task, remarks);
       showCustomAlert('성공', '업무 상태 및 비고란이 업데이트 되었습니다.');
     } catch (err: any) {
       showCustomAlert('오류', `상태 변경 실패: ${err.message}`);
     }
   }, [
     statusChangeModal, canModifyTaskStatus, getTaskParticipants, taskStatusConsents,
-    currentUser, fetchTasks, showCustomAlert, pendingGpsData,
+    currentUser, fetchTasks, applySavedTasks, showCustomAlert, pendingGpsData, flushRemarkTransfer,
+    syncWeeklyFromDaily,
   ]);
 
   const renderStatusBadge = useCallback((task: Task) => {
@@ -3239,8 +2420,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     return null;
   }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask]);
 
-  const handleAddWorkerSingle = useCallback((target: 'ASSIGNED' | 'DAY' | 'EVENING' | 'NIGHT') => {
-    const names = Array.from(new Set(singleWorkerInput.split(',').map(name => name.trim()).filter(Boolean)));
+  const handleAddWorkerSingle = useCallback((target: 'ASSIGNED' | 'DAY' | 'EVENING' | 'NIGHT', override?: string) => {
+    const names = Array.from(new Set((override ?? singleWorkerInput).split(',').map(name => name.trim()).filter(Boolean)));
     if (names.length === 0) return;
 
     const accepted: string[] = [];
@@ -3461,17 +2642,34 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         }
 
         let savedTaskId = editingTask?.id || null;
+        let savedRow: any = null;
         let consentResetWarning = '';
         if (editingTask) {
-          const { error } = await supabase.from('tasks').update(savePayload).eq('id', editingTask.id);
+          const { data, error } = await supabase.from('tasks').update(savePayload).eq('id', editingTask.id)
+            .select(TASK_SELECT).maybeSingle();
           if (error) throw error;
-        } else if (formData.task_type === 'DAILY' && selectedPhotoFiles.length > 0) {
-          const { data, error } = await supabase.from('tasks').insert([savePayload]).select('id').single();
-          if (error) throw error;
-          savedTaskId = data.id;
+          savedRow = data;
         } else {
-          const { error } = await supabase.from('tasks').insert([savePayload]);
+          const { data, error } = await supabase.from('tasks').insert([savePayload]).select(TASK_SELECT).single();
           if (error) throw error;
+          savedRow = data;
+          savedTaskId = savedRow.id;
+        }
+
+        // 업무 내용에 포함하고 '삭제'를 선택한 전달 메모는 저장에 성공한 뒤에만 지웁니다 (용량 절약).
+        if (!editingTask && includedDeleteIdsRef.current.length > 0) {
+          const { error: transferDeleteError } = await supabase.from('remark_transfers').delete().in('id', includedDeleteIdsRef.current);
+          if (transferDeleteError) console.warn('전달 메모 삭제 실패:', transferDeleteError.message);
+          includedDeleteIdsRef.current = [];
+        }
+
+        if (savedTaskId) {
+          notifyTaskPush({
+            kind: 'TASK',
+            action: editingTask ? 'updated' : 'created',
+            taskId: savedTaskId,
+            previousNames: taskAssigneeNames(editingTask),
+          });
         }
 
         if (
@@ -3484,11 +2682,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             .delete().eq('task_id', savedTaskId);
           if (resetConsentError) {
             consentResetWarning = `업무는 저장되었지만 기존 상태 동의 기록을 초기화하지 못했습니다: ${resetConsentError.message}`;
+          } else {
+            setSelectedTaskStatusConsents(prev => prev.filter(row => row.task_id !== savedTaskId));
           }
         }
 
         let photoSaveWarning = consentResetWarning;
-        if (formData.task_type === 'DAILY' && savedTaskId) {
+        // 사진을 추가하거나 뺀 경우에만 사진 경로를 저장합니다 (변경이 없으면 추가 호출 없음).
+        const removedPaths = (editingTask?.photo_paths || []).filter(path => !keptExistingPhotoPaths.includes(path));
+        if (formData.task_type === 'DAILY' && savedTaskId && (selectedPhotoFiles.length > 0 || removedPaths.length > 0)) {
           const uploadedPaths: string[] = [];
           try {
             for (const photo of selectedPhotoFiles) {
@@ -3503,8 +2705,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             const { error: pathError } = await supabase.from('tasks')
               .update({ photo_paths: nextPhotoPaths }).eq('id', savedTaskId);
             if (pathError) throw pathError;
+            if (savedRow) savedRow = { ...savedRow, photo_paths: nextPhotoPaths };
 
-            const removedPaths = (editingTask?.photo_paths || []).filter(path => !keptExistingPhotoPaths.includes(path));
             if (removedPaths.length > 0) {
               const { error: removeError } = await (supabase.storage
                 .from('daily-work-photos') as any)
@@ -3526,7 +2728,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setKeptExistingPhotoPaths([]);
         setIsModalOpen(false);
         setSelectedTaskIds([]);
-        await fetchTasks();
+        await applySavedTasks([savedRow]);
         showCustomAlert(photoSaveWarning ? '저장 확인' : '성공', photoSaveWarning || '업무가 정상적으로 저장되었습니다.');
       } catch (err: any) {
         showCustomAlert('오류', `저장 중 오류: ${err.message}`);
@@ -3576,7 +2778,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [
     isAdmin, canManageTask, currentUser, formData, editingTask,
     dayWorkerList, eveningWorkerList, nightWorkerList, cabinShiftType,
-    assignedList, appUsers, tasks, fetchTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent, qrScanEnabled,
+    assignedList, appUsers, tasks, applySavedTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent, qrScanEnabled,
   ]);
 
   const handleFinalizeDailyTask = useCallback((task: Task) => {
@@ -3595,7 +2797,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       '업무 내용을 확인하셨습니까? 관리자 확인 처리하면 완료이력에 기록됩니다.',
       async () => {
         try {
-          const { error } = await supabase.from('tasks').update({
+          const { data: finalizedRow, error } = await supabase.from('tasks').update({
             status: 'COMPLETED',
             completion_pending_review: false,
             completed_by_id: currentUser?.id || null,
@@ -3606,8 +2808,17 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             longitude: null,
             qr_scanned_at: null,
             qr_scanned_by: null,
-          }).eq('id', task.id).eq('completion_pending_review', true);
+          }).eq('id', task.id).eq('completion_pending_review', true).select(TASK_SELECT).maybeSingle();
           if (error) throw error;
+          let savedRow: any = finalizedRow;
+          if (finalizedRow) {
+            void syncWeeklyFromDaily(task, {
+              status: 'COMPLETED',
+              completed_by_id: finalizedRow.completed_by_id ?? currentUser?.id ?? null,
+              completed_by_name: finalizedRow.completed_by_name ?? currentUser?.name ?? null,
+              completed_at: finalizedRow.completed_at ?? new Date().toISOString(),
+            });
+          }
 
           // 관리자 최종 확인 시 직원별 QR 좌표 기록도 DB에서 삭제합니다.
           const { error: qrRecordDeleteError } = await supabase.from('task_qr_scan_records')
@@ -3631,6 +2842,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
               if (clearPathError) {
                 photoDeleteFailed = true;
                 console.warn('업무 사진 경로 정리 실패:', task.id, clearPathError.message);
+              } else if (savedRow) {
+                savedRow = { ...savedRow, photo_paths: [] };
               }
             }
           }
@@ -3660,11 +2873,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             if (safetyRowsDeleteError) {
               safetyCleanupFailed = true;
               console.warn('관리자 최종 확인 후 안전 확인 기록 삭제 실패:', task.id, safetyRowsDeleteError.message);
+            } else {
+              setTaskSafetyConfirmations(prev => prev.filter(row => row.task_id !== task.id));
             }
           }
 
           setSelectedTaskIds([]);
-          await fetchTasks();
+          await applySavedTasks([savedRow]);
           showCustomAlert(
             '완료',
             photoDeleteFailed || safetyCleanupFailed || qrRecordDeleteFailed
@@ -3676,22 +2891,36 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         }
       }
     );
-  }, [isAdmin, currentUser, showCustomAlert, showCustomConfirm, fetchTasks]);
+  }, [isAdmin, currentUser, showCustomAlert, showCustomConfirm, applySavedTasks, syncWeeklyFromDaily]);
 
   const handleDeleteTask = useCallback(async (id: string) => {
     const targetTask = tasks.find((task) => task.id === id);
     if (!targetTask || !canManageTask(targetTask)) { showCustomAlert('권한 제한', '야간업무진행는 작성자 본인과 관리자만 삭제할 수 있습니다.'); return; }
-    showCustomConfirm('업무 삭제', '해당 항목을 정말로 삭제하시겠습니까?', async () => {
-      const { error } = await supabase.from('tasks').delete().eq('id', id);
+    const hasRemarks = Boolean((targetTask.remarks || '').trim());
+    showCustomConfirm(
+      '업무 삭제',
+      `해당 항목을 정말로 삭제하시겠습니까?${hasRemarks ? '\n\n※ 이 업무에는 작성된 비고가 있습니다.' : ''}\n\n삭제한 업무는 휴지통에서 ${TRASH_KEEP_DAYS}일 동안 복원할 수 있습니다.`,
+      async () => {
+      const trashError = await snapshotTasksToTrash([targetTask], currentUser?.name || '', TASK_COLUMNS);
+      const { data: deletedRows, error } = await supabase.from('tasks').delete().eq('id', id).select('id');
       if (!error) {
+        if (isAdmin && deletedRows?.length) {
+          notifyTaskPush({ kind: 'TASK_DELETED', taskId: targetTask.id, title: targetTask.title, date: targetTask.start_date, timeSlot: targetTask.time_slot, names: taskAssigneeNames(targetTask) });
+        }
         setSelectedTaskIds((prev) => prev.filter((selectedId) => selectedId !== id));
-        fetchTasks();
-        showCustomAlert('삭제 완료', '성공적으로 삭제되었습니다.');
+        void applyDeletedTasks(deletedRows, 1);
+        showCustomAlert(
+          '삭제 완료',
+          trashError
+            ? `삭제되었지만 휴지통 보관에 실패해 복원할 수 없습니다.\n(${trashError})`
+            : '삭제되었습니다. 휴지통에서 복원할 수 있습니다.'
+        );
       } else {
+        if (!trashError) await supabase.from('task_trash').delete().eq('original_id', id);
         showCustomAlert('오류', `삭제 실패: ${error.message}`);
       }
     });
-  }, [tasks, canManageTask, showCustomConfirm, fetchTasks, showCustomAlert]);
+  }, [tasks, canManageTask, showCustomConfirm, applyDeletedTasks, showCustomAlert, isAdmin, currentUser]);
 
   const handleImportWeeklyToDaily = useCallback(async () => {
     if (!isAdmin) {
@@ -3717,18 +2946,18 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         cargo_hold: wt.cargo_hold || null,
       }));
 
-      const { error } = await supabase.from('tasks').insert(newDailyInserts);
+      const { data: insertedRows, error } = await supabase.from('tasks').insert(newDailyInserts).select(TASK_SELECT);
       if (error) throw error;
       setIsWeeklyImportModalOpen(false);
       setSelectedWeeklyIdsToImport([]);
       setTaskTab('DAILY');
       setDailySubTab('ACTIVE');
-      fetchTasks();
+      void applySavedTasks(insertedRows, newDailyInserts.length);
       showCustomAlert('성공', `${importTargetDate} 일자로 선택한 주간업무가 일일업무로 등록되었습니다.`);
     } catch (err: any) {
       showCustomAlert('오류', `불러오기 실패: ${err.message}`);
     }
-  }, [isAdmin, selectedWeeklyIdsToImport, tasks, importTargetDate, fetchTasks, showCustomAlert]);
+  }, [isAdmin, selectedWeeklyIdsToImport, tasks, importTargetDate, applySavedTasks, showCustomAlert]);
 
   const handleExportDailyHistoryExcel = useCallback(async () => {
     if (!isAdmin) { showCustomAlert('권한 제한', '관리자만 엑셀 다운로드를 할 수 있습니다.'); return; }
@@ -3805,7 +3034,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     const month = parseInt(monthStr, 10);
     const firstDayOfMonth = new Date(year, month - 1, 1);
     const lastDayOfMonth = new Date(year, month, 0);
-    const monthlyWeeklyTasks = tasks.filter((task) => {
+    // 선택한 달이 아직 불러오지 않은 기간이면 먼저 해당 기간을 조회
+    const exportSourceTasks = await loadOlderTasks(`${yearStr}-${monthStr}-01`);
+    const monthlyWeeklyTasks = exportSourceTasks.filter((task) => {
       if (task.task_type !== 'WEEKLY') return false;
       const date = new Date(`${task.start_date}T00:00:00`);
       return date.getFullYear() === year && date.getMonth() + 1 === month;
@@ -3882,7 +3113,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     anchor.click();
     URL.revokeObjectURL(url);
     if (showMessage) showCustomAlert('엑셀 다운로드', `${year}년 ${month}월 업무 달력이 엑셀 파일로 추출되었습니다.`);
-  }, [isAdmin, selectedExportMonth, tasks, showCustomAlert]);
+  }, [isAdmin, selectedExportMonth, tasks, showCustomAlert, loadOlderTasks]);
 
   const handleRequestMonthlyWeeklyDelete = useCallback(() => {
     if (!isAdmin) { showCustomAlert('권한 제한', '관리자만 업무를 삭제할 수 있습니다.'); return; }
@@ -3930,6 +3161,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       };
     });
   }, [currentWeekMonday]);
+
+  // 주간업무 화면에서 아직 불러오지 않은 지난 주로 이동하면 그 주 업무만 추가로 조회
+  useEffect(() => {
+    if (taskTab !== 'WEEKLY') return;
+    const mondayKey = formatDateToYYYYMMDD(currentWeekMonday);
+    if (mondayKey < tasksLoadedFromRef.current) void loadOlderTasks(mondayKey);
+  }, [taskTab, currentWeekMonday, loadOlderTasks]);
 
   const changeWeek = useCallback((direction: 'prev' | 'next') => {
     const newMonday = new Date(currentWeekMonday);
@@ -4080,153 +3318,357 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     if (!isAdmin) { showCustomAlert('권한 제한', '관리자만 업무를 삭제할 수 있습니다.'); return; }
     const ids = selectedTaskIds.filter((id) => filteredTasks.some((task) => task.id === id));
     if (ids.length === 0) { showCustomAlert('선택 항목 없음', '삭제할 업무를 먼저 선택해 주세요.'); return; }
-    showCustomConfirm('일괄 삭제', `선택한 ${ids.length}개 업무를 삭제하시겠습니까?`, async () => {
-      const { error } = await supabase.from('tasks').delete().in('id', ids);
+    showCustomConfirm('일괄 삭제', `선택한 ${ids.length}개 업무를 삭제하시겠습니까?\n\n삭제한 업무는 휴지통에서 ${TRASH_KEEP_DAYS}일 동안 복원할 수 있습니다.`, async () => {
+      const trashError = await snapshotTasksToTrash(filteredTasks.filter((task) => ids.includes(task.id)), currentUser?.name || '', TASK_COLUMNS);
+      const { data: deletedRows, error } = await supabase.from('tasks').delete().in('id', ids).select('id');
       if (error) {
+        if (!trashError) await supabase.from('task_trash').delete().in('original_id', ids);
         showCustomAlert('오류', `일괄 삭제 실패: ${error.message}`);
         return;
       }
       setSelectedTaskIds((prev) => prev.filter((id) => !ids.includes(id)));
-      await fetchTasks();
-      showCustomAlert('삭제 완료', `선택한 ${ids.length}개 업무가 삭제되었습니다.`);
+      const deletedIdSet = new Set((deletedRows || []).map((row: { id: string }) => row.id));
+      filteredTasks
+        .filter((task) => deletedIdSet.has(task.id) && taskAssigneeNames(task).length > 0)
+        .slice(0, 20)
+        .forEach((task) => notifyTaskPush({ kind: 'TASK_DELETED', taskId: task.id, title: task.title, date: task.start_date, timeSlot: task.time_slot, names: taskAssigneeNames(task) }));
+      await applyDeletedTasks(deletedRows, ids.length);
+      showCustomAlert(
+        '삭제 완료',
+        trashError
+          ? `선택한 ${ids.length}개 업무가 삭제되었지만 휴지통 보관에 실패해 복원할 수 없습니다.\n(${trashError})`
+          : `선택한 ${ids.length}개 업무가 삭제되었습니다. 휴지통에서 복원할 수 있습니다.`
+      );
     });
-  }, [isAdmin, selectedTaskIds, filteredTasks, showCustomAlert, showCustomConfirm, fetchTasks]);
+  }, [isAdmin, selectedTaskIds, filteredTasks, showCustomAlert, showCustomConfirm, applyDeletedTasks, currentUser]);
+
+  // ── 업무명/화물창 칩: DB(task_chip_options)에 저장된 목록 (없으면 기본값) ──
+  type ChipKind = 'cargo_hold' | 'title' | 'cabin_title' | 'hidden_recent';
+  type ChipRow = { id: string; kind: ChipKind; label: string; sort_order: number };
+  const CHIP_SEED = '__seeded__';
+  const [chipRows, setChipRows] = useState<ChipRow[]>([]);
+  const [chipsLoaded, setChipsLoaded] = useState(false);
+  const [chipTableReady, setChipTableReady] = useState(false);
+  const [chipTableError, setChipTableError] = useState('');
+
+  useEffect(() => {
+    if (!isModalOpen || chipsLoaded) return;
+    (async () => {
+      try {
+        const { data, error } = await supabase.from('task_chip_options').select('id, kind, label, sort_order').order('sort_order', { ascending: true });
+        if (error) throw error;
+        setChipRows((data || []) as ChipRow[]);
+        setChipTableReady(true);
+      } catch (error: any) {
+        setChipTableReady(false); // 테이블이 없으면 기본값만 사용
+        setChipTableError(String(error?.message || error?.code || ''));
+      } finally {
+        setChipsLoaded(true);
+      }
+    })();
+  }, [isModalOpen, chipsLoaded]);
+
+  const chipList = (kind: ChipKind, defaults: string[]) => {
+    const rows = chipRows.filter(r => r.kind === kind);
+    if (rows.length === 0) return defaults;
+    return rows.filter(r => r.label !== CHIP_SEED).sort((a, b) => a.sort_order - b.sort_order).map(r => r.label);
+  };
+  // 테이블을 나중에 만든 경우에도 새로고침 없이 다시 확인해 봅니다. 실패하면 실제 오류 내용을 보여줍니다.
+  const ensureChipTable = async (): Promise<boolean> => {
+    if (chipTableReady) return true;
+    try {
+      const { data, error } = await supabase.from('task_chip_options').select('id, kind, label, sort_order').order('sort_order', { ascending: true });
+      if (error) throw error;
+      setChipRows((data || []) as ChipRow[]);
+      setChipTableReady(true);
+      setChipTableError('');
+      return true;
+    } catch (error: any) {
+      const detail = String(error?.message || error?.code || chipTableError || '알 수 없는 오류');
+      setChipTableError(detail);
+      showCustomAlert('칩 저장 불가', `task_chip_options 테이블을 사용할 수 없습니다.\n\n오류: ${detail}\n\nSQL 실행 후에도 같은 오류면 SQL 마지막 줄(스키마 새로고침)을 실행해 주세요.`);
+      return false;
+    }
+  };
+
+  const addChip = async (kind: ChipKind, defaults: string[], raw: string) => {
+    const label = raw.trim();
+    if (!label) return;
+    if (!(await ensureChipTable())) return;
+    if (chipList(kind, defaults).includes(label)) return;
+    const kindRows = chipRows.filter(r => r.kind === kind);
+    const seeds = kindRows.length === 0 ? [CHIP_SEED, ...defaults] : [];
+    const startOrder = kindRows.reduce((max, r) => Math.max(max, r.sort_order), -1) + 1;
+    const payload = [...seeds, label].map((l, i) => ({ kind, label: l, sort_order: startOrder + i }));
+    const { data, error } = await supabase.from('task_chip_options').insert(payload).select('id, kind, label, sort_order');
+    if (error) { showCustomAlert('칩 저장 오류', error.message); return; }
+    setChipRows(prev => [...prev, ...((data || []) as ChipRow[])]);
+  };
+
+  const removeChip = async (kind: ChipKind, defaults: string[], label: string) => {
+    if (!(await ensureChipTable())) return;
+    const kindRows = chipRows.filter(r => r.kind === kind);
+    if (kindRows.length === 0) {
+      // 처음 편집하는 경우: 기본 목록에서 해당 칩만 뺀 채로 저장
+      const payload = [CHIP_SEED, ...defaults.filter(d => d !== label)].map((l, i) => ({ kind, label: l, sort_order: i }));
+      const { data, error } = await supabase.from('task_chip_options').insert(payload).select('id, kind, label, sort_order');
+      if (error) { showCustomAlert('칩 저장 오류', error.message); return; }
+      setChipRows(prev => [...prev, ...((data || []) as ChipRow[])]);
+      return;
+    }
+    const target = kindRows.find(r => r.label === label);
+    if (!target) return;
+    const { error } = await supabase.from('task_chip_options').delete().eq('id', target.id);
+    if (error) { showCustomAlert('칩 삭제 오류', error.message); return; }
+    setChipRows(prev => prev.filter(r => r.id !== target.id));
+  };
+
+  const titleKind: ChipKind = formData.task_type === 'CABIN' ? 'cabin_title' : 'title';
+  const titleDefaults = formData.task_type === 'CABIN' ? DEFAULT_CABIN_TITLES : DEFAULT_TASK_TITLES;
+  const titleChipOptions = useMemo(() => chipList(titleKind, titleDefaults), [chipRows, titleKind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cargoHoldChipOptions = useMemo(() => chipList('cargo_hold', DEFAULT_CARGO_HOLDS), [chipRows]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 숨긴 최근 업무(복사 목록에서 뺀 것)
+  const hiddenRecentKeys = useMemo(() => new Set(chipRows.filter(r => r.kind === 'hidden_recent').map(r => r.label)), [chipRows]);
+  const templateKey = (t: Task) => `${t.title.trim()}|${t.category || ''}|${t.cargo_hold || ''}`;
+  const [editRecent, setEditRecent] = useState(false);
+  const hideRecent = async (t: Task) => {
+    if (!(await ensureChipTable())) return;
+    const { data, error } = await supabase.from('task_chip_options').insert({ kind: 'hidden_recent', label: templateKey(t), sort_order: 0 }).select('id, kind, label, sort_order');
+    if (error) { showCustomAlert('저장 오류', error.message); return; }
+    setChipRows(prev => [...prev, ...((data || []) as ChipRow[])]);
+  };
+  const restoreRecent = async () => {
+    const { error } = await supabase.from('task_chip_options').delete().eq('kind', 'hidden_recent');
+    if (error) { showCustomAlert('복원 오류', error.message); return; }
+    setChipRows(prev => prev.filter(r => r.kind !== 'hidden_recent'));
+  };
+
+  // ── 최근 업무 불러오기 (복사) ──
+  const [copyWithWorkers, setCopyWithWorkers] = useState(false);
+  const recentTemplates = useMemo(() => {
+    if (editingTask || formData.task_type === 'DAILY_OTHER') return [] as Task[];
+    const seen = new Set<string>();
+    return tasks
+      .filter(t => t.task_type === formData.task_type && (t.title || '').trim())
+      .sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)) || String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .filter(t => {
+        const key = `${t.title.trim()}|${t.category || ''}|${t.cargo_hold || ''}`;
+        if (hiddenRecentKeys.has(key) || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 10);
+  }, [tasks, formData.task_type, editingTask, hiddenRecentKeys]);
+
+  const shiftDateString = (base: string, days: number) => {
+    const d = new Date(`${base}T00:00:00`);
+    d.setDate(d.getDate() + days);
+    return formatDateToYYYYMMDD(d);
+  };
+
+  const applyTemplate = (template: Task) => {
+    setFormData(prev => {
+      const durationDays = Math.max(0, Math.round((new Date(`${template.end_date || template.start_date}T00:00:00`).getTime() - new Date(`${template.start_date}T00:00:00`).getTime()) / 86400000));
+      return {
+        ...prev,
+        title: template.title,
+        description: template.description || '',
+        category: template.category || prev.category,
+        cargo_hold: template.cargo_hold || '',
+        time_slot: template.time_slot || prev.time_slot,
+        end_date: prev.task_type === 'CABIN' ? shiftDateString(prev.start_date, durationDays) : prev.start_date,
+      };
+    });
+    if (template.task_type === 'CABIN') setCabinShiftType(template.shift_type === '3교대' ? '3교대' : '2교대');
+    if (copyWithWorkers) {
+      setAssignedList(template.assigned_names || []);
+      setDayWorkerList(template.day_workers || []);
+      setNightWorkerList(template.night_workers || []);
+      setEveningWorkerList(template.evening_workers || []);
+    }
+  };
+
+  // ── 직원용: 내 지난 업무 (완료된 본인 업무, 3일 전까지) 비고 수정 ──
+  const PAST_TASK_DAYS = 3;
+  const [pastRemarkEdit, setPastRemarkEdit] = useState<{ task: Task; text: string } | null>(null);
+  const [pastRemarkSaving, setPastRemarkSaving] = useState(false);
+  const myPastTasks = useMemo(() => {
+    if (isAdmin) return [] as Task[];
+    const me = String(currentUser?.name || '').trim().toLowerCase();
+    if (!me) return [] as Task[];
+    const cutoff = shiftDateString(formatDateToYYYYMMDD(new Date()), -PAST_TASK_DAYS);
+    const includesMe = (list?: string[]) => (list || []).some(name => name.trim().toLowerCase() === me);
+    const doneDate = (t: Task) => (t.completed_at ? formatDateToYYYYMMDD(new Date(t.completed_at)) : t.start_date);
+    return tasks
+      .filter(t =>
+        (t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER') &&
+        t.status === 'COMPLETED' &&
+        (includesMe(t.assigned_names) || includesMe(t.day_workers) || includesMe(t.evening_workers) || includesMe(t.night_workers) ||
+          (t.task_type === 'DAILY_OTHER' && String(t.created_by_name || '').trim().toLowerCase() === me)) &&
+        doneDate(t) >= cutoff
+      )
+      .sort((a, b) => String(b.completed_at || b.start_date).localeCompare(String(a.completed_at || a.start_date)));
+  }, [tasks, isAdmin, currentUser]);
+
+  const savePastRemarks = async () => {
+    if (!pastRemarkEdit) return;
+    const { task, text } = pastRemarkEdit;
+    if (!myPastTasks.some(t => t.id === task.id)) {
+      showCustomAlert('수정 불가', '최근 3일 이내의 본인 업무만 비고를 수정할 수 있습니다.');
+      setPastRemarkEdit(null);
+      return;
+    }
+    if ((task.remarks || '') === text) {
+      // 내용은 그대로 두고 '전달'만 체크한 경우에도 전달은 저장합니다.
+      const draft = remarkTransferRef.current;
+      if (draft.enabled && draft.titles.length > 0 && text.trim()) {
+        void flushRemarkTransfer(task, text);
+        setPastRemarkEdit(null);
+        showCustomAlert('전달 완료', '비고를 다음 업무로 전달했습니다.');
+        return;
+      }
+      setPastRemarkEdit(null);
+      return;
+    }
+    setPastRemarkSaving(true);
+    try {
+      const editedAt = new Date().toISOString();
+      const { data, error } = await supabase.from('tasks').update({ remarks: text, remarks_edited_at: editedAt })
+        .eq('id', task.id).eq('status', 'COMPLETED').select('id, remarks_edited_at').maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('업무를 찾을 수 없거나 상태가 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
+      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: text, remarks_edited_at: data.remarks_edited_at || editedAt } : item));
+      setPastRemarkEdit(null);
+      void flushRemarkTransfer(task, text);
+      showCustomAlert('저장 완료', '비고가 수정되었습니다.');
+    } catch (err: any) {
+      showCustomAlert('저장 실패', `비고를 저장하지 못했습니다.\n${err?.message || ''}`);
+    } finally {
+      setPastRemarkSaving(false);
+    }
+  };
+
+  const getMyPendingTasks = () => {
+    const myName = String(currentUser?.name || '').trim().toLowerCase();
+    return tasks.filter(t => t.status !== 'COMPLETED' && t.task_type !== 'DAILY_OTHER' && (
+      !myName ||
+      (t.assigned_names || []).some(name => name.trim().toLowerCase() === myName) ||
+      (t.day_workers || []).some(name => name.trim().toLowerCase() === myName) ||
+      (t.night_workers || []).some(name => name.trim().toLowerCase() === myName)
+    ));
+  };
 
   return (
-    <div className="bg-[#F5F6F8] min-h-screen w-full text-[#1F2937] p-0 m-0">
-      <div className="w-full bg-white border-b border-[#E2E5E9] p-2.5 sm:p-4 space-y-3">
+    <div className="bg-transparent min-h-screen w-full text-[#1F2937] p-0 m-0">
+      <div className="relative w-full border-b border-white/70 p-2.5 sm:p-4 space-y-3">
+        {/* 유리 효과는 뒤쪽 층에만 줍니다. 이 div에 직접 backdrop-blur를 주면 업무 등록·상세 팝업이 화면이 아니라 이 영역 안에 갇힙니다. */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/70 backdrop-blur-md" />
         
         {/* Header */}
         <div className="flex flex-col gap-2.5 pb-2.5 border-b border-[#E2E5E9]">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-2">
-              <div className="p-1.5 bg-[#243B5A]/10 text-[#243B5A] rounded-lg shrink-0">
-                <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5" />
-              </div>
-              <div>
-                <h2 className="text-sm sm:text-base font-bold">업무 및 차량 관리</h2>
-                <p className="text-[11px] sm:text-xs text-[#64748B]">일일 · 주간 · CABIN 업무 및 차량 관리</p>
-              </div>
-            </div>
-
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold">업무</h2>
             <div className="flex items-center gap-1.5">
+              {(() => {
+                const pendingCount = getMyPendingTasks().length;
+                return (
+                  <button
+                    type="button"
+                    aria-label="미완료 알림"
+                    onClick={() => { setMyAssignedTasks(getMyPendingTasks()); setIsAlertOpen(true); }}
+                    className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8]"
+                  >
+                    <Bell className="h-4 w-4" />
+                    {pendingCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-white">{pendingCount}</span>}
+                  </button>
+                );
+              })()}
+              <button type="button" aria-label="새로고침" onClick={() => { setConsentRefreshKey(key => key + 1); void fetchTasks(); }} disabled={isLoading}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
+                <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
+              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setIsTrashOpen(true)}
+                  title="삭제한 업무 복원"
+                  className="flex h-9 items-center gap-1 rounded-lg border border-[#E2E5E9] bg-white px-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>휴지통</span>
+                </button>
+              )}
               {isAdmin && taskTab === 'DAILY' && dailySubTab === 'ACTIVE' && (
                 <button
                   onClick={() => {
                     setImportTargetDate(formatDateToYYYYMMDD(new Date()));
                     setIsWeeklyImportModalOpen(true);
                   }}
-                  className="flex items-center space-x-1 bg-blue-50 text-[#2563EB] border border-blue-200 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-lg text-xs font-semibold shadow-2xs shrink-0 hover:bg-blue-100 transition"
+                  className="flex h-9 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100 transition"
                 >
                   <FileText className="h-3.5 w-3.5" />
-                  <span>주간불러오기</span>
+                  <span>주간 불러오기</span>
                 </button>
               )}
-
-              {taskTab !== 'VEHICLE' && (isAdmin || (taskTab === 'DAILY' && dailySubTab === 'OTHER')) && (
+              {(isAdmin || (taskTab === 'DAILY' && dailySubTab === 'OTHER')) && (
                 <button
                   onClick={() => handleOpenCreateModal(undefined, taskTab === 'DAILY' && dailySubTab === 'OTHER' ? 'DAILY_OTHER' : undefined)}
-                  className="flex items-center space-x-1 bg-[#243B5A] text-white px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg text-xs font-semibold shadow-xs shrink-0 hover:bg-[#1B2F49] transition-colors"
+                  className="flex h-9 items-center gap-1 rounded-lg bg-[#243B5A] px-3.5 text-xs font-bold text-white shadow-xs hover:bg-[#1B2F49] transition-colors"
                 >
-                  <Plus className="h-3.5 w-3.5" />
+                  <Plus className="h-4 w-4" />
                   <span>{taskTab === 'DAILY' && dailySubTab === 'OTHER' ? '야간등록' : '등록'}</span>
                 </button>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-0.5">
-            <button
-              onClick={() => {
-                const myName = String(currentUser?.name || '').trim().toLowerCase();
-                const pending = tasks.filter(t => t.status !== 'COMPLETED' && t.task_type !== 'DAILY_OTHER' && (
-                  !myName ||
-                  (t.assigned_names || []).some(name => name.trim().toLowerCase() === myName) ||
-                  (t.day_workers || []).some(name => name.trim().toLowerCase() === myName) ||
-                  (t.night_workers || []).some(name => name.trim().toLowerCase() === myName)
-                ));
-                setMyAssignedTasks(pending);
-                setIsAlertOpen(true);
-              }}
-              className="col-span-2 sm:col-span-1 flex items-center justify-center space-x-1.5 bg-amber-50 text-amber-900 border border-amber-300 px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-amber-100 transition h-8 shrink-0"
-            >
-              <Bell className="h-3.5 w-3.5 text-amber-600 animate-pulse shrink-0" />
-              <span className="truncate">미완료 알림 ({myAssignedTasks.length})</span>
-            </button>
-
-            <div className="col-span-2 sm:col-span-auto bg-[#F5F6F8] p-1 rounded-lg border border-[#E2E5E9] grid grid-cols-4 gap-1 h-8 items-center shrink-0">
+          <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-1">
+            {([['DAILY', '일일업무'], ['WEEKLY', '주간업무'], ['CABIN', 'CABIN']] as const).map(([key, label]) => (
               <button
-                onClick={() => { setTaskTab('DAILY'); setSelectedTaskIds([]); }}
-                className={`px-2.5 py-0.5 text-xs font-semibold rounded-md text-center transition ${taskTab === 'DAILY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
+                key={key}
+                onClick={() => { setTaskTab(key); setSelectedTaskIds([]); }}
+                className={`h-9 rounded-lg text-xs font-bold text-center transition ${taskTab === key ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
               >
-                일일업무
+                {label}
               </button>
-              <button
-                onClick={() => { setTaskTab('WEEKLY'); setSelectedTaskIds([]); }}
-                className={`px-2.5 py-0.5 text-xs font-semibold rounded-md text-center transition ${taskTab === 'WEEKLY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
-              >
-                주간업무
-              </button>
-              <button
-                onClick={() => { setTaskTab('CABIN'); setSelectedTaskIds([]); }}
-                className={`px-2.5 py-0.5 text-xs font-semibold rounded-md flex items-center justify-center gap-1 transition ${taskTab === 'CABIN' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
-              >
-                <Home className="h-3 w-3 shrink-0" />
-                <span>CABIN</span>
-              </button>
-              <button
-                onClick={() => { setTaskTab('VEHICLE'); setSelectedTaskIds([]); }}
-                className={`px-2.5 py-0.5 text-xs font-semibold rounded-md flex items-center justify-center gap-1 transition ${taskTab === 'VEHICLE' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B] hover:text-[#1F2937]'}`}
-              >
-                <span>차량</span>
-              </button>
-            </div>
-            {taskTab === 'DAILY' && (
-              <button type="button" onClick={() => void fetchTasks()} disabled={isLoading}
-                className="col-span-2 sm:col-span-auto inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
-                <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-                {isLoading ? '불러오는 중...' : '일일업무 새로고침'}
-              </button>
-            )}
+            ))}
           </div>
         </div>
 
         {taskTab === 'VEHICLE' ? (
-          <VehicleManagementPanel currentUser={currentUser} isAdmin={isAdmin} showCustomAlert={showCustomAlert} showCustomConfirm={showCustomConfirm} />
+          null
         ) : (
           <>
-        {(() => {
-          return (
-            <div className="bg-[#F8FAFC] border border-[#E2E5E9] rounded-xl p-2.5 space-y-2 text-xs shadow-2xs">
-              <div className="flex items-center space-x-3 flex-wrap gap-y-1">
-                <span className="font-bold text-[#243B5A] flex items-center gap-1">
-                  <Users className="h-3.5 w-3.5" /> 인원 현황:
-                </span>
-                <span>전체: <strong className="text-[#1F2937]">{activeUsers.length}명</strong></span>
-                <span>근무중: <strong className="text-emerald-600">{workingUsers.length}명 (Cabin 주간: {cabinDayWorkers.length}명, Cabin 야간: {cabinNightWorkers.length}명, 공정: {processWorkers.length}명)</strong></span>
-                <span>휴무: <strong className="text-blue-600">{offUsers.length}명</strong></span>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E5E9] pt-1.5">
-                <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-[#64748B]">
-                  <span className="font-semibold text-[#1F2937]">휴무자 명단:</span>
-                  {offUsers.length > 0 ? (
-                    <span className="text-blue-700 font-medium">{offUsers.map(u => u.name).join(', ')}</span>
-                  ) : (
-                    <span>없음</span>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => { setOffUserViewMode('TODAY_TOMORROW'); setOffUserSelectedDate(todayForUserStatus); setIsOffUserModalOpen(true); }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#243B5A] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#243B5A] transition-colors hover:bg-[#F5F6F8]"
-                >
-                  <CalendarIcon className="h-3.5 w-3.5" /> 휴무자 조회
-                </button>
-              </div>
+        <details className="group rounded-xl border border-[#E2E5E9] bg-[#F8FAFC] text-xs shadow-2xs">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+              <span className="flex items-center gap-1 font-bold text-[#243B5A]"><Users className="h-3.5 w-3.5" /> 인원 현황</span>
+              <span>근무 <strong className="text-emerald-600">{workingUsers.length}</strong></span>
+              <span>휴무 <strong className="text-blue-600">{offUsers.length}</strong></span>
+              <span className="text-[#94A3B8]">전체 {activeUsers.length}</span>
+            </span>
+            <ChevronDown className="h-4 w-4 shrink-0 text-[#64748B] transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="space-y-2 border-t border-[#E2E5E9] px-3 py-2.5">
+            <div className="text-[11px] text-[#475569]">
+              근무중 {workingUsers.length}명 (Cabin 주간 {cabinDayWorkers.length} · Cabin 야간 {cabinNightWorkers.length} · 공정 {processWorkers.length})
             </div>
-          );
-        })()}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-[#64748B]">
+                <span className="font-semibold text-[#1F2937]">휴무자:</span>
+                {offUsers.length > 0 ? <span className="font-medium text-blue-700">{offUsers.map(u => u.name).join(', ')}</span> : <span>없음</span>}
+              </div>
+              <button
+                type="button"
+                onClick={() => { setOffUserViewMode('TODAY_TOMORROW'); setOffUserSelectedDate(todayForUserStatus); setIsOffUserModalOpen(true); }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#243B5A] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#243B5A] transition-colors hover:bg-[#F5F6F8]"
+              >
+                <CalendarIcon className="h-3.5 w-3.5" /> 휴무자 조회
+              </button>
+            </div>
+          </div>
+        </details>
 
         {isOffUserModalOpen && (() => {
           const today = todayForUserStatus;
@@ -4383,6 +3825,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 <History className="h-3 w-3" />
                 <span>완료이력</span>
               </button>
+              {!isAdmin && (
+                <button
+                  onClick={() => { setDailySubTab('MINE'); setSelectedTaskIds([]); setTableFilterDate('ALL'); setActiveFilterDropdown(null); }}
+                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg flex items-center gap-1 transition ${dailySubTab === 'MINE' ? 'bg-white text-[#243B5A] font-bold shadow-2xs border' : 'text-[#64748B]'}`}
+                >
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>내 지난업무</span>
+                </button>
+              )}
               {isAdmin && dailySubTab === 'HISTORY' && (
   <button
     type="button"
@@ -4396,6 +3847,18 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           </div>
         )}
 
+
+        {((taskTab === 'DAILY' && dailySubTab === 'HISTORY') || (taskTab === 'CABIN' && cabinStatusSubTab === 'HISTORY')) && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#64748B]">
+            <span className="min-w-0">
+              <span className="font-semibold text-[#243B5A]">{tasksLoadedFrom}</span> 이후 이력을 불러왔습니다.
+              {isAdmin && taskTab === 'DAILY' && <span className="block text-[10px] text-[#94A3B8]">Excel은 불러온 범위만 내려받습니다.</span>}
+            </span>
+            <button type="button" onClick={() => loadMoreHistory(30)} disabled={isLoadingOlderTasks} className="shrink-0 rounded-lg border border-[#243B5A] bg-white px-3 py-1.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
+              {isLoadingOlderTasks ? '불러오는 중...' : '30일 더 불러오기'}
+            </button>
+          </div>
+        )}
 
         {taskTab === 'CABIN' && (
           <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-2">
@@ -4439,7 +3902,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
         {(taskTab === 'WEEKLY' || taskTab === 'DAILY' || taskTab === 'CABIN') && isAdmin && (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#E2E5E9] bg-white/70 px-3 py-2 text-[11px] text-[#64748B]">
-            <span>업무를 선택하면 화면 하단에 작업 메뉴가 표시됩니다.</span>
+            <span>{selectedTaskIds.length > 0 ? `${selectedTaskIds.length}개 선택됨 · 하단 메뉴에서 작업` : '업무를 선택하면 하단에 작업 메뉴가 표시됩니다.'}</span>
             <label className="flex shrink-0 items-center gap-1.5 font-semibold text-[#243B5A]">
               <input type="checkbox" checked={filteredTasks.length > 0 && filteredTasks.every((task) => selectedTaskIds.includes(task.id))} onChange={(e) => handleSelectAllVisible(e.target.checked)} className="accent-[#243B5A]" />
               전체 선택
@@ -4449,6 +3912,37 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
         {isLoading ? (
           <div className="text-center py-16 text-xs text-[#64748B]">로딩 중...</div>
+        ) : taskTab === 'DAILY' && dailySubTab === 'MINE' ? (
+          <div className="space-y-2">
+            <p className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#64748B]">
+              완료한 내 업무를 3일 전까지 볼 수 있고, 비고를 수정할 수 있습니다. 3일이 지난 업무는 목록에서 사라집니다.
+            </p>
+            {myPastTasks.length === 0 ? (
+              <div className="rounded-xl border bg-white py-10 text-center text-xs text-[#64748B]">최근 3일 이내에 완료한 내 업무가 없습니다.</div>
+            ) : myPastTasks.map(t => (
+              <div key={`mine-${t.id}`} className="rounded-xl border bg-white p-3 shadow-2xs">
+                <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">
+                  <span className="font-bold text-[#243B5A]">{t.category || '호선 미지정'}</span>
+                  {t.cargo_hold && <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">{t.cargo_hold}</span>}
+                  <span className="font-mono text-[#64748B]">{formatToShortDate(t.start_date)}</span>
+                  {t.time_slot && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[#2563EB]">{formatShortTimeSlot(t.time_slot)}</span>}
+                  <span className={`rounded px-1.5 py-0.5 font-semibold ${t.completion_pending_review ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>{t.completion_pending_review ? '관리자 확인 대기' : '완료'}</span>
+                </div>
+                <div className="break-words text-sm font-bold text-[#1F2937]">{t.title}</div>
+                <div className="mt-2 rounded-lg bg-[#F8FAFC] px-2.5 py-2 text-xs text-[#475569]">
+                  <span className="mb-0.5 block text-[10px] font-bold text-[#94A3B8]">비고{t.remarks_edited_at ? ' (수정됨)' : ''}</span>
+                  <span className="whitespace-pre-line break-words">{t.remarks || '비고 없음'}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPastRemarkEdit({ task: t, text: t.remarks || '' })}
+                  className="mt-2 flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#243B5A] bg-white text-xs font-bold text-[#243B5A] active:bg-[#F5F6F8]"
+                >
+                  <Pencil className="h-3.5 w-3.5" /> 비고 수정
+                </button>
+              </div>
+            ))}
+          </div>
         ) : taskTab === 'DAILY' ? (
           <>
           <div className="md:hidden space-y-2">
@@ -4791,9 +4285,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   {weekDays.map((day) => {
                     const dayTasks = filteredTasks.filter((t) => t.start_date === day.dateStr);
                     return (
-                      <div key={day.dateStr} className={`rounded-lg border p-1 sm:p-2 min-h-[260px] sm:min-h-[360px] min-w-0 flex flex-col ${day.isToday ? 'border-[#243B5A] bg-[#243B5A]/5' : 'bg-white'}`}>
+                      <div key={day.dateStr} className={`rounded-lg border p-1 sm:p-2 min-h-[260px] sm:min-h-[360px] min-w-0 flex flex-col ${day.isToday ? 'border-2 border-amber-400 bg-amber-50 shadow-[0_0_0_3px_rgba(251,191,36,0.25)]' : 'bg-white'}`}>
                         <div className="flex items-center justify-between gap-0.5 pb-1 mb-1 border-b min-w-0">
-                          <span className={`font-bold text-[9px] sm:text-xs truncate ${day.label.startsWith('토') ? 'text-[#2563EB]' : day.label.startsWith('일') ? 'text-[#DC2626]' : 'text-[#1F2937]'}`}>{day.label} <span className="text-[10px] font-mono text-[#64748B]">{day.displayDate}</span></span>
+                          <span className={`font-bold text-[9px] sm:text-xs truncate ${day.label.startsWith('토') ? 'text-[#2563EB]' : day.label.startsWith('일') ? 'text-[#DC2626]' : 'text-[#1F2937]'}`}>{day.isToday && <span className="mr-1 rounded bg-amber-500 px-1 py-0.5 text-[9px] font-bold text-white">오늘</span>}{day.label} <span className="text-[10px] font-mono text-[#64748B]">{day.displayDate}</span></span>
                           {isAdmin && (
                             <button onClick={() => handleOpenCreateModal(day.dateStr, 'WEEKLY')} className="p-0.5 text-[#243B5A] hover:bg-slate-200 rounded"><Plus className="h-3.5 w-3.5" /></button>
                           )}
@@ -4822,9 +4316,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 {weekDays.map((day) => {
                   const dayTasks = filteredTasks.filter((t) => t.start_date === day.dateStr);
                   return (
-                    <div key={day.dateStr} className={`border rounded-xl p-3 ${day.isToday ? 'border-[#243B5A] bg-[#243B5A]/5' : 'bg-white'}`}>
+                    <div key={day.dateStr} className={`border rounded-xl p-3 ${day.isToday ? 'border-2 border-amber-400 bg-amber-50 shadow-[0_0_0_3px_rgba(251,191,36,0.25)]' : 'bg-white'}`}>
                       <div className="flex items-center justify-between pb-2 mb-2 border-b">
-                        <span className={`font-bold text-[9px] sm:text-xs truncate ${day.label.startsWith('토') ? 'text-[#2563EB]' : day.label.startsWith('일') ? 'text-[#DC2626]' : 'text-[#1F2937]'}`}>{day.label} ({day.displayDate})</span>
+                        <span className={`font-bold text-[9px] sm:text-xs truncate ${day.label.startsWith('토') ? 'text-[#2563EB]' : day.label.startsWith('일') ? 'text-[#DC2626]' : 'text-[#1F2937]'}`}>{day.isToday && <span className="mr-1 rounded bg-amber-500 px-1 py-0.5 text-[9px] font-bold text-white">오늘</span>}{day.label} ({day.displayDate})</span>
                         {isAdmin && (
                           <button onClick={() => handleOpenCreateModal(day.dateStr, 'WEEKLY')} className="flex items-center gap-1 text-xs text-[#243B5A] font-semibold hover:underline"><Plus className="h-3.5 w-3.5" /><span>추가</span></button>
                         )}
@@ -5045,36 +4539,61 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           </div>
         )}
 
-        {customAlert.open && (
-          <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/25 p-4">
-            <div className="bg-white rounded-2xl max-w-sm w-full p-4 shadow-[0_12px_32px_rgba(15,23,42,0.18)] space-y-3 border border-[#E2E5E9]">
+        {isAdmin && (
+          <TaskTrashModal
+            open={isTrashOpen}
+            onClose={() => setIsTrashOpen(false)}
+            taskSelect={TASK_SELECT}
+            onRestored={(row) => { void applySavedTasks([row]); }}
+          />
+        )}
+
+        {transferPrompt && isModalOpen && (
+          <TransferIncludeDialog items={transferPrompt} onInclude={handleTransferInclude} onSkip={handleTransferSkip} />
+        )}
+
+        {pastRemarkEdit && (
+          <div className="fixed inset-0 z-[110] flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={() => !pastRemarkSaving && setPastRemarkEdit(null)}>
+            <div className="w-full max-w-lg space-y-3 rounded-t-2xl border border-[#E2E5E9] bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-xl sm:rounded-2xl" onClick={(event) => event.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-2">
-                <h3 className="text-sm font-bold text-[#243B5A]">{customAlert.title}</h3>
-                <button onClick={() => setCustomAlert({ ...customAlert, open: false })} className="p-1 text-[#64748B] hover:bg-[#F5F6F8] rounded-lg"><X className="h-4 w-4" /></button>
+                <h3 className="text-sm font-bold text-[#243B5A]">비고 수정</h3>
+                <button type="button" onClick={() => setPastRemarkEdit(null)} className="p-1 text-[#64748B] hover:bg-[#F5F6F8] rounded-lg"><X className="h-4 w-4" /></button>
               </div>
-             <p className="text-xs text-[#1F2937] leading-relaxed whitespace-pre-line">{customAlert.message}</p>
-              <div className="flex justify-end space-x-2 pt-2 border-t border-[#E2E5E9] text-xs">
-                {customAlert.type === 'monthlyDelete' ? (
-                  <>
-                    <button onClick={() => setCustomAlert({ ...customAlert, open: false })} className="px-3 py-1.5 border rounded-lg font-semibold hover:bg-[#F5F6F8]">취소</button>
-                    <button onClick={() => { if (customAlert.onDownload) customAlert.onDownload(); }} className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-semibold hover:bg-emerald-700 transition-colors">내려받기</button>
-                    <button onClick={() => { const confirmAction = customAlert.onConfirm; setCustomAlert({ ...customAlert, open: false }); if (confirmAction) confirmAction(); }} className="px-3 py-1.5 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700 transition-colors">확인</button>
-                  </>
-                ) : customAlert.type === 'confirm' ? (
-                  <>
-                    <button onClick={() => setCustomAlert({ ...customAlert, open: false })} className="px-3 py-1.5 border rounded-lg font-semibold hover:bg-[#F5F6F8]">취소</button>
-                    <button onClick={() => { const confirmAction = customAlert.onConfirm; setCustomAlert({ ...customAlert, open: false }); if (confirmAction) confirmAction(); }} className="px-3 py-1.5 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700 transition-colors">확인</button>
-                  </>
-                ) : (
-                  <button onClick={() => setCustomAlert({ ...customAlert, open: false })} className="px-4 py-1.5 bg-[#243B5A] text-white rounded-lg font-semibold hover:bg-[#1B2F49] transition-colors">확인</button>
-                )}
+              <div className="text-xs text-[#475569]"><span className="font-bold text-[#1F2937]">{pastRemarkEdit.task.title}</span> · {formatToShortDate(pastRemarkEdit.task.start_date)}</div>
+              <textarea
+                autoFocus
+                value={pastRemarkEdit.text}
+                onChange={(event) => setPastRemarkEdit({ ...pastRemarkEdit, text: event.target.value })}
+                rows={5}
+                placeholder="비고 입력"
+                className="w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-sm text-[#1F2937] outline-none focus:border-[#243B5A] focus:bg-white"
+              />
+              <RemarkTransferPicker
+                key={pastRemarkEdit.task.id}
+                sourceTitle={pastRemarkEdit.task.title}
+                onChange={(draft) => { remarkTransferRef.current = draft; }}
+              />
+              <div className="flex gap-2">
+                <button type="button" disabled={pastRemarkSaving} onClick={() => setPastRemarkEdit(null)} className="h-11 flex-1 rounded-lg border border-[#E2E5E9] text-sm font-semibold hover:bg-[#F5F6F8] disabled:opacity-50">취소</button>
+                <button type="button" disabled={pastRemarkSaving} onClick={() => void savePastRemarks()} className="h-11 flex-[2] rounded-lg bg-[#243B5A] text-sm font-bold text-white hover:bg-[#1B2F49] disabled:opacity-50">{pastRemarkSaving ? '저장 중...' : '저장'}</button>
               </div>
             </div>
           </div>
         )}
 
+        <DialogCard
+          open={customAlert.open}
+          title={customAlert.title}
+          message={customAlert.message}
+          kind={customAlert.type === 'info' || !customAlert.type ? 'alert' : 'confirm'}
+          danger={customAlert.type === 'confirm' || customAlert.type === 'monthlyDelete'}
+          extraAction={customAlert.type === 'monthlyDelete' && customAlert.onDownload ? { label: '내려받기', onClick: customAlert.onDownload } : undefined}
+          onClose={() => setCustomAlert(prev => ({ ...prev, open: false }))}
+          onConfirm={() => { const confirmAction = customAlert.onConfirm; setCustomAlert(prev => ({ ...prev, open: false })); if (confirmAction) confirmAction(); }}
+        />
+
         {isAlertOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4">
+          <TopLayer><div className="fixed inset-0 z-[2147483000] flex items-center justify-center bg-slate-900/25 p-4">
             <div className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-[0_12px_32px_rgba(15,23,42,0.18)] space-y-4 border border-[#E2E5E9]">
               <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-3">
                 <div className="flex items-center space-x-2 text-[#243B5A]">
@@ -5128,7 +4647,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 <button onClick={() => setIsAlertOpen(false)} className="px-4 py-1.5 bg-[#243B5A] text-white rounded-lg font-semibold hover:bg-[#1B2F49] transition-colors">닫기</button>
               </div>
             </div>
-          </div>
+          </div></TopLayer>
         )}
 
         {statusChangeModal.open && statusChangeModal.task && (() => {
@@ -5234,6 +4753,14 @@ const canChangeStatus =
                       className={`w-full px-3 py-2 border border-[#E2E5E9] bg-[#F5F6F8] rounded-lg text-xs resize-y max-h-64 outline-none transition-colors ${!isAllowedUser ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'focus:border-[#243B5A] focus:bg-white'}`}
                     />
                   </div>
+
+                  {canEditRemarks && (
+                    <RemarkTransferPicker
+                      key={statusChangeModal.task.id}
+                      sourceTitle={statusChangeModal.task.title}
+                      onChange={(draft) => { remarkTransferRef.current = draft; }}
+                    />
+                  )}
                 </div>
 
                 <div className="flex justify-end space-x-2 pt-3 border-t border-[#E2E5E9] text-xs">
@@ -5357,14 +4884,14 @@ const canChangeStatus =
                         uploadedPaths.push(storagePath);
                       }
                       saveStage = '안전 확인 내역 저장';
-                      const { error } = await supabase.from('task_safety_confirmations').insert({
+                      const { data: savedSafety, error } = await supabase.from('task_safety_confirmations').insert({
                         task_id: task.id,
                         user_id: String(currentUser.id),
                         user_name: currentUser.name,
                         confirmation_type: statusSafetyModal,
                         checked_items: checklist,
                         photo_paths: uploadedPaths,
-                      });
+                      }).select('id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at').single();
                       if (error) throw error;
 
                       statusSafetyPhotoPreviews.forEach(url => URL.revokeObjectURL(url));
@@ -5373,7 +4900,13 @@ const canChangeStatus =
                       statusSafetyConfirmedRef.current = true;
                       setStatusSafetyModal(null);
                       setStatusSafetyChecks([]);
-                      await fetchTasks();
+                      // 저장된 안전 확인 내역만 목록에 추가합니다 (업무 전체 재조회 없음).
+                      const safetyRow: any = savedSafety;
+                      setTaskSafetyConfirmations(prev => [...prev, {
+                        ...safetyRow,
+                        checked_items: Array.isArray(safetyRow.checked_items) ? safetyRow.checked_items : [],
+                        photo_paths: Array.isArray(safetyRow.photo_paths) ? safetyRow.photo_paths : [],
+                      }]);
                       // QR 종료 2차 스캔: 안전 확인 후 즉시 완료하지 않고 공용 비고 입력 단계로 이동
                       if (statusSafetyModal === 'FINISH' && pendingGpsData && task.task_type === 'DAILY' && task.status === 'IN_PROGRESS') {
                         setStatusChangeModal({ open: true, task, targetStatus: 'COMPLETED', remarks: task.remarks || '' });
@@ -5564,7 +5097,7 @@ const canChangeStatus =
   </button>
 )}
 
-{/* 2. 관리자 전용: 위치 보기 버튼 */}
+{/* 2. 관리자 전용: 위치 보기 버튼 — [비활성화] 다시 쓰려면 아래 주석 블록의 시작/끝 표시만 지우세요.
 {singleTask && isAdmin && (
   <button
     type="button"
@@ -5577,18 +5110,22 @@ const canChangeStatus =
     <span>위치 보기</span>
   </button>
 )}
+[비활성화 끝: 위치 보기] */}
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {/* 안전 확인 보기 버튼 — [비활성화] 다시 쓰려면 이 주석의 시작/끝 표시만 지우세요.
                     {singleTask && singleTask.task_type === 'DAILY' && taskSafetyConfirmations.some(row => row.task_id === singleTask.id) && (
                       <button type="button" onClick={() => setSafetyViewerTask(singleTask)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 sm:px-3 sm:py-2 sm:text-xs">
                         <Eye className="h-3.5 w-3.5" />안전 확인 보기 ({taskSafetyConfirmations.filter(row => row.task_id === singleTask.id).length})
                       </button>
                     )}
+                    [비활성화 끝: 안전 확인 보기] */}
                     {singleTask && singleTask.task_type === 'DAILY' && (singleTask.photo_paths || []).length > 0 && (
                       <button type="button" onClick={() => setPhotoViewerTask(singleTask)} className="inline-flex items-center gap-1 rounded-lg border border-[#D7DEE8] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8] sm:px-3 sm:py-2 sm:text-xs">
                         <Eye className="h-3.5 w-3.5" />사진 보기 ({singleTask.photo_paths?.length})
                       </button>
                     )}
+                    {/* 상태 변경 버튼 — [비활성화] 다시 쓰려면 이 주석의 시작/끝 표시만 지우세요.
                     {singleTask && canModifyTaskStatus(singleTask) && (
                       <>
                         <button type="button" onClick={() => setStatusChangeModal({ open: true, task: singleTask, targetStatus: singleTask.status, remarks: singleTask.remarks || '' })} className="inline-flex items-center gap-1 rounded-lg bg-[#243B5A] px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-[#1B2F49] sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs">
@@ -5597,6 +5134,7 @@ const canChangeStatus =
                         
                       </>
                     )}
+                    [비활성화 끝: 상태 변경] */}
                     {singleTask && isAdmin && (singleTask.task_type === 'DAILY' || singleTask.task_type === 'DAILY_OTHER') && singleTask.status === 'COMPLETED' && singleTask.completion_pending_review === true && (
                       <button type="button" onClick={() => handleFinalizeDailyTask(singleTask)} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 transition-colors">
                         <CheckCircle2 className="h-4 w-4" />관리자 최종 확인
@@ -5669,10 +5207,7 @@ const canChangeStatus =
               <div className="space-y-2 bg-[#F5F6F8] p-3 rounded-xl border border-[#E2E5E9]">
                 <span className="text-xs font-bold text-[#243B5A]">신규 Team 추가</span>
                 <input type="text" placeholder="Team 이름" value={newTeamName} onChange={(e) => setNewTeamName(e.target.value)} className={inputClass} />
-                <select value={newTeamDept} onChange={(e) => handleSelectDepartmentUsersToNewTeam(e.target.value)} className={inputClass}>
-                  <option value="">-- 부서 선택 (인원 자동입력) --</option>
-                  {departments.map((dept) => <option key={dept} value={dept}>{dept}</option>)}
-                </select>
+                <AppSelect ariaLabel="부서 선택" value={newTeamDept} onChange={(v) => handleSelectDepartmentUsersToNewTeam(v)} placeholder="-- 부서 선택 (인원 자동입력) --" options={[{ value: '', label: '-- 부서 선택 (인원 자동입력) --' }, ...departments.map((dept) => ({ value: dept, label: dept }))]} className={inputClass} />
                 <input type="text" placeholder="구성원 이름 (쉼표 구분)" value={newTeamMembersText} onChange={(e) => setNewTeamMembersText(e.target.value)} className={inputClass} />
                 <button onClick={handleAddTeam} className="w-full py-2 bg-[#243B5A] text-white text-xs font-semibold rounded-lg hover:bg-[#1B2F49] transition-colors">Team 생성</button>
               </div>
@@ -5696,8 +5231,8 @@ const canChangeStatus =
         )}
 
         {isModalOpen && (isAdmin || formData.task_type === 'DAILY_OTHER') && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/25 p-4">
-            <div className="bg-white rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-[0_12px_32px_rgba(15,23,42,0.18)] space-y-4 border border-[#E2E5E9] max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-900/40 p-0 sm:items-center sm:p-4">
+            <div className="bg-white rounded-t-2xl sm:rounded-2xl max-w-lg w-full p-4 sm:p-5 shadow-[0_12px_32px_rgba(15,23,42,0.18)] space-y-4 border border-[#E2E5E9] max-h-[94dvh] sm:max-h-[90vh] overflow-y-auto">
               <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-3">
                 <h3 className="text-sm font-bold text-[#243B5A]">
                   {formData.task_type === 'CABIN' ? `CABIN 근무 등록/수정 (${formData.category || '호선미정'})` : '업무 등록/수정'}
@@ -5717,7 +5252,50 @@ const canChangeStatus =
                 </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-3">
+                {!editingTask && formData.task_type !== 'DAILY_OTHER' && (recentTemplates.length > 0 || hiddenRecentKeys.size > 0) && (
+                  <details className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC]">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[11px] font-bold text-[#243B5A] [&::-webkit-details-marker]:hidden">
+                      <span>최근 업무 불러오기 ({recentTemplates.length})</span>
+                      <ChevronDown className="h-4 w-4 text-[#64748B]" />
+                    </summary>
+                    <div className="space-y-2 border-t border-[#E2E5E9] p-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                          <input type="checkbox" checked={copyWithWorkers} onChange={(e) => setCopyWithWorkers(e.target.checked)} className="h-3.5 w-3.5 accent-[#243B5A]" />
+                          작업자도 복사
+                        </label>
+                        <button type="button" onClick={() => setEditRecent(v => !v)} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${editRecent ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
+                          {editRecent ? '편집 완료' : '목록 편집'}
+                        </button>
+                      </div>
+                      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+                        {recentTemplates.map(template => (
+                          <div key={template.id} className="relative max-w-full">
+                            <button
+                              type="button"
+                              disabled={editRecent}
+                              onClick={() => applyTemplate(template)}
+                              className={`max-w-full rounded-lg border border-[#E2E5E9] bg-white px-2.5 py-1.5 text-left ${editRecent ? 'pr-8 opacity-80' : 'active:bg-[#F5F6F8]'}`}
+                            >
+                              <span className="block truncate text-xs font-bold text-[#1F2937]">{template.title}</span>
+                              <span className="block truncate text-[10px] text-[#64748B]">{[template.category, template.cargo_hold].filter(Boolean).join(' / ') || '호선·화물창 없음'}</span>
+                            </button>
+                            {editRecent && (
+                              <button type="button" aria-label="목록에서 숨기기" onClick={() => void hideRecent(template)} className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-red-600 hover:bg-red-50"><X className="h-3.5 w-3.5" /></button>
+                            )}
+                          </div>
+                        ))}
+                        {recentTemplates.length === 0 && <span className="px-1 text-[11px] text-[#94A3B8]">표시할 업무가 없습니다.</span>}
+                      </div>
+                      {editRecent && hiddenRecentKeys.size > 0 && (
+                        <button type="button" onClick={() => void restoreRecent()} className="text-[11px] font-semibold text-[#2563EB] hover:underline">숨긴 업무 {hiddenRecentKeys.size}개 모두 복원</button>
+                      )}
+                      <p className="text-[10px] text-[#94A3B8]">누르면 업무명·호선·화물창·시간대·상세 내용이 채워집니다. 날짜는 아래에서 선택하세요.</p>
+                    </div>
+                  </details>
+                )}
+
+                <div className="grid grid-cols-1 gap-3">
                   <div>
                     <div className="flex justify-between items-center mb-1">
                       <label className="block text-[11px] font-semibold text-[#1F2937]">호선</label>
@@ -5764,12 +5342,14 @@ const canChangeStatus =
 
                   <div>
                     <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">화물창</label>
-                    <input
-                      type="text"
-                      placeholder="예) Cargo Hold #1"
+                    <ChipPicker
+                      options={cargoHoldChipOptions}
                       value={formData.cargo_hold}
-                      onChange={(e) => setFormData({ ...formData, cargo_hold: e.target.value })}
-                      className={inputClass}
+                      onChange={(val) => setFormData({ ...formData, cargo_hold: val })}
+                      placeholder="예) TK1"
+                      editable={isAdmin}
+                      onAddOption={(label) => addChip('cargo_hold', DEFAULT_CARGO_HOLDS, label)}
+                      onRemoveOption={(label) => removeChip('cargo_hold', DEFAULT_CARGO_HOLDS, label)}
                     />
                   </div>
                 </div>
@@ -5778,7 +5358,7 @@ const canChangeStatus =
                   <>
                     <div>
                       <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">근무/점검명</label>
-                      <input type="text" required placeholder="예) 메인 캐빈 정기 점검" value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} className={inputClass} />
+                      <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 메인 캐빈 정기 점검" alwaysShowInput allowClear={false} required editable={isAdmin} onAddOption={(label) => addChip(titleKind, titleDefaults, label)} onRemoveOption={(label) => removeChip(titleKind, titleDefaults, label)} />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
                       <CalendarDatePicker
@@ -5795,10 +5375,7 @@ const canChangeStatus =
                     <div className="space-y-3 rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5E9] pb-2">
                         <span className="text-[11px] font-bold text-[#243B5A]">근무 형태</span>
-                        <select value={cabinShiftType} onChange={e => setCabinShiftType(e.target.value as '2교대' | '3교대')} className="rounded-lg border border-[#D7DEE8] bg-white px-3 py-2 text-xs font-semibold text-[#243B5A] focus:outline-none focus:ring-2 focus:ring-[#243B5A]/20">
-                          <option value="2교대">2교대 (주간 / 야간)</option>
-                          <option value="3교대">3교대 (Day / Evening / Night)</option>
-                        </select>
+                        <AppSelect ariaLabel="근무 형태" value={cabinShiftType} onChange={(v) => setCabinShiftType(v as '2교대' | '3교대')} options={[{ value: '2교대', label: '2교대 (주간 / 야간)' }, { value: '3교대', label: '3교대 (Day / Evening / Night)' }]} className="rounded-lg border border-[#D7DEE8] bg-white px-3 py-2 text-xs font-semibold text-[#243B5A] focus:outline-none focus:ring-2 focus:ring-[#243B5A]/20" />
                       </div>
                       <div className="space-y-1.5">
                         <label className="block text-[11px] font-semibold text-[#1F2937]">{cabinShiftType === '3교대' ? 'Day 근무자' : '주간 근무자'} ({dayWorkerList.length}명) · {cabinShiftType === '3교대' ? '06:00~14:00' : '주간'}</label>
@@ -5832,7 +5409,7 @@ const canChangeStatus =
                   <>
                     <div>
                       <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">업무명</label>
-                      <input type="text" required placeholder="예) 시설 정기 점검" value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} className={inputClass} />
+                      <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 시설 정기 점검" alwaysShowInput allowClear={false} required editable={isAdmin} onAddOption={(label) => addChip(titleKind, titleDefaults, label)} onRemoveOption={(label) => removeChip(titleKind, titleDefaults, label)} />
                     </div>
 
                     <div className={`grid ${formData.task_type === 'DAILY_OTHER' ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
@@ -5857,6 +5434,17 @@ const canChangeStatus =
                           />
                         </div>
                       )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-semibold text-[#64748B]">빠른 날짜</span>
+                      {[['오늘', 0], ['내일', 1], ['모레', 2]].map(([label, offset]) => {
+                        const target = shiftDateString(formatDateToYYYYMMDD(new Date()), offset as number);
+                        const active = formData.start_date === target;
+                        return (
+                          <button key={label as string} type="button" onClick={() => setFormData({ ...formData, start_date: target, end_date: target })} className={`rounded-full border px-3 py-1 text-xs font-semibold ${active ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>{label}</button>
+                        );
+                      })}
                     </div>
 
                     {formData.task_type === 'DAILY_OTHER' ? (
@@ -5923,7 +5511,13 @@ const canChangeStatus =
                               선택한 날짜·시간대에 다른 일일업무로 배정되지 않은 공정인원입니다. 운영·관리 파트, 휴무자 및 CABIN 주간·야간 인원은 제외합니다. 종일 업무는 오전·오후 모두 배정된 것으로 계산합니다.
                             </p>
                             <div className="mt-1.5 text-[11px] leading-relaxed text-[#1F2937] break-words">
-                              {unassignedWorkersForForm.length > 0 ? unassignedWorkersForForm.join(', ') : '미배정 공정인원이 없습니다.'}
+                              {unassignedWorkersForForm.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {unassignedWorkersForForm.filter(name => !assignedList.includes(name)).map(name => (
+                                    <button key={name} type="button" onClick={() => handleAddWorkerSingle('ASSIGNED', name)} className="rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#243B5A] active:bg-amber-100">+ {name}</button>
+                                  ))}
+                                </div>
+                              ) : '미배정 공정인원이 없습니다.'}
                             </div>
                           </div>
                         )}
@@ -5932,6 +5526,9 @@ const canChangeStatus =
                   </>
                 )}
 
+                <details open={qrScanEnabled || requireAllAssigneesConsent} className="rounded-xl border border-[#E2E5E9] bg-white">
+                  <summary className="cursor-pointer list-none px-3 py-2.5 text-xs font-bold text-[#243B5A] [&::-webkit-details-marker]:hidden">추가 옵션 (QR SCAN · 전원 동의)</summary>
+                  <div className="space-y-2 p-2">
                 {formData.task_type === 'DAILY' && (
                   <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-1.5">
                     <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-blue-900">
@@ -5956,6 +5553,9 @@ const canChangeStatus =
                     체크하면 배정된 모든 인원이 각각 동의해야 대기·진행중·완료 상태로 변경됩니다. 체크하지 않으면 기존 방식과 동일합니다.
                   </p>
                 </div>
+
+                  </div>
+                </details>
 
                 <div>
                   <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">상세 설명 / 업무 내용</label>
@@ -6026,9 +5626,9 @@ const canChangeStatus =
                   </div>
                 )}
 
-                <div className="flex justify-end space-x-2 pt-3 border-t border-[#E2E5E9]">
-                  <button type="button" onClick={() => setIsModalOpen(false)} className="px-3.5 py-1.5 text-xs border border-[#E2E5E9] rounded-lg font-semibold hover:bg-[#F5F6F8]">취소</button>
-                  <button type="submit" className="px-4 py-1.5 text-xs bg-[#243B5A] text-white rounded-lg font-semibold hover:bg-[#1B2F49] transition-colors">저장</button>
+                <div className="sticky -bottom-4 sm:-bottom-5 -mx-4 -mb-4 flex gap-2 border-t border-[#E2E5E9] bg-white px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:-mx-5 sm:-mb-5 sm:px-5">
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="h-11 flex-1 rounded-lg border border-[#E2E5E9] text-sm font-semibold hover:bg-[#F5F6F8]">취소</button>
+                  <button type="submit" className="h-11 flex-[2] rounded-lg bg-[#243B5A] text-sm font-bold text-white hover:bg-[#1B2F49] transition-colors">저장</button>
                 </div>
               </form>
             </div>

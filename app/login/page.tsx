@@ -2,10 +2,11 @@
 
 import { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { LogIn, User, Lock, ShieldAlert, CheckCircle2, Eye, EyeOff, X, RefreshCw, Clock3 } from 'lucide-react';
+import { LogIn, User, Lock, Eye, EyeOff, X, RefreshCw, Clock3 } from 'lucide-react';
 import clsx from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import { supabase } from '@/lib/supabase';
+import { DialogCard } from '@/components/TopLayer';
 
 function cn(...inputs: (string | undefined | null | false)[]) {
   return twMerge(clsx(inputs));
@@ -206,8 +207,14 @@ const handleLogin = async (e: React.FormEvent) => {
 
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#F5F6F8] px-4 py-12 sm:px-6 lg:px-8 font-sans">
-      <div className="max-w-md w-full bg-white p-8 rounded-xl border border-[#E2E5E9] shadow-xs space-y-6">
+    <div className="relative isolate min-h-screen flex items-center justify-center bg-[#F5F6F8] px-4 py-12 sm:px-6 lg:px-8 font-sans">
+      {/* 배경 사진: 화면 색에 섞이도록 옅게 깔아 둡니다. 진하기는 opacity 값으로 조절 (0.12~0.24 권장) */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 -z-10 bg-cover bg-center"
+        style={{ backgroundImage: "url('/login.webp')", opacity: 0.3 }}
+      />
+      <div className="max-w-md w-full bg-white/55 backdrop-blur-md p-8 rounded-xl border border-white/70 shadow-[0_8px_30px_rgba(15,23,42,0.08)] space-y-6">
         
         {/* Header Section */}
         <div className="text-center space-y-3">
@@ -245,7 +252,7 @@ const handleLogin = async (e: React.FormEvent) => {
                 minLength={8}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                className="block w-full rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden focus:ring-1 focus:ring-[#243B5A]"
+                className="block w-full rounded-lg border border-white/80 bg-white/45 px-3 py-2 text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden focus:ring-1 focus:ring-[#243B5A]"
                 placeholder="새 비밀번호를 입력하세요"
               />
             </div>
@@ -259,7 +266,7 @@ const handleLogin = async (e: React.FormEvent) => {
                 minLength={8}
                 value={confirmNewPassword}
                 onChange={(e) => setConfirmNewPassword(e.target.value)}
-                className="block w-full rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden focus:ring-1 focus:ring-[#243B5A]"
+                className="block w-full rounded-lg border border-white/80 bg-white/45 px-3 py-2 text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden focus:ring-1 focus:ring-[#243B5A]"
                 placeholder="새 비밀번호를 다시 입력하세요"
               />
             </div>
@@ -292,7 +299,7 @@ const handleLogin = async (e: React.FormEvent) => {
                   required
                   value={userCode}
                   onChange={(e) => setUserCode(e.target.value)}
-                  className="block w-full pl-9 pr-3 py-2 bg-[#FFFFFF] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] placeholder-[#64748B]/60 focus:bg-white focus:border-[#243B5A] focus:ring-1 focus:ring-[#243B5A] focus:outline-hidden transition font-medium"
+                  className="block w-full pl-9 pr-3 py-2 bg-white/45 border border-white/80 rounded-lg text-xs text-[#1F2937] placeholder-[#64748B]/60 focus:bg-white/85 focus:border-[#243B5A] focus:ring-1 focus:ring-[#243B5A] focus:outline-hidden transition font-medium"
                   placeholder="아이디를 입력하세요"
                 />
               </div>
@@ -313,7 +320,7 @@ const handleLogin = async (e: React.FormEvent) => {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="block w-full pl-9 pr-10 py-2 bg-[#FFFFFF] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] placeholder-[#64748B]/60 focus:bg-white focus:border-[#243B5A] focus:ring-1 focus:ring-[#243B5A] focus:outline-hidden transition font-medium"
+                  className="block w-full pl-9 pr-10 py-2 bg-white/45 border border-white/80 rounded-lg text-xs text-[#1F2937] placeholder-[#64748B]/60 focus:bg-white/85 focus:border-[#243B5A] focus:ring-1 focus:ring-[#243B5A] focus:outline-hidden transition font-medium"
                   placeholder="비밀번호를 입력하세요"
                 />
                 <button
@@ -346,7 +353,7 @@ const handleLogin = async (e: React.FormEvent) => {
         )}
 
         {/* 안내 문구 카드 */}
-        <div className="text-xs text-[#64748B] bg-[#F5F6F8] p-3.5 rounded-lg border border-[#E2E5E9] space-y-1.5 leading-relaxed">
+        <div className="text-xs text-[#475569] bg-white/35 p-3.5 rounded-lg border border-white/70 space-y-1.5 leading-relaxed">
           <div className="flex items-start space-x-1.5">
             <span className="text-[#243B5A] font-bold">•</span>
             <p><strong className="text-[#1F2937] font-semibold">아이디(사번):</strong> 현대 삼호중공업 사번</p>
@@ -433,41 +440,22 @@ const handleLogin = async (e: React.FormEvent) => {
       )}
 
       {/* Corporate Alert Modal */}
-      {alertMessage && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-[99999]">
-          <div className="bg-white border border-[#E2E5E9] rounded-xl p-6 max-w-sm w-full text-center shadow-xl space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex justify-center">
-              {alertMessage.includes('로그인 되었습니다') || alertMessage.includes('비밀번호가 안전하게 변경되었습니다') ? (
-                <div className="h-10 w-10 bg-emerald-100 text-[#16A34A] rounded-full flex items-center justify-center">
-                  <CheckCircle2 className="h-6 w-6" />
-                </div>
-              ) : (
-                <div className="h-10 w-10 bg-red-100 text-[#DC2626] rounded-full flex items-center justify-center">
-                  <ShieldAlert className="h-6 w-6" />
-                </div>
-              )}
-            </div>
-            
-            <p className="text-[#1F2937] text-xs font-semibold whitespace-pre-wrap leading-relaxed">
-              {alertMessage}
-            </p>
-
-            <button
-              onClick={() => {
-                const isLoginSuccess = alertMessage.includes('로그인 되었습니다');
-                const isPasswordChanged = alertMessage.includes('비밀번호가 안전하게 변경되었습니다');
-                setAlertMessage(null);
-                if (isPasswordChanged || (isLoginSuccess && !mustChangePassword)) {
-                  router.replace('/main');
-                }
-              }}
-              className="w-full py-2 bg-[#243B5A] hover:bg-[#1d3049] text-white rounded-lg text-xs font-semibold transition shadow-xs cursor-pointer"
-            >
-              확인
-            </button>
-          </div>
-        </div>
-      )}
+      <DialogCard
+        open={!!alertMessage}
+        title={alertMessage && (alertMessage.includes('로그인 되었습니다') || alertMessage.includes('비밀번호가 안전하게 변경되었습니다')) ? '안내' : '확인 필요'}
+        tone={alertMessage && (alertMessage.includes('로그인 되었습니다') || alertMessage.includes('비밀번호가 안전하게 변경되었습니다')) ? 'success' : 'danger'}
+        message={alertMessage || ''}
+        closeOnBackdrop={false}
+        onClose={() => {
+          const text = alertMessage || '';
+          const isLoginSuccess = text.includes('로그인 되었습니다');
+          const isPasswordChanged = text.includes('비밀번호가 안전하게 변경되었습니다');
+          setAlertMessage(null);
+          if (isPasswordChanged || (isLoginSuccess && !mustChangePassword)) {
+            router.replace('/main');
+          }
+        }}
+      />
     </div>
   );
 }

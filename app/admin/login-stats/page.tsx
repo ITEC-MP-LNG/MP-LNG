@@ -4,8 +4,10 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { Shield, ArrowLeft, RefreshCw, UserCheck } from 'lucide-react';
+import { useAppDialog } from '@/components/AppDialog';
 
 export default function AdminLoginStatsPage() {
+  const appDialog = useAppDialog();
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
@@ -22,7 +24,7 @@ export default function AdminLoginStatsPage() {
       setUsers(data || []);
     } catch (err) {
       console.error('로그인 통계 불러오기 실패:', err);
-      alert('데이터를 불러오는 중 오류가 발생했습니다.');
+      appDialog.alert('불러오기 실패', '데이터를 불러오는 중 오류가 발생했습니다.');
     } finally {
       setLoading(false);
     }
@@ -34,6 +36,7 @@ export default function AdminLoginStatsPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F6F8] p-6 font-sans">
+      {appDialog.dialog}
       <div className="max-w-4xl mx-auto space-y-6">
         
         {/* 상단 헤더 */}

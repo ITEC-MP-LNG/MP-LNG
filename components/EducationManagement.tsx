@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { AppSelect, YEAR_OPTIONS, MONTH_OPTIONS } from '@/components/AppSelect';
+import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { 
   Plus, 
   Pencil, 
@@ -14,9 +16,6 @@ import {
   Users,
   Clock,
   Bell,
-  AlertCircle,
-  HelpCircle,
-  CheckCircle2,
   ChevronDown
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
@@ -81,6 +80,7 @@ function CalendarDatePicker({
   useEffect(() => {
     if (!isOpen) return;
     const handleOutside = (event: MouseEvent | TouchEvent) => {
+      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setIsOpen(false);
     };
     const handleEscape = (event: KeyboardEvent) => {
@@ -187,24 +187,8 @@ function CalendarDatePicker({
             <div className="mb-3 flex items-center justify-between gap-2">
               <button type="button" onClick={() => moveMonth(-1)} aria-label="이전 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronLeft className="h-4 w-4" /></button>
               <div className="flex min-w-0 items-center gap-1">
-                <select
-                  aria-label="연도 선택"
-                  value={viewYear}
-                  onChange={(event) => setViewYear(Number(event.target.value))}
-                  className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]"
-                >
-                  {Array.from({ length: Math.max(80, new Date().getFullYear() - 1960 + 21) }, (_, index) => 1960 + index).map((year) => (
-                    <option key={year} value={year}>{year}년</option>
-                  ))}
-                </select>
-                <select
-                  aria-label="월 선택"
-                  value={viewMonth}
-                  onChange={(event) => setViewMonth(Number(event.target.value))}
-                  className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]"
-                >
-                  {Array.from({ length: 12 }, (_, month) => <option key={month} value={month}>{month + 1}월</option>)}
-                </select>
+                <AppSelect ariaLabel="연도 선택" value={viewYear} onChange={(v) => setViewYear(Number(v))} options={YEAR_OPTIONS} className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
+                <AppSelect ariaLabel="월 선택" value={viewMonth} onChange={(v) => setViewMonth(Number(v))} options={MONTH_OPTIONS} className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
               </div>
               <button type="button" onClick={() => moveMonth(1)} aria-label="다음 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronRight className="h-4 w-4" /></button>
             </div>
@@ -608,13 +592,26 @@ export default function EducationManagement({
           updated_at: new Date().toISOString()
         };
 
+        // 교육 대상자에게 푸시 알림 (실패해도 저장에는 영향 없음)
+        const notifyEducationPush = (educationId: string | number, action: 'created' | 'updated', previousNames: string[]) => {
+          void fetch('/api/push/notify', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'EDUCATION', action, educationId: String(educationId), previousNames }),
+          }).catch(() => {});
+        };
+
         if (editingScheduleId) {
+          const before = educations.find((edu) => String(edu.id) === String(editingScheduleId));
           const { error } = await supabase.from('educations').update(payload).eq('id', editingScheduleId);
           if (error) throw error;
+          notifyEducationPush(editingScheduleId, 'updated', Array.isArray(before?.assigned_workers) ? before.assigned_workers.map(String) : []);
           showAlert('교육 일정이 수정되었습니다.', '수정 완료', 'success');
         } else {
-          const { error } = await supabase.from('educations').insert([payload]);
+          const { data: inserted, error } = await supabase.from('educations').insert([payload]).select('id').single();
           if (error) throw error;
+          if (inserted?.id !== undefined && inserted?.id !== null) notifyEducationPush(inserted.id, 'created', []);
           showAlert('신규 교육 일정이 등록되었습니다.', '등록 완료', 'success');
         }
 
@@ -933,60 +930,28 @@ export default function EducationManagement({
         </>
       )}
 
-      {/* 🔔 [스타일 공통] 커스텀 Alert 모달 */}
-      {alertDialog.show && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-          <div className="bg-white border border-[#E2E5E9] rounded-xl max-w-sm w-full p-5 shadow-xl relative text-[#1F2937]">
-            <div className="flex items-center space-x-2 mb-2">
-              {alertDialog.type === 'error' && <AlertCircle className="h-5 w-5 text-[#DC2626]" />}
-              {alertDialog.type === 'success' && <CheckCircle2 className="h-5 w-5 text-[#0D9488]" />}
-              {alertDialog.type === 'info' && <Bell className="h-5 w-5 text-[#243B5A]" />}
-              <h3 className="text-xs font-bold text-[#1F2937]">{alertDialog.title}</h3>
-            </div>
-            <p className="text-xs text-[#64748B] my-3 leading-relaxed">{alertDialog.message}</p>
-            <button
-              onClick={() => setAlertDialog(prev => ({ ...prev, show: false }))}
-              className="w-full py-2 bg-[#243B5A] hover:bg-[#1d3049] text-white font-semibold text-xs rounded-lg transition shadow-2xs"
-            >
-              확인
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ❓ [스타일 공통] 커스텀 Confirm 모달 */}
-      {confirmDialog.show && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-in fade-in duration-200">
-          <div className="bg-white border border-[#E2E5E9] rounded-xl max-w-sm w-full p-5 shadow-xl relative text-[#1F2937]">
-            <div className="flex items-center space-x-2 mb-2">
-              <HelpCircle className="h-5 w-5 text-[#243B5A]" />
-              <h3 className="text-xs font-bold text-[#1F2937]">{confirmDialog.title}</h3>
-            </div>
-            <p className="text-xs text-[#64748B] my-3 leading-relaxed">{confirmDialog.message}</p>
-            <div className="flex justify-end space-x-2 pt-2">
-              <button
-                onClick={() => setConfirmDialog(prev => ({ ...prev, show: false }))}
-                className="px-3.5 py-1.5 bg-white border border-[#E2E5E9] hover:bg-slate-50 text-[#1F2937] rounded-lg text-xs font-medium transition"
-              >
-                취소
-              </button>
-              <button
-                onClick={() => {
-                  confirmDialog.onConfirm();
-                  setConfirmDialog(prev => ({ ...prev, show: false }));
-                }}
-                className="px-3.5 py-1.5 bg-[#DC2626] hover:bg-[#b91c1c] text-white rounded-lg text-xs font-semibold transition"
-              >
-                삭제하기
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 알림·확인 팝업: 상세 창보다 항상 맨 앞 */}
+      <DialogCard
+        open={alertDialog.show}
+        title={alertDialog.title}
+        message={alertDialog.message}
+        tone={alertDialog.type === 'error' ? 'danger' : alertDialog.type === 'success' ? 'success' : 'default'}
+        onClose={() => setAlertDialog(prev => ({ ...prev, show: false }))}
+      />
+      <DialogCard
+        open={confirmDialog.show}
+        kind="confirm"
+        title={confirmDialog.title}
+        message={confirmDialog.message}
+        confirmLabel="삭제하기"
+        danger
+        onClose={() => setConfirmDialog(prev => ({ ...prev, show: false }))}
+        onConfirm={() => { confirmDialog.onConfirm(); setConfirmDialog(prev => ({ ...prev, show: false })); }}
+      />
 
       {/* 접속자 교육 당일 배정 알림 팝업 모달 */}
       {showNoticeModal && assignedNoticeEdu && currentUser?.name && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+        <TopLayer><div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-[2147483000]">
           <div className="bg-white border border-[#E2E5E9] rounded-xl max-w-sm w-full p-5 shadow-xl relative text-[#1F2937]">
             <button 
               onClick={handleCloseNoticeModal} 
@@ -1029,7 +994,7 @@ export default function EducationManagement({
               확인했습니다
             </button>
           </div>
-        </div>
+        </div></TopLayer>
       )}
 
       {/* 🚀 [통합] 신규 일정 및 수정 등록 모달 */}

@@ -27,7 +27,7 @@ export interface HRExportUser {
 const DEPT_ORDER = ['운영', '관리', '1팀', '2팀', '3팀', '4팀'];
 
 function activeUsers(users: HRExportUser[]) {
-  return users.filter(u => !(u as any).is_retired && (u.department || '') !== '퇴사자');
+  return users.filter(u => !(u as any).is_retired && !(u as any).is_suspended && (u.department || '') !== '퇴사자');
 }
 
 function careerYears(user: HRExportUser) {

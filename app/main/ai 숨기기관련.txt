@@ -1,0 +1,14 @@
+1084 줄.
+
+{true && ( //true를 false로 바꾸면 AI 버튼 숨김
+            <button
+              type="button"
+              onClick={() => setProcedureAiOpen(true)}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#243B5A]/25 bg-[#243B5A]/10 text-[#243B5A] hover:bg-[#243B5A] hover:text-white transition shrink-0 cursor-pointer"
+              title="절차서 AI 열기"
+              aria-label="절차서 AI"
+            >
+              <Sparkles className="h-4 w-4 shrink-0" />
+              <span className="text-[11px] font-bold leading-none">AI</span>
+            </button>
+            )}
