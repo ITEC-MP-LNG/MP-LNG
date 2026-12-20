@@ -95,7 +95,7 @@ export default function ProcedureAiModal({
 }: Props) {
   // 브라우저 기본 alert/confirm 대신 앱 공용 알림창을 씁니다.
   const appDialog = useAppDialog();
-  const [view, setView] = useState<'ask' | 'calc'>('ask');
+  const [view, setView] = useState<'ask' | 'calc' | 'admin'>('ask');
   const [question, setQuestion] = useState('');
   const [docCode, setDocCode] = useState('');
   const [answer, setAnswer] = useState('');
@@ -668,8 +668,12 @@ export default function ProcedureAiModal({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F5F6F8] p-1" role="group" aria-label="절차서 AI 화면 전환">
-            {([['ask', '절차서 질문'], ['calc', 'Pressure 계산기']] as const).map(([v, label]) => (
+          {/* 상단 탭: 질문 / 계산기 / 관리(관리자만). 관리 도구를 별도 탭으로 옮겨 질문칸이 바로 보이게 합니다. */}
+          <div className={`grid ${isAdmin ? 'grid-cols-3' : 'grid-cols-2'} gap-1 rounded-lg bg-[#F5F6F8] p-1`} role="group" aria-label="절차서 AI 화면 전환">
+            {(isAdmin
+              ? ([['ask', '절차서 질문'], ['calc', 'Pressure 계산기'], ['admin', '관리']] as const)
+              : ([['ask', '절차서 질문'], ['calc', 'Pressure 계산기']] as const)
+            ).map(([v, label]) => (
               <button
                 key={v}
                 type="button"
@@ -684,9 +688,8 @@ export default function ProcedureAiModal({
 
           {view === 'calc' && <ProcedureCalculators />}
 
-          {view === 'ask' && (
-            <>
-          {isAdmin && (
+          {/* 관리 탭: PDF 업로드 · 등록 절차서 · 동의어 · 그림 */}
+          {isAdmin && view === 'admin' && (
             <>
               <form
                 onSubmit={handleUploadPdf}
@@ -1108,6 +1111,8 @@ export default function ProcedureAiModal({
             </>
           )}
 
+          {view === 'ask' && (
+            <>
           <form onSubmit={handleAsk} className="space-y-3">
             <div>
               <label className="mb-1 block text-xs font-bold text-[#1F2937]">
