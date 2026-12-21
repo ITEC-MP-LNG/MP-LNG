@@ -499,6 +499,8 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex flex-wrap items-center gap-1.5">
+            {task.category && <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-[10px] font-bold text-[#243B5A]">{task.category}</span>}
+            {task.cargo_hold && <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{task.cargo_hold}</span>}
             {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{isNight ? '야간' : task.time_slot}</span>}
             {task.completion_pending_review && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">관리자 확인 대기</span>}
             {(task.photo_paths || []).length > 0 && <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">사진 {(task.photo_paths || []).length}</span>}
@@ -594,6 +596,8 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
           ) : pastTasks.map(task => (
             <div key={task.id} className="rounded-xl border bg-white p-3 shadow-sm" style={{ borderColor: BORDER }}>
               <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                {task.category && <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-[10px] font-bold text-[#243B5A]">{task.category}</span>}
+                {task.cargo_hold && <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{task.cargo_hold}</span>}
                 <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{normalizeTaskDate(task.start_date)}</span>
                 {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{task.task_type === 'DAILY_OTHER' ? '야간' : task.time_slot}</span>}
                 <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${task.completion_pending_review ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{task.completion_pending_review ? '관리자 확인 대기' : '완료'}</span>
@@ -662,7 +666,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/45 p-3" onClick={() => setSelectedTask(null)}>
           <div role="dialog" aria-modal="true" className="max-h-[88dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl" onClick={event => event.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
-              <div><h3 className="text-base font-bold" style={{ color: NAVY }}>{selectedTask.title}</h3><p className="mt-1 text-xs text-slate-400">{selectedTask.start_date} {selectedTask.time_slot || ''}</p></div>
+              <div><h3 className="text-base font-bold" style={{ color: NAVY }}>{selectedTask.title}</h3>{(selectedTask.category || selectedTask.cargo_hold) && <p className="mt-1 text-xs font-semibold text-slate-600">호선/화물창: {selectedTask.category || '호선 미지정'}{selectedTask.cargo_hold ? ` (${selectedTask.cargo_hold})` : ''}</p>}<p className="mt-1 text-xs text-slate-400">{selectedTask.start_date} {selectedTask.time_slot || ''}</p></div>
               <button type="button" onClick={() => setSelectedTask(null)} className="rounded-lg px-2 py-1 text-lg text-slate-400">×</button>
             </div>
             {selectedTask.description && <p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{selectedTask.description}</p>}
