@@ -28,3 +28,8 @@ alter table public.leak_records enable row level security;
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('leak-photos', 'leak-photos', true, 1048576, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do nothing;
+
+-- 이 프로젝트는 새 테이블에 service_role 읽기·쓰기 권한이 자동으로 붙지 않으므로 직접 부여.
+-- anon/authenticated 에는 아무 권한도 주지 않습니다.
+grant select, insert, update, delete on public.leak_records to service_role;
+revoke all on public.leak_records from anon, authenticated;
