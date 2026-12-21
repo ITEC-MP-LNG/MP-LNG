@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import * as XLSX from 'xlsx';
 import StatusComparisonExport from './StatusComparisonExport';
+import LeakStatus from './LeakStatus';
 import {
   Anchor,
   Search,
@@ -541,7 +542,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
   const [shipNoTitleEditValue, setShipNoTitleEditValue] = useState('');
 
   // Status 호선 선택 서브탭 설정 모달 상태
-  const [statusSelectorTab, setStatusSelectorTab] = useState<'SHIP' | 'OWNER'>('SHIP');
+  const [statusSelectorTab, setStatusSelectorTab] = useState<'SHIP' | 'OWNER' | 'LEAK'>('SHIP');
   const [isShipSelectionModalOpen, setIsShipSelectionModalOpen] = useState(false);
   const [isInfoOwnerSelectionModalOpen, setIsInfoOwnerSelectionModalOpen] = useState(false);
   const [selectedOwnerFilter, setSelectedOwnerFilter] = useState('');
@@ -2427,9 +2428,22 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                 >
                   선주사 선택
                 </button>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusSelectorTab('LEAK')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                      statusSelectorTab === 'LEAK'
+                        ? 'bg-[#243B5A] text-white border-[#243B5A]'
+                        : 'bg-white text-[#64748B] border-[#CBD5E1] hover:bg-slate-50'
+                    }`}
+                  >
+                    Leak 현황
+                  </button>
+                )}
               </div>
 
-              {statusSelectorTab === 'SHIP' ? (
+              {statusSelectorTab === 'LEAK' ? null : statusSelectorTab === 'SHIP' ? (
                 <div className="flex items-center justify-between gap-3 bg-slate-50 border border-[#E2E5E9] rounded-lg px-3 py-2.5">
                   <div className="min-w-0">
                     <div className="text-[10px] text-[#64748B] font-semibold mb-0.5">현재 선택된 호선</div>
@@ -2491,7 +2505,9 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
             </div>
           </div>
 
-          {currentStatusShip ? (
+          {statusSelectorTab === 'LEAK' && isAdmin && <LeakStatus />}
+
+          {statusSelectorTab === 'LEAK' ? null : currentStatusShip ? (
             <div className="space-y-4">
               <div className="bg-white p-4 rounded-xl border border-[#E2E5E9] shadow-2xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div className="space-y-1">
