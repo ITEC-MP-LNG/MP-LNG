@@ -285,6 +285,32 @@ const normalizeTaskRow = (t: any): Task => ({
   evening_workers: toNameList(t.evening_workers),
   shift_type: t.shift_type || '2교대',
 });
+// 안전 확인 내역 조회: 업무 ID 수백 개를 URL(in.(...))에 넣으면 요청·로그가 매우 커지므로,
+// "대상 업무 중 가장 오래된 생성 시각 이후" 기록만 받아온 뒤 화면에서 업무 ID로 거릅니다.
+// (안전 확인 기록은 항상 업무 생성 이후에 만들어지므로 누락이 없습니다.)
+const SAFETY_SELECT = 'id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at';
+const fetchSafetyConfirmationsForTasks = async (targetTasks: Task[]): Promise<TaskSafetyConfirmation[]> => {
+  const safetyTasks = targetTasks.filter(task => task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER');
+  if (safetyTasks.length === 0) return [];
+  const idSet = new Set(safetyTasks.map(task => task.id));
+  const createdTimes = safetyTasks.map(task => task.created_at).filter((value): value is string => Boolean(value));
+  let query = supabase.from('task_safety_confirmations').select(SAFETY_SELECT);
+  if (createdTimes.length === safetyTasks.length) {
+    const earliest = createdTimes.reduce((min, value) => (value < min ? value : min));
+    query = query.gte('created_at', earliest);
+  } else {
+    // 생성 시각이 없는 업무가 섞여 있으면 기존 방식(ID 목록)으로 조회합니다.
+    query = query.in('task_id', Array.from(idSet));
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  return ((data || []) as TaskSafetyConfirmation[]).filter(row => idSet.has(row.task_id)).map(row => ({
+    ...row,
+    checked_items: Array.isArray(row.checked_items) ? row.checked_items : [],
+    photo_paths: Array.isArray(row.photo_paths) ? row.photo_paths : [],
+  }));
+};
+
 
 const formatDateToYYYYMMDD = (d: Date) => {
   const year = d.getFullYear();
@@ -1380,21 +1406,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
         // 안전 확인 내역은 모든 직원이 조회할 수 있도록 업무 목록과 함께 읽습니다.
         try {
-          const safetyTaskIds = formatted.filter(task => task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER').map(task => task.id);
-          if (safetyTaskIds.length === 0) {
-            setTaskSafetyConfirmations([]);
-          } else {
-            const { data: safetyRows, error: safetyReadError } = await supabase
-              .from('task_safety_confirmations')
-              .select('id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at')
-              .in('task_id', safetyTaskIds);
-            if (safetyReadError) throw safetyReadError;
-            setTaskSafetyConfirmations((safetyRows || []).map((row: any) => ({
-              ...row,
-              checked_items: Array.isArray(row.checked_items) ? row.checked_items : [],
-              photo_paths: Array.isArray(row.photo_paths) ? row.photo_paths : [],
-            })));
-          }
+          setTaskSafetyConfirmations(await fetchSafetyConfirmationsForTasks(formatted));
         } catch (safetyReadError) {
           console.warn('안전 확인 내역 조회 실패(SQL 또는 조회 권한 확인):', safetyReadError);
           setTaskSafetyConfirmations([]);
@@ -1558,21 +1570,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       setTasksLoadedFrom(fromDate);
 
       // 새로 불러온 업무의 안전 확인 내역도 함께 읽습니다.
-      const safetyIds = older.filter(task => task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER').map(task => task.id);
-      if (safetyIds.length > 0) {
-        try {
-          const { data: safetyRows } = await supabase.from('task_safety_confirmations')
-            .select('id, task_id, user_id, user_name, confirmation_type, checked_items, photo_paths, created_at')
-            .in('task_id', safetyIds);
-          if (safetyRows && safetyRows.length > 0) {
-            setTaskSafetyConfirmations(prev => [...prev, ...safetyRows.map((row: any) => ({
-              ...row,
-              checked_items: Array.isArray(row.checked_items) ? row.checked_items : [],
-              photo_paths: Array.isArray(row.photo_paths) ? row.photo_paths : [],
-            }))]);
-          }
-        } catch { /* 안전 확인 내역은 없어도 업무 조회에는 영향 없음 */ }
-      }
+      try {
+        const safetyRows = await fetchSafetyConfirmationsForTasks(older);
+        if (safetyRows.length > 0) {
+          setTaskSafetyConfirmations(prev => {
+            const known = new Set(prev.map(row => row.id));
+            return [...prev, ...safetyRows.filter(row => !known.has(row.id))];
+          });
+        }
+      } catch { /* 안전 확인 내역은 없어도 업무 조회에는 영향 없음 */ }
       return mergedList;
     } catch (err: any) {
       showCustomAlert('이전 업무 조회 실패', `이전 업무를 불러오지 못했습니다.\n${err?.message || ''}`);
