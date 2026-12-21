@@ -15,8 +15,10 @@ import {
   SHIP_KIND_LABEL,
   WALL_OPTIONS,
   WELDING_OPTIONS,
+  hasLeakMap,
   leakPhotoUrl,
   mapOfTank,
+  mergeOptions,
   shipKindOf,
   type LeakPhoto,
   type LeakPhotoSlot,
@@ -148,8 +150,11 @@ export default function LeakForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const mapId = tank ? mapOfTank(tank) : null;
+  const mapId = tank && hasLeakMap(kind) ? mapOfTank(tank) : null;
   const position = pos && posMap === mapId ? pos : null; // 도면이 바뀌면(TK1↔TK2~4) 위치를 다시 찍게 함
+
+  const weldingOptions = useMemo(() => mergeOptions(WELDING_OPTIONS, others.map((o) => o.welding)), [others]);
+  const defectOptions = useMemo(() => mergeOptions(DEFECT_OPTIONS, others.map((o) => o.defect)), [others]);
 
   const shipOptions = useMemo(
     () =>
@@ -286,7 +291,7 @@ export default function LeakForm({
               {!ship ? (
                 <div className="text-[11px] text-[#94A3B8]">호선을 먼저 선택하세요.</div>
               ) : kind !== 'LNG' ? (
-                <div className="text-xs font-semibold text-[#243B5A]">DF ({SHIP_KIND_LABEL[kind]}) — DF 도면 사용</div>
+                <div className="text-xs font-semibold text-[#243B5A]">DF ({SHIP_KIND_LABEL[kind]}){hasLeakMap(kind) ? ' — DF He 도면 사용' : ''}</div>
               ) : (
                 <div className="flex gap-1.5">
                   {(['TK1', 'TK2', 'TK3', 'TK4'] as LeakTank[]).map((t) => (
@@ -310,8 +315,8 @@ export default function LeakForm({
               <ChipInput label="Leak 값 (He 등, 선택)" value={leakValue} onChange={setLeakValue} placeholder="예: 5.7e-4" />
             </div>
             <ChipInput label="Wall" value={wall} onChange={setWall} options={WALL_OPTIONS} placeholder="예: C, D+G" />
-            <ChipInput label="Welding Type" value={welding} onChange={setWelding} options={WELDING_OPTIONS} placeholder="직접 입력 가능" />
-            <ChipInput label="Defect Type" value={defect} onChange={setDefect} options={DEFECT_OPTIONS} placeholder="직접 입력 가능" />
+            <ChipInput label="Welding Type" value={welding} onChange={setWelding} options={weldingOptions} placeholder="직접 입력하면 저장 후 칩으로 추가" />
+            <ChipInput label="Defect Type" value={defect} onChange={setDefect} options={defectOptions} placeholder="직접 입력하면 저장 후 칩으로 추가" />
             <ChipInput label="비고" value={note} onChange={setNote} placeholder="예: 용접누락" />
 
             <div>
@@ -371,6 +376,8 @@ export default function LeakForm({
                     )
                   }
                 />
+              ) : ship && !hasLeakMap(kind) ? (
+                <div className="text-[11px] text-[#94A3B8]">DF NH3 도면은 아직 없습니다. 위치 없이 저장됩니다.</div>
               ) : (
                 <div className="text-[11px] text-[#94A3B8]">호선과 TK를 고르면 도면이 나옵니다.</div>
               )}

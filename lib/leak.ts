@@ -35,10 +35,23 @@ export const LEAK_SLOT_LABEL: Record<LeakPhotoSlot, string> = { location: '위�
 export const LEAK_MAPS: Record<LeakMapId, { width: number; height: number; label: string }> = {
   TK1: { width: 1094.9, height: 629.7, label: 'TK1' },
   'TK2-4': { width: 1265.3, height: 735.5, label: 'TK2~4' },
-  DF: { width: 1252.0, height: 685.6, label: 'DF' },
+  DF: { width: 1252.0, height: 685.6, label: 'DF He' },
 };
 
 export const mapOfTank = (tank: LeakTank): LeakMapId => (tank === 'TK1' ? 'TK1' : tank === 'DF' ? 'DF' : 'TK2-4');
+
+// 도면이 있는 구분인지 (DF NH3 도면은 아직 없음 — 생기면 여기와 LEAK_MAPS에 추가)
+export const hasLeakMap = (kind: LeakShipKind) => kind !== 'DF-NH3';
+
+// 칩 목록: 기본값 + 이미 등록된 값(직접 입력해 저장한 값이 다음부터 칩으로 나옴)
+export function mergeOptions(defaults: string[], used: string[]): string[] {
+  const out = [...defaults];
+  for (const v of used) {
+    const t = v.trim();
+    if (t && !out.some((o) => o.toLowerCase() === t.toLowerCase())) out.push(t);
+  }
+  return out;
+}
 
 // 호선 등록의 '선종 및 프로젝트명'으로 구분: 'DF ...(He)' → DF He, 'DF ...' → DF NH3, 그 외 → LNG(TK1~4)
 export function shipKindOf(shipName: string | null | undefined): LeakShipKind {
@@ -63,4 +76,4 @@ export function leakPhotoUrl(path: string, supabaseUrl?: string): string {
 
 export const WELDING_OPTIONS = ['S/C', 'L/C', 'Angle', 'Flat', 'DOG LEG', 'S/C(A)'];
 export const DEFECT_OPTIONS = ['Crack', 'Pin-hole', 'L/F'];
-export const WALL_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+export const WALL_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', 'K', 'L'];

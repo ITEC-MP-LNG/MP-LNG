@@ -89,8 +89,9 @@ async function parseFields(supabase: SupabaseClient, raw: Record<string, unknown
       leak_value: clean(raw.leak_value, 40),
       note: clean(raw.note, 300),
       official: raw.official !== false,
-      map_x: map_x !== null && map_y !== null ? map_x : null,
-      map_y: map_x !== null && map_y !== null ? map_y : null,
+      // DF NH3는 아직 도면이 없어 위치를 저장하지 않음
+      map_x: kind !== 'DF-NH3' && map_x !== null && map_y !== null ? map_x : null,
+      map_y: kind !== 'DF-NH3' && map_x !== null && map_y !== null ? map_y : null,
     },
   };
 }

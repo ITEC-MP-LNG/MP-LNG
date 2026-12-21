@@ -417,7 +417,12 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
         </div>
       </div>
 
-      {/* 도면 */}
+      {/* 도면 (DF NH3 도면은 아직 없음) */}
+      {group === 'DF-NH3' ? (
+        <div className="bg-white p-4 rounded-xl border border-dashed border-[#CBD5E1] text-center text-[11px] text-[#64748B]">
+          DF NH3 도면은 아직 없습니다. 목록과 사진만 표시합니다.
+        </div>
+      ) : (
       <div ref={mapCardRef} className="bg-white p-3 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-2 scroll-mt-3">
         <LeakMap
           mapId={activeMap}
@@ -465,6 +470,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
           ★ 누르면 강조, 한 번 더 누르면 상세 · <span className="text-red-600 font-semibold">빨강</span> 공식 · <span className="text-amber-600 font-semibold">주황</span> 비공식
         </p>
       </div>
+      )}
 
       {/* 목록 (표) */}
       <div className="bg-white p-3 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-2">
