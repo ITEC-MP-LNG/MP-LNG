@@ -1,216 +1,338 @@
 'use client';
 
 // Status > Leak 현황 (관리자 전용)
-// - 데이터: public/leak/leak-data.json (엑셀 'Leak 목록.xlsx' + 'DF Leak Map.xlsx'에서 변환한 정적 파일)
-// - 도면: public/leak/maps/*.svg (TK1 / TK2~4 공통 / DF), 사진: public/leak/photos/*.jpg
-// - Supabase 호출 없음: 탭을 열 때 정적 JSON 한 번만 불러옵니다.
+// - 목록·등록·수정·삭제: /api/leaks (관리자 세션 확인 후 서버에서 DB 접근). 탭을 열 때 1번만 조회합니다.
+// - 도면: public/leak/maps/*.svg (TK1 / TK2~4 공통 / DF), 엑셀에서 옮긴 사진: public/leak/photos, 새 사진: leak-photos 버킷
+// - 호선 번호·구분(LNG / DF NH3 / DF He)은 호선 등록 정보(선종 및 프로젝트명)를 그대로 씁니다.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Image as ImageIcon, MapPin, Minus, Plus, Search, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, Download, Image as ImageIcon, Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { TopLayer } from '@/components/TopLayer';
-
-type MapId = 'TK1' | 'TK2-4' | 'DF';
-type TankKey = 'TK1' | 'TK2' | 'TK3' | 'TK4' | 'DF';
-type PhotoSlot = 'location' | 'reaction' | 'defect';
-
-type LeakPhoto = { slot: PhotoSlot; file: string; w: number; h: number };
-type LeakMarker = { map: MapId; x: number; y: number };
-type LeakItem = {
-  id: string;
-  no: number;
-  ship: string;
-  tank: TankKey;
-  level: string;
-  wall: string;
-  welding: string;
-  defect: string;
-  leakValue: string;
-  note: string;
-  official: boolean;
-  group: 'LNG' | 'DF';
-  photos: LeakPhoto[];
-  markers: LeakMarker[];
-};
-type LeakData = {
-  version: number;
-  maps: Record<MapId, { width: number; height: number }>;
-  leaks: LeakItem[];
-};
-
-const BASE = '/leak';
-const TANKS: TankKey[] = ['TK1', 'TK2', 'TK3', 'TK4', 'DF'];
-const MAP_OF: Record<TankKey, MapId> = { TK1: 'TK1', TK2: 'TK2-4', TK3: 'TK2-4', TK4: 'TK2-4', DF: 'DF' };
-const MAP_LABEL: Record<MapId, string> = { TK1: 'TK1', 'TK2-4': 'TK2~4', DF: 'DF' };
-const SLOT_LABEL: Record<PhotoSlot, string> = { location: '위치', reaction: '반응', defect: '결함' };
-const ZOOMS = [1, 1.5, 2, 3];
+import LeakMap, { type LeakMapMarker } from '@/components/leak/LeakMap';
+import LeakForm, { type LeakShip } from '@/components/leak/LeakForm';
+import {
+  LEAK_MAPS,
+  LEAK_SLOT_LABEL,
+  SHIP_KIND_LABEL,
+  leakPhotoUrl,
+  mapOfTank,
+  shipKindOf,
+  type LeakMapId,
+  type LeakRecord,
+  type LeakShipKind,
+  type LeakTank,
+} from '@/lib/leak';
 
 type KindFilter = 'ALL' | 'OFFICIAL' | 'UNOFFICIAL';
+type GroupFilter = 'ALL' | LeakShipKind;
 
-function starPath(cx: number, cy: number, r: number) {
-  const pts: string[] = [];
-  for (let i = 0; i < 10; i += 1) {
-    const rr = i % 2 === 0 ? r : r * 0.45;
-    const a = (Math.PI / 5) * i - Math.PI / 2;
-    pts.push(`${(cx + rr * Math.cos(a)).toFixed(1)},${(cy + rr * Math.sin(a)).toFixed(1)}`);
-  }
-  return `M${pts.join('L')}Z`;
+const GROUPS: GroupFilter[] = ['ALL', 'LNG', 'DF-NH3', 'DF-HE'];
+const GROUP_LABEL: Record<GroupFilter, string> = { ALL: '전체', LNG: 'LNG (TK1~4)', 'DF-NH3': 'DF NH3', 'DF-HE': 'DF He' };
+
+async function fetchLeaks(): Promise<LeakRecord[]> {
+  const res = await fetch('/api/leaks', { credentials: 'same-origin', cache: 'no-store' });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body?.error || 'Leak 데이터를 불러오지 못했습니다.');
+  return body.records as LeakRecord[];
 }
 
-export default function LeakStatus() {
-  const [data, setData] = useState<LeakData | null>(null);
+export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
+  const [records, setRecords] = useState<LeakRecord[] | null>(null);
   const [loadError, setLoadError] = useState('');
+  const [group, setGroup] = useState<GroupFilter>('ALL');
   const [ship, setShip] = useState('ALL');
-  const [tank, setTank] = useState<'ALL' | TankKey>('ALL');
+  const [defect, setDefect] = useState('ALL');
+  const [tank, setTank] = useState<'ALL' | LeakTank>('ALL');
   const [kind, setKind] = useState<KindFilter>('ALL');
-  const [mapPick, setMapPick] = useState<MapId>('TK2-4');
-  const [zoom, setZoom] = useState(1);
+  const [query, setQuery] = useState('');
+  const [mapPick, setMapPick] = useState<LeakMapId>('TK2-4');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [viewer, setViewer] = useState<{ leakId: string; index: number } | null>(null);
+  const [viewer, setViewer] = useState<{ id: string; index: number } | null>(null);
+  const [form, setForm] = useState<{ record: LeakRecord | null } | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [excelMsg, setExcelMsg] = useState('');
   const mapCardRef = useRef<HTMLDivElement | null>(null);
-  const mapBoxRef = useRef<HTMLDivElement | null>(null);
-  const [boxWidth, setBoxWidth] = useState(360);
 
-  // 도면 칸의 실제 폭을 재서, 확대 배율과 상관없이 ★·라벨이 화면에서 같은 크기로 보이게 합니다.
-  useEffect(() => {
-    const el = mapBoxRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width;
-      if (w) setBoxWidth(w);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [data]);
+  const reload = useCallback(() => {
+    setLoadError('');
+    setRecords(null);
+    fetchLeaks()
+      .then(setRecords)
+      .catch((e) => setLoadError((e as Error)?.message || 'Leak 데이터를 불러오지 못했습니다.'));
+  }, []);
 
   useEffect(() => {
     let alive = true;
-    fetch(`${BASE}/leak-data.json`, { cache: 'force-cache' })
-      .then((res) => {
-        if (!res.ok) throw new Error(String(res.status));
-        return res.json();
+    fetchLeaks()
+      .then((list) => {
+        if (alive) setRecords(list);
       })
-      .then((json: LeakData) => {
-        if (alive) setData(json);
-      })
-      .catch(() => {
-        if (alive) setLoadError('Leak 데이터를 불러오지 못했습니다.');
+      .catch((e) => {
+        if (alive) setLoadError((e as Error)?.message || 'Leak 데이터를 불러오지 못했습니다.');
       });
     return () => {
       alive = false;
     };
   }, []);
 
-  const leaks = useMemo(() => data?.leaks ?? [], [data]);
+  const shipNameOf = useMemo(() => {
+    const m = new Map(ships.map((s) => [s.ship_no, s.ship_name]));
+    return (no: string) => m.get(no) || '';
+  }, [ships]);
+  const kindOf = useCallback((no: string): LeakShipKind => shipKindOf(shipNameOf(no)), [shipNameOf]);
+
+  const all = useMemo(() => records ?? [], [records]);
+
+  // 검색 조건 (TK 칩 제외) — TK별 건수 표시에 사용
+  const base = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return all.filter(
+      (r) =>
+        (group === 'ALL' || kindOf(r.ship_no) === group) &&
+        (ship === 'ALL' || r.ship_no === ship) &&
+        (defect === 'ALL' || r.defect === defect) &&
+        (kind === 'ALL' || (kind === 'OFFICIAL' ? r.official : !r.official)) &&
+        (!q || [r.ship_no, r.tank, r.level, r.wall, r.welding, r.defect, r.note, r.leak_value].join(' ').toLowerCase().includes(q)),
+    );
+  }, [all, group, ship, defect, kind, query, kindOf]);
+
+  const filtered = useMemo(() => base.filter((r) => tank === 'ALL' || r.tank === tank), [base, tank]);
 
   const shipOptions = useMemo(() => {
-    const ships = Array.from(new Set(leaks.map((l) => l.ship))).sort();
-    return [{ value: 'ALL', label: '전체 호선' }, ...ships.map((s) => ({ value: s, label: `${s}` }))];
-  }, [leaks]);
+    const list = Array.from(new Set(all.filter((r) => group === 'ALL' || kindOf(r.ship_no) === group).map((r) => r.ship_no))).sort();
+    return [{ value: 'ALL', label: '전체 호선' }, ...list.map((s) => ({ value: s, label: `${s}  ·  ${shipNameOf(s) || '-'}` }))];
+  }, [all, group, kindOf, shipNameOf]);
 
-  // 호선·종류 필터만 적용한 목록 (탱크 칩 건수 표시용)
-  const byShipKind = useMemo(
-    () =>
-      leaks.filter(
-        (l) =>
-          (ship === 'ALL' || l.ship === ship) &&
-          (kind === 'ALL' || (kind === 'OFFICIAL' ? l.official : !l.official)),
-      ),
-    [leaks, ship, kind],
+  const defectOptions = useMemo(
+    () => [
+      { value: 'ALL', label: '전체 결함' },
+      ...Array.from(new Set(all.map((r) => r.defect).filter(Boolean)))
+        .sort()
+        .map((d) => ({ value: d, label: d })),
+    ],
+    [all],
   );
 
-  const filtered = useMemo(
-    () => byShipKind.filter((l) => tank === 'ALL' || l.tank === tank),
-    [byShipKind, tank],
-  );
+  const defectCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    base.forEach((r) => {
+      if (r.defect) m.set(r.defect, (m.get(r.defect) || 0) + 1);
+    });
+    return Array.from(m.entries()).sort((a, b) => b[1] - a[1]);
+  }, [base]);
 
-  // 탱크를 '전체'로 두었을 때, 고른 도면에 리크가 없으면 리크가 있는 도면을 대신 보여줍니다.
-  const activeMap: MapId = useMemo(() => {
-    if (tank !== 'ALL') return MAP_OF[tank];
-    const has = (m: MapId) => filtered.some((l) => l.markers.some((mk) => mk.map === m));
+  const activeMap: LeakMapId = useMemo(() => {
+    if (tank !== 'ALL') return mapOfTank(tank);
+    if (group === 'DF-NH3' || group === 'DF-HE') return 'DF';
+    const has = (m: LeakMapId) => filtered.some((r) => r.map_x !== null && mapOfTank(r.tank) === m);
     if (has(mapPick)) return mapPick;
-    return (['TK2-4', 'TK1', 'DF'] as MapId[]).find(has) ?? mapPick;
-  }, [tank, mapPick, filtered]);
+    return (['TK2-4', 'TK1', 'DF'] as LeakMapId[]).find(has) ?? mapPick;
+  }, [tank, group, mapPick, filtered]);
 
-  const mapLeaks = useMemo(
-    () => filtered.filter((l) => l.markers.some((m) => m.map === activeMap)),
-    [filtered, activeMap],
+  const markers: LeakMapMarker[] = useMemo(
+    () =>
+      filtered
+        .filter((r) => r.map_x !== null && r.map_y !== null && mapOfTank(r.tank) === activeMap)
+        .map((r) => ({
+          key: r.id,
+          x: r.map_x!,
+          y: r.map_y!,
+          label: `${activeMap === 'TK2-4' && tank === 'ALL' ? `${r.tank} ` : ''}S${r.ship_no}${r.official ? '' : ' 비공식'}`,
+          color: r.official ? '#E11D48' : '#F59E0B',
+          dashed: !r.official,
+          selected: selectedId === r.id,
+          dim: selectedId !== null && selectedId !== r.id,
+        })),
+    [filtered, activeMap, tank, selectedId],
   );
 
   const counts = useMemo(() => {
-    const official = byShipKind.filter((l) => l.official).length;
-    return {
-      total: byShipKind.length,
-      official,
-      unofficial: byShipKind.length - official,
-      ships: new Set(byShipKind.map((l) => l.ship)).size,
-    };
-  }, [byShipKind]);
+    const official = base.filter((r) => r.official).length;
+    return { total: base.length, official, unofficial: base.length - official, ships: new Set(base.map((r) => r.ship_no)).size };
+  }, [base]);
 
-  const detail = detailId ? leaks.find((l) => l.id === detailId) ?? null : null;
-  const viewerLeak = viewer ? leaks.find((l) => l.id === viewer.leakId) ?? null : null;
+  // 표: 호선별로 묶어 정렬 (호선 → TK → 등록순)
+  const tableRows = useMemo(
+    () => [...filtered].sort((a, b) => a.ship_no.localeCompare(b.ship_no) || a.tank.localeCompare(b.tank) || a.created_at.localeCompare(b.created_at)),
+    [filtered],
+  );
 
-  const showOnMap = (leak: LeakItem) => {
+  const detail = detailId ? all.find((r) => r.id === detailId) ?? null : null;
+  const viewerRec = viewer ? all.find((r) => r.id === viewer.id) ?? null : null;
+
+  const resetSelection = () => setSelectedId(null);
+
+  const showOnMap = (r: LeakRecord) => {
     setDetailId(null);
-    setTank(leak.tank);
-    setSelectedId(leak.id);
+    setTank(r.tank);
+    setSelectedId(r.id);
     window.setTimeout(() => mapCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
+  const removeRecord = async (r: LeakRecord) => {
+    if (!window.confirm(`${r.ship_no} ${r.tank} ${r.wall ? `${r.wall} wall ` : ''}Leak을 삭제할까요?\n사진도 함께 삭제되며 되돌릴 수 없습니다.`)) return;
+    setDeleting(true);
+    try {
+      const res = await fetch('/api/leaks', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ id: r.id }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body?.error || '삭제하지 못했습니다.');
+      setRecords((prev) => (prev ? prev.filter((x) => x.id !== r.id) : prev));
+      setDetailId(null);
+      setSelectedId(null);
+    } catch (e) {
+      window.alert((e as Error)?.message || '삭제하지 못했습니다.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const exportExcel = async () => {
+    if (excelMsg) return;
+    setExcelMsg('준비 중…');
+    try {
+      const { downloadLeakExcel } = await import('@/components/leak/leakExcel');
+      const order = [...all].sort((a, b) => a.created_at.localeCompare(b.created_at));
+      await downloadLeakExcel(order, kindOf, setExcelMsg);
+    } catch (e) {
+      window.alert((e as Error)?.message || '엑셀을 만들지 못했습니다.');
+    } finally {
+      setExcelMsg('');
+    }
   };
 
   if (loadError) {
     return (
-      <div className="bg-white p-6 rounded-xl border border-[#E2E5E9] text-center text-xs text-red-600 flex items-center justify-center gap-2">
-        <AlertTriangle className="h-4 w-4" />
-        {loadError}
+      <div className="bg-white p-6 rounded-xl border border-[#E2E5E9] text-center text-xs text-red-600 space-y-2">
+        <div className="flex items-center justify-center gap-2">
+          <AlertTriangle className="h-4 w-4" />
+          {loadError}
+        </div>
+        <button type="button" onClick={reload} className="min-h-[36px] px-3 rounded-lg border border-[#CBD5E1] text-[#475569] cursor-pointer">
+          다시 불러오기
+        </button>
       </div>
     );
   }
-  if (!data) {
+  if (!records) {
     return (
-      <div className="bg-white p-6 rounded-xl border border-[#E2E5E9] text-center text-xs text-[#64748B]">
+      <div className="bg-white p-6 rounded-xl border border-[#E2E5E9] text-center text-xs text-[#64748B] flex items-center justify-center gap-2">
+        <Loader2 className="h-4 w-4 animate-spin" />
         Leak 현황을 불러오는 중…
       </div>
     );
   }
 
-  const mapInfo = data.maps[activeMap];
-  const showTankPrefix = activeMap === 'TK2-4' && tank === 'ALL';
-  const pxPerUnit = (boxWidth * zoom) / mapInfo.width; // 도면 1단위가 화면에서 몇 px인지
-  const unit = 1 / pxPerUnit; // 화면 1px에 해당하는 도면 단위
-  const markerCount = mapLeaks.reduce((n, l) => n + l.markers.filter((m) => m.map === activeMap).length, 0);
-  const showAllLabels = zoom >= 2 || ship !== 'ALL' || markerCount <= 8;
+  const isDfGroup = group === 'DF-NH3' || group === 'DF-HE';
+  const tankChips: ('ALL' | LeakTank)[] = isDfGroup ? [] : group === 'LNG' ? ['ALL', 'TK1', 'TK2', 'TK3', 'TK4'] : ['ALL', 'TK1', 'TK2', 'TK3', 'TK4', 'DF'];
+  const filtersOn = group !== 'ALL' || ship !== 'ALL' || defect !== 'ALL' || kind !== 'ALL' || tank !== 'ALL' || query.trim() !== '';
 
   return (
     <div className="space-y-3">
-      {/* 요약 + 필터 */}
-      <div className="bg-white p-3.5 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-3">
+      {/* 도구 */}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setForm({ record: null })}
+          className="flex-1 min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg bg-[#243B5A] hover:bg-[#1d3049] text-white text-xs font-bold cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          Leak 등록
+        </button>
+        <button
+          type="button"
+          onClick={exportExcel}
+          disabled={!!excelMsg || all.length === 0}
+          className="flex-1 min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg border border-[#16A34A] text-[#15803D] bg-white hover:bg-green-50 text-xs font-bold cursor-pointer disabled:opacity-60"
+        >
+          {excelMsg ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          {excelMsg || '엑셀 다운로드'}
+        </button>
+      </div>
+
+      {/* 검색 */}
+      <div className="bg-white p-3.5 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-2.5">
         <div className="grid grid-cols-4 gap-2 text-center">
           {[
-            { label: '전체', value: counts.total, cls: 'text-[#243B5A]' },
+            { label: '검색 결과', value: counts.total, cls: 'text-[#243B5A]' },
             { label: '공식', value: counts.official, cls: 'text-red-600' },
             { label: '비공식', value: counts.unofficial, cls: 'text-amber-600' },
             { label: '호선', value: counts.ships, cls: 'text-[#1F2937]' },
           ].map((c) => (
-            <div key={c.label} className="rounded-lg border border-[#E2E5E9] bg-slate-50 py-2">
+            <div key={c.label} className="rounded-lg border border-[#E2E5E9] bg-slate-50 py-1.5">
               <div className="text-[10px] font-semibold text-[#64748B]">{c.label}</div>
               <div className={`text-base font-bold font-mono ${c.cls}`}>{c.value}</div>
             </div>
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
-          <Search className="h-4 w-4 text-[#64748B] shrink-0" />
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          {GROUPS.map((g) => (
+            <button
+              key={g}
+              type="button"
+              onClick={() => {
+                setGroup(g);
+                setShip('ALL');
+                setTank('ALL');
+                resetSelection();
+              }}
+              className={`shrink-0 min-h-[36px] px-3 rounded-lg text-xs font-semibold border cursor-pointer ${
+                group === g ? 'bg-[#243B5A] text-white border-[#243B5A]' : 'bg-white text-[#475569] border-[#CBD5E1] hover:bg-slate-50'
+              }`}
+            >
+              {GROUP_LABEL[g]}
+            </button>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
           <AppSelect
             ariaLabel="호선 선택"
             value={ship}
             options={shipOptions}
             onChange={(v) => {
               setShip(v);
-              setSelectedId(null);
+              resetSelection();
             }}
-            className="flex-1 min-h-[40px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#243B5A]"
+            className="w-full min-h-[40px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#243B5A]"
           />
+          <AppSelect
+            ariaLabel="결함 종류 선택"
+            value={defect}
+            options={defectOptions}
+            onChange={(v) => {
+              setDefect(v);
+              resetSelection();
+            }}
+            className="w-full min-h-[40px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#243B5A]"
+          />
+        </div>
+
+        <div className="flex gap-2">
+          <div className="flex-1 flex items-center gap-1.5 min-h-[40px] px-2.5 rounded-lg border border-[#E2E5E9] bg-white">
+            <Search className="h-4 w-4 text-[#94A3B8] shrink-0" />
+            <input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                resetSelection();
+              }}
+              placeholder="Wall, Welding, 비고 검색"
+              className="flex-1 min-w-0 text-xs outline-none bg-transparent"
+            />
+            {query && (
+              <button type="button" aria-label="검색어 지우기" onClick={() => setQuery('')} className="text-[#94A3B8] cursor-pointer">
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
           <div className="flex rounded-lg border border-[#E2E5E9] overflow-hidden shrink-0">
             {(
               [
@@ -224,11 +346,9 @@ export default function LeakStatus() {
                 type="button"
                 onClick={() => {
                   setKind(k);
-                  setSelectedId(null);
+                  resetSelection();
                 }}
-                className={`px-2.5 min-h-[40px] text-[11px] font-semibold transition cursor-pointer ${
-                  kind === k ? 'bg-[#243B5A] text-white' : 'bg-white text-[#64748B] hover:bg-slate-50'
-                }`}
+                className={`px-2.5 min-h-[40px] text-[11px] font-semibold cursor-pointer ${kind === k ? 'bg-[#243B5A] text-white' : 'bg-white text-[#64748B] hover:bg-slate-50'}`}
               >
                 {label}
               </button>
@@ -236,216 +356,192 @@ export default function LeakStatus() {
           </div>
         </div>
 
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-          {(['ALL', ...TANKS] as ('ALL' | TankKey)[]).map((t) => {
-            const n = t === 'ALL' ? byShipKind.length : byShipKind.filter((l) => l.tank === t).length;
-            const active = tank === t;
-            return (
-              <button
-                key={t}
-                type="button"
-                onClick={() => {
-                  setTank(t);
-                  setSelectedId(null);
-                }}
-                disabled={t !== 'ALL' && n === 0}
-                className={`shrink-0 min-h-[36px] px-3 rounded-lg text-xs font-semibold border transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                  active ? 'bg-[#243B5A] text-white border-[#243B5A]' : 'bg-white text-[#475569] border-[#CBD5E1] hover:bg-slate-50'
-                }`}
-              >
-                {t === 'ALL' ? '전체 TK' : t}
-                <span className={`ml-1 font-mono text-[10px] ${active ? 'text-white/80' : 'text-[#94A3B8]'}`}>{n}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 도면 */}
-      <div ref={mapCardRef} className="bg-white p-3 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-2 scroll-mt-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <MapPin className="h-4 w-4 text-[#243B5A] shrink-0" />
-            <h3 className="text-xs font-bold text-[#1F2937] truncate">
-              Leak 위치 · {tank === 'ALL' ? MAP_LABEL[activeMap] : tank}
-              {ship !== 'ALL' ? ` · ${ship}` : ''}
-            </h3>
-            <span className="text-[10px] text-[#64748B] shrink-0">{mapLeaks.length}건</span>
-          </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              aria-label="축소"
-              onClick={() => setZoom((z) => ZOOMS[Math.max(0, ZOOMS.indexOf(z) - 1)])}
-              className="h-9 w-9 flex items-center justify-center rounded-lg border border-[#E2E5E9] text-[#243B5A] hover:bg-slate-50 cursor-pointer"
-            >
-              <Minus className="h-4 w-4" />
-            </button>
-            <span className="w-9 text-center text-[11px] font-mono text-[#64748B]">{zoom}x</span>
-            <button
-              type="button"
-              aria-label="확대"
-              onClick={() => setZoom((z) => ZOOMS[Math.min(ZOOMS.length - 1, ZOOMS.indexOf(z) + 1)])}
-              className="h-9 w-9 flex items-center justify-center rounded-lg border border-[#E2E5E9] text-[#243B5A] hover:bg-slate-50 cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        {tank === 'ALL' && (
-          <div className="flex gap-1.5">
-            {(['TK1', 'TK2-4', 'DF'] as MapId[]).map((m) => {
-              const n = filtered.filter((l) => l.markers.some((mk) => mk.map === m)).length;
+        {tankChips.length > 0 && (
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {tankChips.map((t) => {
+              const n = t === 'ALL' ? base.length : base.filter((r) => r.tank === t).length;
+              const active = tank === t;
               return (
                 <button
-                  key={m}
+                  key={t}
                   type="button"
-                  disabled={n === 0}
-                  onClick={() => setMapPick(m)}
-                  className={`min-h-[32px] px-3 rounded-lg text-[11px] font-semibold border transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                    activeMap === m ? 'bg-[#243B5A]/10 text-[#243B5A] border-[#243B5A]' : 'bg-white text-[#64748B] border-[#E2E5E9]'
+                  onClick={() => {
+                    setTank(t);
+                    resetSelection();
+                  }}
+                  disabled={t !== 'ALL' && n === 0}
+                  className={`shrink-0 min-h-[34px] px-3 rounded-lg text-xs font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    active ? 'bg-[#243B5A] text-white border-[#243B5A]' : 'bg-white text-[#475569] border-[#CBD5E1] hover:bg-slate-50'
                   }`}
                 >
-                  {MAP_LABEL[m]} 도면 <span className="font-mono">{n}</span>
+                  {t === 'ALL' ? '전체 TK' : t}
+                  <span className={`ml-1 font-mono text-[10px] ${active ? 'text-white/80' : 'text-[#94A3B8]'}`}>{n}</span>
                 </button>
               );
             })}
           </div>
         )}
 
-        <div ref={mapBoxRef} className="overflow-auto rounded-lg border border-[#E2E5E9] bg-white">
-          <div style={{ width: `${zoom * 100}%` }}>
-            <svg
-              viewBox={`0 0 ${mapInfo.width} ${mapInfo.height}`}
-              className="block w-full h-auto select-none"
-              onClick={() => setSelectedId(null)}
+        <div className="flex flex-wrap gap-1.5 text-[10px]">
+          {defectCounts.length > 0 && <span className="text-[#64748B] font-semibold self-center">결함별</span>}
+          {defectCounts.map(([d, n]) => (
+            <button
+              key={d}
+              type="button"
+              onClick={() => {
+                setDefect(defect === d ? 'ALL' : d);
+                resetSelection();
+              }}
+              className={`px-2 py-1 rounded-full border cursor-pointer ${defect === d ? 'bg-[#243B5A] text-white border-[#243B5A]' : 'bg-slate-50 text-[#475569] border-[#E2E5E9]'}`}
             >
-              <image href={`${BASE}/maps/${activeMap}.svg`} x={0} y={0} width={mapInfo.width} height={mapInfo.height} />
-              {mapLeaks.flatMap((leak) =>
-                leak.markers
-                  .filter((m) => m.map === activeMap)
-                  .map((m, k) => {
-                    const sel = selectedId === leak.id;
-                    const dim = selectedId !== null && !sel;
-                    const color = leak.official ? '#E11D48' : '#F59E0B';
-                    const label = `${showTankPrefix ? `${leak.tank} ` : ''}S${leak.ship}${leak.official ? '' : ' 비공식'}`;
-                    const r = (sel ? 11 : 7.5) * unit;
-                    const fs = 10 * unit;
-                    const lw = label.length * fs * 0.62 + 6 * unit;
-                    const showLabel = showAllLabels || sel;
-                    return (
-                      <g
-                        key={`${leak.id}-${k}`}
-                        opacity={dim ? 0.3 : 1}
-                        className="cursor-pointer"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (sel) setDetailId(leak.id);
-                          else setSelectedId(leak.id);
-                        }}
-                      >
-                        {sel && <circle cx={m.x} cy={m.y} r={17 * unit} fill="none" stroke="#2563EB" strokeWidth={2.5 * unit} />}
-                        <circle cx={m.x} cy={m.y} r={16 * unit} fill="transparent" />
-                        <path d={starPath(m.x, m.y, r)} fill={color} stroke="#fff" strokeWidth={1 * unit} />
-                        {showLabel && (
-                          <>
-                            <rect
-                              x={m.x + r}
-                              y={m.y - r - fs * 1.3}
-                              width={lw}
-                              height={fs * 1.4}
-                              rx={2 * unit}
-                              fill="#fff"
-                              fillOpacity={0.92}
-                              stroke={color}
-                              strokeWidth={0.8 * unit}
-                              strokeDasharray={leak.official ? undefined : `${3 * unit} ${2 * unit}`}
-                            />
-                            <text x={m.x + r + 3 * unit} y={m.y - r - fs * 0.25} fontSize={fs} fill={color} fontWeight={700}>
-                              {label}
-                            </text>
-                          </>
-                        )}
-                      </g>
-                    );
-                  }),
-              )}
-            </svg>
-          </div>
+              {d} <span className="font-mono">{n}</span>
+            </button>
+          ))}
+          {filtersOn && (
+            <button
+              type="button"
+              onClick={() => {
+                setGroup('ALL');
+                setShip('ALL');
+                setDefect('ALL');
+                setKind('ALL');
+                setTank('ALL');
+                setQuery('');
+                resetSelection();
+              }}
+              className="ml-auto px-2 py-1 rounded-full border border-[#CBD5E1] text-[#64748B] cursor-pointer"
+            >
+              조건 초기화
+            </button>
+          )}
         </div>
+      </div>
+
+      {/* 도면 */}
+      <div ref={mapCardRef} className="bg-white p-3 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-2 scroll-mt-3">
+        <LeakMap
+          mapId={activeMap}
+          markers={markers}
+          showLabels={ship !== 'ALL' ? true : 'auto'}
+          onMarkerClick={(key) => {
+            if (selectedId === key) setDetailId(key);
+            else setSelectedId(key);
+          }}
+          onBackgroundClick={resetSelection}
+          toolbarLeft={
+            <div className="flex items-center gap-1.5 min-w-0">
+              <MapPin className="h-4 w-4 text-[#243B5A] shrink-0" />
+              <h3 className="text-xs font-bold text-[#1F2937] truncate">
+                {tank === 'ALL' ? `${LEAK_MAPS[activeMap].label} 도면` : tank}
+                {ship !== 'ALL' ? ` · ${ship}` : ''}
+              </h3>
+              <span className="text-[10px] text-[#64748B] shrink-0">{markers.length}건</span>
+            </div>
+          }
+        />
+        {tank === 'ALL' && !isDfGroup && (
+          <div className="flex gap-1.5">
+            {(['TK1', 'TK2-4', 'DF'] as LeakMapId[])
+              .filter((m) => group !== 'LNG' || m !== 'DF')
+              .map((m) => {
+                const n = filtered.filter((r) => r.map_x !== null && mapOfTank(r.tank) === m).length;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={n === 0}
+                    onClick={() => setMapPick(m)}
+                    className={`min-h-[32px] px-3 rounded-lg text-[11px] font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      activeMap === m ? 'bg-[#243B5A]/10 text-[#243B5A] border-[#243B5A]' : 'bg-white text-[#64748B] border-[#E2E5E9]'
+                    }`}
+                  >
+                    {LEAK_MAPS[m].label} <span className="font-mono">{n}</span>
+                  </button>
+                );
+              })}
+          </div>
+        )}
         <p className="text-[10px] text-[#64748B]">
-          ★ 누르면 강조, 한 번 더 누르면 상세(사진) 보기{showAllLabels ? '' : ' · 라벨은 2x 확대 또는 호선 선택 시 표시'} · <span className="text-red-600 font-semibold">빨강</span> 공식 ·{' '}
-          <span className="text-amber-600 font-semibold">주황</span> 비공식
+          ★ 누르면 강조, 한 번 더 누르면 상세 · <span className="text-red-600 font-semibold">빨강</span> 공식 · <span className="text-amber-600 font-semibold">주황</span> 비공식
         </p>
       </div>
 
-      {/* 목록 */}
+      {/* 목록 (표) */}
       <div className="bg-white p-3 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-2">
         <h3 className="text-xs font-bold text-[#1F2937]">
-          Leak 목록 <span className="text-[#64748B] font-normal">({filtered.length}건)</span>
+          Leak 목록 <span className="text-[#64748B] font-normal">({tableRows.length}건 · 호선별 정렬)</span>
         </h3>
-        {filtered.length === 0 ? (
+        {tableRows.length === 0 ? (
           <div className="py-6 text-center text-xs text-[#64748B]">조건에 맞는 Leak이 없습니다.</div>
         ) : (
-          <div className="grid gap-2 md:grid-cols-2">
-            {filtered.map((leak) => {
-              const sel = selectedId === leak.id;
-              return (
-                <button
-                  key={leak.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedId(leak.id);
-                    setDetailId(leak.id);
-                  }}
-                  className={`text-left rounded-lg border px-3 py-2.5 transition cursor-pointer min-h-[44px] ${
-                    sel ? 'border-[#2563EB] bg-blue-50/50' : 'border-[#E2E5E9] hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="bg-[#243B5A] text-white text-[11px] font-mono font-bold px-1.5 py-0.5 rounded">{leak.ship}</span>
-                    <span className="text-[11px] font-bold text-[#243B5A] border border-[#CBD5E1] px-1.5 py-0.5 rounded">{leak.tank}</span>
-                    <span
-                      className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                        leak.official ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700 border border-dashed border-amber-400'
-                      }`}
+          <div className="overflow-x-auto -mx-1">
+            <table className="w-full min-w-[520px] border-collapse text-[11px]">
+              <thead>
+                <tr className="bg-slate-50 text-[#475569]">
+                  {['호선', 'TK', 'Lv.', 'Wall', 'Welding', 'Defect', '구분', '사진'].map((h) => (
+                    <th key={h} className="border border-[#E2E5E9] px-1.5 py-2 font-semibold whitespace-nowrap">
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {tableRows.map((r, i) => {
+                  const first = i === 0 || tableRows[i - 1].ship_no !== r.ship_no;
+                  let span = 1;
+                  if (first) while (tableRows[i + span]?.ship_no === r.ship_no) span += 1;
+                  const sel = selectedId === r.id;
+                  const k = kindOf(r.ship_no);
+                  return (
+                    <tr
+                      key={r.id}
+                      onClick={() => {
+                        setSelectedId(r.id);
+                        setDetailId(r.id);
+                      }}
+                      className={`cursor-pointer text-center ${sel ? 'bg-blue-50' : 'hover:bg-slate-50'}`}
                     >
-                      {leak.official ? '공식' : '비공식'}
-                    </span>
-                    <span className="ml-auto flex items-center gap-1 text-[10px] text-[#64748B]">
-                      <ImageIcon className="h-3 w-3" />
-                      {leak.photos.length}
-                      {leak.markers.length === 0 && <span className="text-amber-600 ml-1">맵 위치 없음</span>}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 grid grid-cols-4 gap-1 text-[11px]">
-                    <div>
-                      <div className="text-[9px] text-[#94A3B8]">Lv.</div>
-                      <div className="font-semibold text-[#1F2937]">{leak.level || '-'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] text-[#94A3B8]">Wall</div>
-                      <div className="font-semibold text-[#1F2937]">{leak.wall || '-'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] text-[#94A3B8]">Welding</div>
-                      <div className="font-semibold text-[#1F2937] truncate">{leak.welding || '-'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[9px] text-[#94A3B8]">Defect</div>
-                      <div className="font-semibold text-[#1F2937] truncate">{leak.defect || '-'}</div>
-                    </div>
-                  </div>
-                  {(leak.note || leak.leakValue) && (
-                    <div className="mt-1 text-[10px] text-[#64748B]">
-                      {leak.leakValue && <span className="mr-2">Leak 값 {leak.leakValue}</span>}
-                      {leak.note}
-                    </div>
-                  )}
-                </button>
-              );
-            })}
+                      {first && (
+                        <td rowSpan={span} className="border border-[#E2E5E9] px-1.5 py-1.5 align-middle bg-white" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShip(r.ship_no);
+                              resetSelection();
+                            }}
+                            className="font-mono font-bold text-[#243B5A] underline-offset-2 hover:underline cursor-pointer"
+                            title="이 호선만 보기"
+                          >
+                            {r.ship_no}
+                          </button>
+                          {k !== 'LNG' && <div className="text-[9px] text-[#64748B]">{SHIP_KIND_LABEL[k]}</div>}
+                        </td>
+                      )}
+                      <td className="border border-[#E2E5E9] px-1.5 py-1.5 font-semibold text-[#243B5A]">{r.tank}</td>
+                      <td className="border border-[#E2E5E9] px-1.5 py-1.5">{r.level || '-'}</td>
+                      <td className="border border-[#E2E5E9] px-1.5 py-1.5">{r.wall || '-'}</td>
+                      <td className="border border-[#E2E5E9] px-1.5 py-1.5 whitespace-nowrap">{r.welding || '-'}</td>
+                      <td className="border border-[#E2E5E9] px-1.5 py-1.5 whitespace-nowrap">
+                        {r.defect || '-'}
+                        {r.leak_value && <div className="text-[9px] text-[#64748B]">{r.leak_value}</div>}
+                      </td>
+                      <td className="border border-[#E2E5E9] px-1.5 py-1.5">
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${r.official ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                          {r.official ? '공식' : '비공식'}
+                        </span>
+                      </td>
+                      <td className="border border-[#E2E5E9] px-1.5 py-1.5 text-[#64748B]">
+                        <span className="inline-flex items-center gap-0.5">
+                          <ImageIcon className="h-3 w-3" />
+                          {r.photos.length}
+                        </span>
+                        {r.map_x === null && <div className="text-[9px] text-amber-600">위치없음</div>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
@@ -453,10 +549,7 @@ export default function LeakStatus() {
       {/* 상세 */}
       {detail && (
         <TopLayer>
-          <div
-            className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center bg-slate-900/40"
-            onClick={() => setDetailId(null)}
-          >
+          <div className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center bg-slate-900/40" onClick={() => setDetailId(null)}>
             <div
               role="dialog"
               aria-modal="true"
@@ -465,23 +558,15 @@ export default function LeakStatus() {
               className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white p-4 space-y-3 shadow-[0_12px_32px_rgba(15,23,42,0.18)]"
             >
               <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-2">
-                <div className="flex items-center gap-1.5">
-                  <span className="bg-[#243B5A] text-white text-xs font-mono font-bold px-2 py-0.5 rounded">{detail.ship}</span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="bg-[#243B5A] text-white text-xs font-mono font-bold px-2 py-0.5 rounded">{detail.ship_no}</span>
                   <span className="text-xs font-bold text-[#243B5A]">{detail.tank}</span>
-                  <span
-                    className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                      detail.official ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'
-                    }`}
-                  >
+                  <span className="text-[10px] text-[#64748B]">{shipNameOf(detail.ship_no)}</span>
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${detail.official ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
                     {detail.official ? '공식' : '비공식'}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  aria-label="닫기"
-                  onClick={() => setDetailId(null)}
-                  className="h-9 w-9 flex items-center justify-center rounded-lg text-[#64748B] hover:bg-slate-100 cursor-pointer"
-                >
+                <button type="button" aria-label="닫기" onClick={() => setDetailId(null)} className="h-9 w-9 flex items-center justify-center rounded-lg text-[#64748B] hover:bg-slate-100 cursor-pointer">
                   <X className="h-4 w-4" />
                 </button>
               </div>
@@ -492,7 +577,7 @@ export default function LeakStatus() {
                   ['Wall', detail.wall],
                   ['Welding', detail.welding],
                   ['Defect', detail.defect],
-                  ['Leak 값', detail.leakValue],
+                  ['Leak 값', detail.leak_value],
                   ['비고', detail.note],
                 ]
                   .filter(([, v]) => v)
@@ -505,25 +590,21 @@ export default function LeakStatus() {
               </div>
 
               {detail.photos.length === 0 ? (
-                <div className="py-4 text-center text-xs text-[#64748B] border border-dashed border-[#CBD5E1] rounded-lg">
-                  등록된 사진이 없습니다.
-                </div>
+                <div className="py-4 text-center text-xs text-[#64748B] border border-dashed border-[#CBD5E1] rounded-lg">등록된 사진이 없습니다.</div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {detail.photos.map((p, i) => (
                     <button
-                      key={p.file}
+                      key={p.path}
                       type="button"
-                      onClick={() => setViewer({ leakId: detail.id, index: i })}
+                      onClick={() => setViewer({ id: detail.id, index: i })}
                       className="text-left rounded-lg border border-[#E2E5E9] overflow-hidden cursor-pointer hover:border-[#243B5A]"
                     >
-                      <div className="px-2 py-1 text-[11px] font-semibold text-[#243B5A] bg-slate-50 border-b border-[#E2E5E9]">
-                        {SLOT_LABEL[p.slot]} 사진
-                      </div>
+                      <div className="px-2 py-1 text-[11px] font-semibold text-[#243B5A] bg-slate-50 border-b border-[#E2E5E9]">{LEAK_SLOT_LABEL[p.slot]} 사진</div>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={`${BASE}/photos/${p.file}`}
-                        alt={`${detail.ship} ${detail.tank} ${SLOT_LABEL[p.slot]} 사진`}
+                        src={leakPhotoUrl(p.path)}
+                        alt={`${detail.ship_no} ${detail.tank} ${LEAK_SLOT_LABEL[p.slot]} 사진`}
                         loading="lazy"
                         width={p.w}
                         height={p.h}
@@ -534,17 +615,41 @@ export default function LeakStatus() {
                 </div>
               )}
 
-              {detail.markers.length > 0 ? (
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
+                  disabled={detail.map_x === null}
                   onClick={() => showOnMap(detail)}
-                  className="w-full min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg bg-[#243B5A] hover:bg-[#1d3049] text-white text-xs font-bold cursor-pointer"
+                  className="min-h-[44px] flex items-center justify-center gap-1 rounded-lg bg-[#243B5A] hover:bg-[#1d3049] text-white text-xs font-bold cursor-pointer disabled:opacity-40"
                 >
                   <MapPin className="h-4 w-4" />
-                  맵에서 위치 보기
+                  맵 위치
                 </button>
-              ) : (
-                <div className="text-center text-[11px] text-amber-700">엑셀 도면에 이 Leak의 ★ 표시가 없습니다.</div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm({ record: detail });
+                    setDetailId(null);
+                  }}
+                  className="min-h-[44px] flex items-center justify-center gap-1 rounded-lg border border-[#243B5A] text-[#243B5A] text-xs font-bold cursor-pointer"
+                >
+                  <Pencil className="h-4 w-4" />
+                  수정
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => removeRecord(detail)}
+                  className="min-h-[44px] flex items-center justify-center gap-1 rounded-lg border border-red-300 text-red-600 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                  삭제
+                </button>
+              </div>
+              {(detail.created_by || detail.updated_by) && (
+                <div className="text-[10px] text-[#94A3B8] text-right">
+                  {detail.updated_by ? `최종 수정 ${detail.updated_by}` : `등록 ${detail.created_by}`} · {detail.updated_at.slice(0, 10)}
+                </div>
               )}
             </div>
           </div>
@@ -552,13 +657,12 @@ export default function LeakStatus() {
       )}
 
       {/* 사진 크게 보기 */}
-      {viewer && viewerLeak && viewerLeak.photos[viewer.index] && (
+      {viewer && viewerRec && viewerRec.photos[viewer.index] && (
         <TopLayer>
           <div className="fixed inset-0 z-[1001] bg-black/90 flex flex-col" onClick={() => setViewer(null)}>
             <div className="flex items-center justify-between p-3 text-white text-xs">
               <span className="font-semibold">
-                {viewerLeak.ship} {viewerLeak.tank} · {SLOT_LABEL[viewerLeak.photos[viewer.index].slot]} 사진 ({viewer.index + 1}/
-                {viewerLeak.photos.length})
+                {viewerRec.ship_no} {viewerRec.tank} · {LEAK_SLOT_LABEL[viewerRec.photos[viewer.index].slot]} 사진 ({viewer.index + 1}/{viewerRec.photos.length})
               </span>
               <button type="button" aria-label="닫기" className="h-10 w-10 flex items-center justify-center rounded-lg hover:bg-white/10 cursor-pointer">
                 <X className="h-5 w-5" />
@@ -567,18 +671,39 @@ export default function LeakStatus() {
             <div className="flex-1 overflow-auto flex items-center justify-center p-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={`${BASE}/photos/${viewerLeak.photos[viewer.index].file}`}
+                src={leakPhotoUrl(viewerRec.photos[viewer.index].path)}
                 alt=""
                 className="max-w-full max-h-full object-contain"
                 onClick={(e) => {
                   e.stopPropagation();
-                  setViewer({ leakId: viewerLeak.id, index: (viewer.index + 1) % viewerLeak.photos.length });
+                  setViewer({ id: viewerRec.id, index: (viewer.index + 1) % viewerRec.photos.length });
                 }}
               />
             </div>
             <div className="p-3 text-center text-[11px] text-white/70">사진을 누르면 다음 사진, 바깥을 누르면 닫힙니다.</div>
           </div>
         </TopLayer>
+      )}
+
+      {/* 등록·수정 */}
+      {form && (
+        <LeakForm
+          ships={ships}
+          record={form.record}
+          others={all}
+          onClose={() => setForm(null)}
+          onSaved={(rec) => {
+            setRecords((prev) => {
+              const list = prev ? [...prev] : [];
+              const idx = list.findIndex((x) => x.id === rec.id);
+              if (idx >= 0) list[idx] = rec;
+              else list.push(rec);
+              return list;
+            });
+            setForm(null);
+            setSelectedId(rec.id);
+          }}
+        />
       )}
     </div>
   );

@@ -2505,7 +2505,9 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
             </div>
           </div>
 
-          {statusSelectorTab === 'LEAK' && isAdmin && <LeakStatus />}
+          {statusSelectorTab === 'LEAK' && isAdmin && (
+            <LeakStatus ships={ships.map((s) => ({ ship_no: s.ship_no, ship_name: s.ship_name }))} />
+          )}
 
           {statusSelectorTab === 'LEAK' ? null : currentStatusShip ? (
             <div className="space-y-4">

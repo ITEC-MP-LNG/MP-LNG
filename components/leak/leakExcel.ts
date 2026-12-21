@@ -1,0 +1,252 @@
+'use client';
+
+// Leak 현황 엑셀 다운로드 — 바탕화면 'Leak 목록.xlsx'와 같은 구성
+//  LEAK 현황 / LEAK 비공식현황 / DF LEAK 현황 (목록)
+//  TK1~TK4, DF (도면 + ★), 'TKx leak 사진' (위치·반응·결함 사진 블록)
+
+import type ExcelJSType from 'exceljs';
+import { starPath } from '@/components/leak/LeakMap';
+import {
+  LEAK_MAPS,
+  LEAK_SLOTS,
+  LEAK_TANKS,
+  SHIP_KIND_LABEL,
+  leakPhotoUrl,
+  mapOfTank,
+  type LeakRecord,
+  type LeakShipKind,
+  type LeakTank,
+} from '@/lib/leak';
+
+const FONT = { name: '맑은 고딕', size: 11 };
+const THIN = { style: 'thin' as const, color: { argb: 'FF000000' } };
+const BORDER = { top: THIN, left: THIN, bottom: THIN, right: THIN };
+const HEADER_FILL = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFDDEBF7' } };
+const YELLOW_FILL = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFFFFF00' } };
+
+const tkNo = (t: LeakTank) => (t === 'DF' ? 'DF' : Number(t.slice(2)));
+const numOrText = (v: string) => (/^\d+$/.test(v) ? Number(v) : v);
+const wallText = (w: string) => (w ? `${w} wall` : '');
+
+function listSheet(
+  wb: ExcelJSType.Workbook,
+  name: string,
+  rows: LeakRecord[],
+  opts: { extraHeader?: string; extra?: (r: LeakRecord) => string; highlight?: boolean; df?: boolean },
+) {
+  const ws = wb.addWorksheet(name);
+  ws.getColumn(1).width = 4.4;
+  [2, 3, 4, 5, 6, 7].forEach((c) => (ws.getColumn(c).width = 10));
+  ws.getColumn(8).width = 14;
+  ws.mergeCells('A1:G1');
+  const title = ws.getCell('A1');
+  title.value = '호선별 Leak 현황';
+  title.font = { ...FONT, size: 14, bold: true };
+  title.alignment = { horizontal: 'center', vertical: 'middle' };
+  ws.getRow(1).height = 30;
+  const headers = ['No.', '호선', 'TK. No', 'Lv.', 'Wall', 'Welding\nType', 'Defect\nType'];
+  if (opts.extraHeader) headers.push(opts.extraHeader);
+  const hr = ws.getRow(2);
+  hr.height = 33;
+  headers.forEach((h, i) => {
+    const c = hr.getCell(i + 1);
+    c.value = h;
+    c.font = FONT;
+    c.fill = HEADER_FILL;
+    c.border = BORDER;
+    c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+  });
+  let start = 3;
+  rows.forEach((r, i) => {
+    const row = ws.getRow(3 + i);
+    const defect = opts.df && r.leak_value ? `${r.defect} (${r.leak_value})` : r.defect;
+    const vals: (string | number)[] = [i + 1, numOrText(r.ship_no), tkNo(r.tank), numOrText(r.level), r.wall, r.welding, defect];
+    if (opts.extra) vals.push(opts.extra(r));
+    vals.forEach((v, k) => {
+      const c = row.getCell(k + 1);
+      c.value = v;
+      c.font = FONT;
+      c.border = BORDER;
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+      if (opts.highlight && k >= 2 && r.note) c.fill = YELLOW_FILL;
+    });
+    // 같은 호선이 이어지면 호선 칸을 합칩니다 (원본 양식과 동일)
+    const next = rows[i + 1];
+    if (!next || next.ship_no !== r.ship_no) {
+      const end = 3 + i;
+      if (end > start) ws.mergeCells(start, 2, end, 2);
+      start = end + 1;
+    }
+  });
+  return ws;
+}
+
+async function fetchImage(url: string): Promise<{ buffer: ArrayBuffer; ext: 'jpeg' | 'png'; w: number; h: number } | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const bmp = await createImageBitmap(blob);
+    const out = { buffer: await blob.arrayBuffer(), ext: (blob.type.includes('png') ? 'png' : 'jpeg') as 'jpeg' | 'png', w: bmp.width, h: bmp.height };
+    bmp.close();
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function renderMapPng(mapId: keyof typeof LEAK_MAPS, rows: LeakRecord[]): Promise<ArrayBuffer | null> {
+  const map = LEAK_MAPS[mapId];
+  const scale = 2;
+  const img = new Image();
+  img.src = `/leak/maps/${mapId}.svg`;
+  try {
+    await img.decode();
+  } catch {
+    return null;
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(map.width * scale);
+  canvas.height = Math.round(map.height * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  ctx.scale(scale, scale);
+  for (const r of rows) {
+    if (r.map_x === null || r.map_y === null) continue;
+    const color = r.official ? '#E11D48' : '#F59E0B';
+    ctx.fillStyle = color;
+    ctx.fill(new Path2D(starPath(r.map_x, r.map_y, 9)));
+    const label = `S${r.ship_no}${r.official ? '' : ' 비공식'}`;
+    ctx.font = 'bold 12px "Malgun Gothic", sans-serif';
+    const w = ctx.measureText(label).width + 6;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(r.map_x + 9, r.map_y - 23, w, 15);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 0.8;
+    ctx.setLineDash(r.official ? [] : [3, 2]);
+    ctx.strokeRect(r.map_x + 9, r.map_y - 23, w, 15);
+    ctx.fillStyle = color;
+    ctx.fillText(label, r.map_x + 12, r.map_y - 11);
+  }
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+  return blob ? blob.arrayBuffer() : null;
+}
+
+async function mapSheet(wb: ExcelJSType.Workbook, name: string, mapId: keyof typeof LEAK_MAPS, rows: LeakRecord[]) {
+  const ws = wb.addWorksheet(name);
+  ws.mergeCells('A1:R2');
+  const t = ws.getCell('A1');
+  t.value = `LEAK POINT LOCATION (${name})`;
+  t.font = { ...FONT, size: 20, bold: true };
+  t.alignment = { horizontal: 'center', vertical: 'middle' };
+  const png = await renderMapPng(mapId, rows);
+  if (png) {
+    const id = wb.addImage({ buffer: png, extension: 'png' });
+    const map = LEAK_MAPS[mapId];
+    const width = 1150;
+    ws.addImage(id, { tl: { col: 0, row: 2.3 }, ext: { width, height: (width * map.height) / map.width } });
+  }
+}
+
+async function photoSheet(wb: ExcelJSType.Workbook, name: string, title: string, rows: LeakRecord[]) {
+  const ws = wb.addWorksheet(name);
+  for (let g = 0; g < 3; g += 1) {
+    const base = g * 5;
+    ws.getColumn(base + 1).width = 6;
+    [2, 3, 4].forEach((k) => (ws.getColumn(base + k).width = 9));
+    if (g < 2) ws.getColumn(base + 5).width = 0.75;
+  }
+  ws.mergeCells('A1:N4');
+  const t = ws.getCell('A1');
+  t.value = title;
+  t.font = { ...FONT, size: 24, bold: true };
+  t.alignment = { horizontal: 'center', vertical: 'middle' };
+  const labels: [number, string][] = [
+    [1, '위치'],
+    [7, '반응\n사진'],
+    [13, '결함\n사진'],
+  ];
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i];
+    const band = Math.floor(i / 3);
+    const g = i % 3;
+    const top = 5 + band * 20; // 머리글 1 + 사진 18 + 여백 1
+    const c0 = g * 5 + 1;
+    const head = [numOrText(r.ship_no), r.tank, wallText(r.wall), r.defect + (r.official ? '' : ' (비공식)')];
+    head.forEach((v, k) => {
+      const c = ws.getCell(top, c0 + k);
+      c.value = v;
+      c.font = FONT;
+      c.border = BORDER;
+      c.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+    ws.getRow(top + 19).height = 3;
+    for (const [off, text] of labels) {
+      ws.mergeCells(top + off, c0, top + off + 5, c0);
+      ws.mergeCells(top + off, c0 + 1, top + off + 5, c0 + 3);
+      const lc = ws.getCell(top + off, c0);
+      lc.value = text;
+      lc.font = FONT;
+      lc.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      for (let rr = top + off; rr <= top + off + 5; rr += 1) {
+        for (let cc = c0; cc <= c0 + 3; cc += 1) ws.getCell(rr, cc).border = BORDER;
+      }
+    }
+    for (let s = 0; s < LEAK_SLOTS.length; s += 1) {
+      const p = r.photos.find((ph) => ph.slot === LEAK_SLOTS[s]);
+      if (!p) continue;
+      const img = await fetchImage(leakPhotoUrl(p.path));
+      if (!img) continue;
+      const id = wb.addImage({ buffer: img.buffer, extension: img.ext });
+      // 사진 칸: 3열(약 189px) × 6행(약 132px) 안에 비율 유지
+      const boxW = 189;
+      const boxH = 132;
+      const k = Math.min(boxW / img.w, boxH / img.h);
+      ws.addImage(id, {
+        tl: { col: c0, row: top + labels[s][0] - 1 },
+        ext: { width: Math.round(img.w * k), height: Math.round(img.h * k) },
+      });
+    }
+  }
+}
+
+export async function downloadLeakExcel(records: LeakRecord[], kindOf: (shipNo: string) => LeakShipKind, onProgress?: (msg: string) => void) {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  const lng = records.filter((r) => r.tank !== 'DF');
+  const df = records.filter((r) => r.tank === 'DF');
+  const official = lng.filter((r) => r.official);
+  const unofficial = lng.filter((r) => !r.official);
+
+  onProgress?.('목록 정리 중…');
+  listSheet(wb, 'LEAK 현황', official, {});
+  listSheet(wb, 'LEAK 비공식현황', unofficial, { extraHeader: '비고', extra: (r) => r.note, highlight: true });
+  if (df.length) listSheet(wb, 'DF LEAK 현황', df, { extraHeader: '구분', extra: (r) => SHIP_KIND_LABEL[kindOf(r.ship_no)], df: true });
+
+  for (const tank of LEAK_TANKS) {
+    const rows = records.filter((r) => r.tank === tank);
+    if (!rows.length) continue;
+    onProgress?.(`${tank} 도면·사진 넣는 중…`);
+    await mapSheet(wb, tank, mapOfTank(tank), rows);
+    const off = rows.filter((r) => r.official);
+    if (off.length) await photoSheet(wb, `${tank} leak 사진`, `LEAK POINT LOCATION (${tank})`, off);
+    const un = rows.filter((r) => !r.official);
+    if (un.length) await photoSheet(wb, `${tank} 비공식 leak 사진`, `LEAK POINT LOCATION (${tank} 비공식)`, un);
+  }
+
+  onProgress?.('파일 만드는 중…');
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const d = new Date();
+  a.href = url;
+  a.download = `Leak 목록_${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
