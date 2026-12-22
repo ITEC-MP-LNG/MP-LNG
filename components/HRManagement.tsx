@@ -29,6 +29,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { uploadProfilePhotoFile } from '@/lib/photosApi';
 import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
@@ -1447,18 +1448,8 @@ export default function HRManagement({
 
   const uploadProfilePhoto = async (userId: string, file: File) => {
     const extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-    const objectPath = `${userId}/profile.${extension}`;
-
-    const { error: uploadError } = await supabase.storage
-      .from('profile-photos')
-      .upload(objectPath, file, {
-        // 사진 주소에 ?v=시각 이 붙어 교체 시 주소가 바뀌므로 1년간 캐시합니다.
-        cacheControl: '31536000',
-        upsert: true,
-        contentType: file.type,
-      });
-
-    if (uploadError) throw uploadError;
+    // 사진 주소에 ?v=시각 이 붙어 교체 시 주소가 바뀌므로 1년간 캐시합니다.
+    const objectPath = await uploadProfilePhotoFile(userId, extension, file, '31536000');
 
     const { data } = supabase.storage
       .from('profile-photos')
