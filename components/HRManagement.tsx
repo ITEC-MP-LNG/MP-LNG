@@ -29,6 +29,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
 import CertManagement from './cert';
@@ -1570,12 +1571,7 @@ export default function HRManagement({
     setConfirmUser(null);
 
     try {
-      const { error } = await supabase
-        .from('app_users')
-        .delete()
-        .eq('id', user.id);
-
-      if (error) throw error;
+      await callHrUsersApi({ action: 'delete', id: String(user.id) });
 
       setUsers(prev => prev.filter(item => item.id !== user.id));
       showNotice(`${user.name} 님의 정보가 성공적으로 삭제되었습니다.`, 'success');
@@ -1735,11 +1731,7 @@ export default function HRManagement({
 );
 
         if (Object.keys(changedPayload).length > 0) {
-          const { error } = await supabase
-            .from('app_users')
-            .update(changedPayload)
-            .eq('id', selectedUser.id);
-          if (error) throw error;
+          await callHrUsersApi({ action: 'update', id: String(selectedUser.id), changes: changedPayload });
         }
 
         if (photoFile) {
@@ -1747,11 +1739,7 @@ export default function HRManagement({
             const targetUserId = formData.inputId.trim();
 const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
 
-const { error: photoUpdateError } = await supabase
-  .from('app_users')
-  .update({ photo_url: photoUrl })
-  .eq('id', targetUserId);
-            if (photoUpdateError) throw photoUpdateError;
+            await callHrUsersApi({ action: 'update', id: targetUserId, changes: { photo_url: photoUrl } });
             savedPhotoUrl = photoUrl;
           } catch (photoError: any) {
             console.error('사진 업로드 실패:', photoError);
@@ -1766,47 +1754,18 @@ const { error: photoUpdateError } = await supabase
           return;
         }
 
-        const { error } = await supabase.from('app_users').insert([
-          {
-            ...payload,
-            // 현재 로그인 방식과의 호환을 위해 신규 계정의 초기 비밀번호 값은
-            // 로그인 보안 전환 단계에서 해시로 이전할 때까지 기존 방식으로 유지합니다.
-            password: birthDateDigits,
-            birth_date: birthDateForDb,
-            role: canAssignRoles ? (formData.role || 'USER') : 'USER',
-          },
-        ]);
-
-        if (error) throw error;
-
-        // 신규 계정은 등록 직후 서버에서 임시 비밀번호를 발급하고 해시로 저장합니다.
-        // 발급에 실패하더라도 기존 계정 등록 및 인사정보 저장은 유지합니다.
-        try {
-          const resetResponse = await fetch('/api/auth/admin-reset-password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ targetUserId: formData.inputId.trim() }),
-          });
-          const resetResult = await resetResponse.json();
-          if (resetResponse.ok && resetResult.success && resetResult.temporaryPassword) {
-            newlyIssuedPassword = String(resetResult.temporaryPassword);
-          } else {
-            console.warn('신규 계정 임시 비밀번호 발급 실패:', resetResult.error || '발급 실패');
-          }
-        } catch (resetError) {
-          console.warn('신규 계정 임시 비밀번호 발급 실패:', resetError);
-        }
+        // 서버에서 계정 등록과 임시 비밀번호 발급을 함께 처리합니다. (DB에는 해시만 저장)
+        const created = await callHrUsersApi({
+          action: 'create',
+          user: { ...payload, birth_date: birthDateForDb, role: canAssignRoles ? (formData.role || 'USER') : 'USER' },
+        });
+        newlyIssuedPassword = String(created.temporaryPassword || '');
         setIssuedTempPassword(newlyIssuedPassword);
 
         if (photoFile) {
           try {
             const photoUrl = await uploadProfilePhoto(formData.inputId.trim(), photoFile);
-            const { error: photoUpdateError } = await supabase
-              .from('app_users')
-              .update({ photo_url: photoUrl })
-              .eq('id', formData.inputId.trim());
-            if (photoUpdateError) throw photoUpdateError;
+            await callHrUsersApi({ action: 'update', id: formData.inputId.trim(), changes: { photo_url: photoUrl } });
             savedPhotoUrl = photoUrl;
           } catch (photoError: any) {
             console.error('사진 업로드 실패:', photoError);
@@ -3428,10 +3387,7 @@ const { error: photoUpdateError } = await supabase
                       .from('hr_department_options')
                       .insert({ name: partName });
                     if (partInsertError) throw partInsertError;
-                    for (const user of targets) {
-                      const { error } = await supabase.from('app_users').update({ department: partName }).eq('id', user.id);
-                      if (error) throw error;
-                    }
+                    if (targets.length) await callHrUsersApi({ action: 'set-department', ids: targets.map(user => String(user.id)), department: partName });
                     setUsers(prev => prev.map(user => targets.some(target => target.id === user.id) ? { ...user, department: partName } : user));
                     setManagedPartNames(prev => Array.from(new Set([...prev, partName])).sort((a, b) => a.localeCompare(b, 'ko')));
                     setNewPartName('');
@@ -3484,7 +3440,7 @@ const { error: photoUpdateError } = await supabase
                   .eq('name', oldName);
                 if (partRenameError) throw partRenameError;
                 const members = users.filter(user => (user.department || '') === oldName);
-                for (const user of members) { const { error } = await supabase.from('app_users').update({ department: nextName }).eq('id', user.id); if (error) throw error; }
+                if (members.length) await callHrUsersApi({ action: 'set-department', ids: members.map(user => String(user.id)), department: nextName });
                 setUsers(prev => prev.map(user => user.department === oldName ? { ...user, department: nextName } : user));
                 setManagedPartNames(prev => prev.map(name => name === oldName ? nextName : name).sort((a, b) => a.localeCompare(b, 'ko')));
                 setSelectedSubCategory('ALL'); setPartEditTarget(null); showNotice(`'${oldName}' 파트명이 '${nextName}'(으)로 수정되었습니다.`, 'success');
@@ -3507,7 +3463,7 @@ const { error: photoUpdateError } = await supabase
               const part = partDeleteTarget;
               try {
                 const members = users.filter(user => (user.department || '') === part);
-                for (const user of members) { const { error } = await supabase.from('app_users').update({ department: null }).eq('id', user.id); if (error) throw error; }
+                if (members.length) await callHrUsersApi({ action: 'set-department', ids: members.map(user => String(user.id)), department: null });
                 const { error: partDeleteError } = await supabase
                   .from('hr_department_options')
                   .delete()
