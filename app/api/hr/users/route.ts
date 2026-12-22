@@ -62,6 +62,15 @@ function pickFields(input: unknown, isAdmin: boolean): { fields: Record<string, 
   return { fields };
 }
 
+// 오늘(한국 시간) 기준 만 나이
+function ageFrom(birthDate: unknown): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(birthDate || ''));
+  if (!match) return null;
+  const [year, month, day] = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10).split('-').map(Number);
+  const age = year - Number(match[1]) - (month * 100 + day < Number(match[2]) * 100 + Number(match[3]) ? 1 : 0);
+  return age >= 0 && age < 150 ? age : null;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const supabase = getSupabaseAdmin();
@@ -70,6 +79,23 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json().catch(() => null);
     const action = String(body?.action || '');
+
+    // 생년월일·주소는 본인과 관리자에게만 보내고, 그 외 직원은 나이만 보냅니다.
+    if (action === 'private-info') {
+      const { data, error } = await supabase.from('app_users').select('id, birth_date, address');
+      if (error) {
+        console.error('개인정보 조회 오류:', error.message);
+        return fail('생년월일과 주소를 불러오지 못했습니다.', 500);
+      }
+      const rows = (data || []).map((row) => {
+        const id = String(row.id);
+        const age = ageFrom(row.birth_date);
+        return actor.isAdmin || id === actor.id
+          ? { id, age, birth_date: row.birth_date, address: row.address }
+          : { id, age };
+      });
+      return NextResponse.json({ success: true, rows }, { headers: { 'Cache-Control': 'no-store' } });
+    }
 
     if (action === 'update') {
       const targetId = String(body?.id || '').trim();
