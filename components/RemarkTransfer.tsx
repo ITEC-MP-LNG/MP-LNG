@@ -9,6 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppDialog } from '@/components/AppDialog';
 import { supabase } from '@/lib/supabase';
+import { listTaskTrash, purgeTaskFromTrash, restoreTaskFromTrash } from '@/lib/tasksApi';
 
 // 업무 등록 칩 기본값 (관리자가 칩을 편집해 DB에 저장하면 DB 목록이 이 기본값을 대신합니다)
 export const DEFAULT_TASK_TITLES = ['정기 점검', '압력 점검', '가스 측정', '누설 점검', '자재 운반', '장비 설치/철거'];
@@ -298,29 +299,6 @@ export function TransferIncludeDialog({
 }
 
 // ── 삭제한 업무 휴지통 ──
-export async function snapshotTasksToTrash(
-  tasks: any[],
-  deletedBy: string,
-  columns: string[],
-): Promise<string> {
-  if (tasks.length === 0) return '';
-  const rows = tasks.map(task => {
-    const payload: Record<string, any> = {};
-    columns.forEach(col => { if (task[col] !== undefined) payload[col] = task[col]; });
-    return {
-      original_id: String(task.id),
-      task_title: task.title || null,
-      task_date: task.start_date || null,
-      category: task.category || null,
-      cargo_hold: task.cargo_hold || null,
-      deleted_by_name: deletedBy || null,
-      payload,
-    };
-  });
-  const { error } = await supabase.from('task_trash').insert(rows);
-  return error ? error.message : '';
-}
-
 type TrashRow = {
   id: string;
   original_id: string;
@@ -336,12 +314,10 @@ type TrashRow = {
 export function TaskTrashModal({
   open,
   onClose,
-  taskSelect,
   onRestored,
 }: {
   open: boolean;
   onClose: () => void;
-  taskSelect: string;
   onRestored: (row: any) => void;
 }) {
   const [rows, setRows] = useState<TrashRow[]>([]);
@@ -353,14 +329,8 @@ export function TaskTrashModal({
   const load = useCallback(async () => {
     setLoading(true);
     setMessage('');
-    // 보관 기간이 지난 항목은 열 때 함께 정리해 용량을 아낍니다.
-    const cutoff = new Date(Date.now() - TRASH_KEEP_DAYS * DAY_MS).toISOString();
-    await supabase.from('task_trash').delete().lt('deleted_at', cutoff);
-    const { data, error } = await supabase
-      .from('task_trash')
-      .select('id, original_id, task_title, task_date, category, cargo_hold, deleted_by_name, deleted_at, payload')
-      .order('deleted_at', { ascending: false })
-      .limit(100);
+    // 보관 기간이 지난 항목 정리와 목록 조회를 서버가 한 번에 처리합니다.
+    const { data, error } = await listTaskTrash();
     if (error) setMessage(`휴지통을 불러오지 못했습니다: ${error.message}`);
     else setRows((data || []) as TrashRow[]);
     setLoading(false);
@@ -375,13 +345,12 @@ export function TaskTrashModal({
   const restore = async (row: TrashRow) => {
     setBusyId(row.id);
     setMessage('');
-    const { data, error } = await supabase.from('tasks').insert([row.payload]).select(taskSelect).single();
+    const { data, error } = await restoreTaskFromTrash(row.id);
     if (error) {
-      setMessage((error as any).code === '23505' ? '같은 업무가 이미 있어 복원할 수 없습니다.' : `복원 실패: ${error.message}`);
+      setMessage(`복원 실패: ${error.message}`);
       setBusyId(null);
       return;
     }
-    await supabase.from('task_trash').delete().eq('id', row.id);
     setRows(prev => prev.filter(item => item.id !== row.id));
     onRestored(data);
     setMessage(`'${row.task_title || '업무'}' 업무를 복원했습니다.`);
@@ -394,7 +363,7 @@ export function TaskTrashModal({
 
   const purgeNow = async (row: TrashRow) => {
     setBusyId(row.id);
-    const { error } = await supabase.from('task_trash').delete().eq('id', row.id);
+    const { error } = await purgeTaskFromTrash(row.id);
     if (error) setMessage(`삭제 실패: ${error.message}`);
     else setRows(prev => prev.filter(item => item.id !== row.id));
     setBusyId(null);
