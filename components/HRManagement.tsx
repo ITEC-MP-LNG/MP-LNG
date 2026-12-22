@@ -1059,19 +1059,30 @@ export default function HRManagement({
     setConfirmDormitoryRow(row);
   };
 
+  // 삭제는 서버에서 관리자 여부를 확인한 뒤 처리합니다. (DB에서 직접 삭제는 차단됨)
+  const requestDormitoryDelete = async (ids: string[]) => {
+    const response = await fetch('/api/dormitory/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ ids }),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.success) throw new Error(result?.error || '서버에서 삭제하지 못했습니다.');
+  };
+
   const handleConfirmDeleteDormitory = async () => {
     if (!confirmDormitoryRow || !canManageDormitories) return;
     const row = confirmDormitoryRow;
     setConfirmDormitoryRow(null);
     try {
-      const { error } = await supabase.from('dormitory_records').delete().eq('id', row.id);
-      if (error) throw error;
+      await requestDormitoryDelete([String(row.id)]);
       setDormitoryRows((prev) => prev.filter((item: any) => String(item.id) !== String(row.id)));
       setSelectedDormitoryIds((prev) => prev.filter((id) => String(id) !== String(row.id)));
       showNotice('기숙사 현황을 삭제했습니다.', 'success');
     } catch (error: any) {
       console.error('기숙사 현황 삭제 실패:', error?.message || error);
-      showNotice('기숙사 현황 삭제에 실패했습니다.', 'error');
+      showNotice(`기숙사 현황 삭제에 실패했습니다: ${error?.message || '알 수 없는 오류'}`, 'error');
     }
   };
 
@@ -1246,8 +1257,7 @@ export default function HRManagement({
   };
   const doDeleteSelectedDormitoryRows = async (ids: string[]) => {
     try {
-      const { error } = await supabase.from('dormitory_records').delete().in('id', ids);
-      if (error) throw error;
+      await requestDormitoryDelete(ids);
       setDormitoryRows((prev) => prev.filter((row: any) => !ids.some((id) => String(id) === String(row.id))));
       setSelectedDormitoryIds([]);
       showNotice(`${ids.length}건의 기숙사 현황을 삭제했습니다.`, 'success');
