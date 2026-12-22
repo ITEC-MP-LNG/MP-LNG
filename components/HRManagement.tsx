@@ -64,6 +64,9 @@ export interface HRUser {
   join_date?: string;          
   career_start_date?: string;  
   birth_date?: string;
+  age?: number | null;
+  // 생년월일·주소를 서버에서 받은 직원(본인 또는 관리자 조회)만 true
+  private_loaded?: boolean;
   pos_x?: number;              
   pos_y?: number;              
   photo_url?: string | null;
@@ -1271,9 +1274,16 @@ export default function HRManagement({
   const fetchUsers = useCallback(async () => {
     setLoading(true);
     try {
+      // 생년월일·주소는 DB에서 직접 읽을 수 없고, 서버가 본인·관리자에게만 보내줍니다.
+      const privateInfoPromise = callHrUsersApi({ action: 'private-info' })
+        .then(result => result.rows || [])
+        .catch((privateError: any) => {
+          console.warn('생년월일·주소 조회 실패:', privateError?.message || privateError);
+          return [];
+        });
       const { data, error } = await supabase
         .from('app_users')
-        .select('id, name, email, department, position, job_title, field, role, phone, address, experience, internal_certificates, national_certificates, national_cert_details, yard_cert_details, ndt_certificates, join_date, career_start_date, birth_date, photo_url, pos_x, pos_y, work_status, is_suspended')
+        .select('id, name, email, department, position, job_title, field, role, phone, experience, internal_certificates, national_certificates, national_cert_details, yard_cert_details, ndt_certificates, join_date, career_start_date, photo_url, pos_x, pos_y, work_status, is_suspended')
         .order('name', { ascending: true });
 
       if (error) throw error;
@@ -1288,8 +1298,12 @@ export default function HRManagement({
       if (todayAbsenceError) throw todayAbsenceError;
       const todayAbsenceUserIds = new Set((todayAbsences || []).map((row: any) => String(row.user_id)));
 
+      const privateById = new Map((await privateInfoPromise).map(row => [row.id, row]));
+
       const formatted = (data || []).map((u: any) => ({
         ...u,
+        ...(privateById.get(String(u.id)) || {}),
+        private_loaded: privateById.get(String(u.id))?.birth_date !== undefined,
         work_status: u.is_suspended ? '정지' : (todayAbsenceUserIds.has(String(u.id)) ? '휴무' : '근무중'),
         national_certificates: u.national_certificates || u.certificates || '',
         national_cert_details: Array.isArray(u.national_cert_details) ? u.national_cert_details : [],
@@ -1715,6 +1729,9 @@ export default function HRManagement({
         payload.birth_date = birthDateForDb;
       }
 
+      // 주소를 불러오지 못한 상태에서 빈 값으로 저장해 기존 주소를 지우지 않도록 합니다.
+      if (selectedUser && !selectedUser.private_loaded && !payload.address) delete payload.address;
+
       if (photoFile && !validatePhotoFile(photoFile)) {
         return;
       }
@@ -1780,6 +1797,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         ...(selectedUser || {}),
         ...payload,
         id: formData.inputId.trim(),
+        private_loaded: selectedUser ? selectedUser.private_loaded : true,
         role: payload.role ?? selectedUser?.role ?? (canAssignRoles ? (formData.role || 'USER') : 'USER'),
         photo_url: savedPhotoUrl || selectedUser?.photo_url || null,
         national_certificates: payload.national_certificates || payload.certificates || selectedUser?.national_certificates || '',
@@ -2541,7 +2559,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               const canEdit = canEditUser(u);
               const joinCareer = calculateCareerDetails(u.join_date);
               const totalCareer = calculateCareerDetails(u.career_start_date);
-              const age = calculateAge(u.birth_date);
+              const age = calculateAge(u.birth_date) ?? u.age;
 
               const isFirstFormer = isFormerEmployee(u) && (index === 0 || !isFormerEmployee(listViewUsers[index - 1]));
               return (
@@ -2645,7 +2663,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               <tbody className="divide-y divide-[#E2E5E9]">
                 {listViewUsers.map((u, index) => {
                   const canEdit = canEditUser(u);
-                  const age = calculateAge(u.birth_date);
+                  const age = calculateAge(u.birth_date) ?? u.age;
                   const isFirstFormer = isFormerEmployee(u) && (index === 0 || !isFormerEmployee(listViewUsers[index - 1]));
                   return (
                     <Fragment key={u.id}>
@@ -2676,7 +2694,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                           ) : '-'}
                         </div>
                         <div className="text-[10px] text-[#64748B] mt-0.5 truncate max-w-[180px]">
-                          {u.address || '주소 미등록'}
+                          {u.private_loaded ? (u.address || '주소 미등록') : '주소 비공개'}
                         </div>
                       </td>
                       <td className="p-3">
@@ -2742,7 +2760,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 <div>
                   <div className="flex items-center space-x-2">
                     <h3 className="text-xs font-bold text-[#1F2937]">
-                      {detailUser.name} {calculateAge(detailUser.birth_date) ? `(${calculateAge(detailUser.birth_date)}세)` : ''}
+                      {detailUser.name} {(calculateAge(detailUser.birth_date) ?? detailUser.age) ? `(${calculateAge(detailUser.birth_date) ?? detailUser.age}세)` : ''}
                     </h3>
                     {detailUser.id && <span className="text-[10px] text-[#64748B] font-mono">({detailUser.id})</span>}
                     {isSelf(detailUser) && (
@@ -2793,7 +2811,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 </div>
                 <div className="flex items-start justify-between text-[#1F2937]">
                   <span className="font-semibold text-[#64748B] shrink-0 pt-0.5">주소</span>
-                  <span className="font-medium text-right text-[#1F2937]">{detailUser.address || '미등록'}</span>
+                  <span className="font-medium text-right text-[#1F2937]">{detailUser.private_loaded ? (detailUser.address || '미등록') : '비공개'}</span>
                 </div>
               </div>
 
@@ -3519,7 +3537,7 @@ function renderMemberCard(
 ) {
   const joinCareer = calculateCareerDetails(member.join_date);
   const totalCareer = calculateCareerDetails(member.career_start_date);
-  const age = calculateAge(member.birth_date);
+  const age = calculateAge(member.birth_date) ?? member.age;
 
   return (
     <div 
