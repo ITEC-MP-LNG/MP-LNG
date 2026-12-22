@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import {
   AUTH_COOKIE_NAME,
-  SESSION_DURATION,
   createSessionToken,
+  sessionMaxAge,
   getSupabaseAdmin,
   hashPassword,
   verifyPassword,
@@ -145,7 +145,7 @@ export async function POST(request: NextRequest) {
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      maxAge: SESSION_DURATION,
+      maxAge: sessionMaxAge(),
     });
 
     return NextResponse.json({ success: true, user: userInfo });

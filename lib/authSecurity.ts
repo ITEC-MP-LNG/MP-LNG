@@ -1,8 +1,10 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { nextLogoutTime } from '@/lib/sessionTime';
 import { createHmac, randomBytes, timingSafeEqual, scrypt as scryptCallback } from 'crypto';
 
 export const AUTH_COOKIE_NAME = 'mp_lng_session';
-export const SESSION_DURATION = 30 * 60;
+// 쿠키와 세션은 다음 오전 06:00(한국 시간)에 만료됩니다. 쉬고 있어도 그 전에는 만료되지 않습니다.
+export const sessionMaxAge = () => Math.max(1, Math.floor((nextLogoutTime() - Date.now()) / 1000));
 
 export interface SessionPayload {
   sub: string;
@@ -15,7 +17,7 @@ export function createSessionToken(userId: string): string {
 
   const payload: SessionPayload = {
     sub: userId,
-    exp: Math.floor(Date.now() / 1000) + SESSION_DURATION,
+    exp: Math.floor(nextLogoutTime() / 1000),
   };
   const encodedPayload = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const signature = createHmac('sha256', secret).update(encodedPayload).digest('base64url');

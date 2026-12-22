@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   AUTH_COOKIE_NAME,
-  SESSION_DURATION,
   createSessionToken,
+  sessionMaxAge,
   verifySessionToken,
 } from '@/lib/authSecurity';
 
 export const runtime = 'nodejs';
 
-// 사용 중 세션 연장 (메인 화면이 5분마다 /api/auth/refresh 로 호출): 쿠키만 검증하고 새로 발급합니다. Supabase 호출 0회.
-// 이미 만료된 세션은 연장하지 않습니다(401).
+// 앱을 열 때 한 번 호출: 쿠키만 검증합니다. Supabase 호출 0회.
+// 만료 시각은 항상 다음 06:00이라 늘어나지 않으며, 이미 만료된 세션은 401입니다.
 export async function POST(request: NextRequest) {
   try {
     const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      maxAge: SESSION_DURATION,
+      maxAge: sessionMaxAge(),
     });
     return response;
   } catch {

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   AUTH_COOKIE_NAME,
-  SESSION_DURATION,
   createSessionToken,
+  sessionMaxAge,
   verifySessionToken,
 } from '@/lib/authSecurity';
 
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      maxAge: SESSION_DURATION,
+      maxAge: sessionMaxAge(),
     });
     return response;
   } catch {
