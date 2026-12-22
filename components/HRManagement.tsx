@@ -1055,12 +1055,12 @@ export default function HRManagement({
   const [confirmDormitoryRow, setConfirmDormitoryRow] = useState<any | null>(null);
 
   const deleteDormitoryRecord = async (row: any) => {
-    if (!canEditDormitoryRecord(row)) { showNotice('본인 정보 또는 관리자만 삭제할 수 있습니다.', 'warning'); return; }
+    if (!canManageDormitories) { showNotice('관리자만 삭제할 수 있습니다.', 'warning'); return; }
     setConfirmDormitoryRow(row);
   };
 
   const handleConfirmDeleteDormitory = async () => {
-    if (!confirmDormitoryRow) return;
+    if (!confirmDormitoryRow || !canManageDormitories) return;
     const row = confirmDormitoryRow;
     setConfirmDormitoryRow(null);
     try {
@@ -1239,11 +1239,9 @@ export default function HRManagement({
   };
 
   const deleteSelectedDormitoryRows = () => {
+    if (!canManageDormitories) { showNotice('관리자만 삭제할 수 있습니다.', 'warning'); return; }
     const ids = selectedDormitoryIds.filter((id) => filteredDormitoryRows.some((row) => String(row.id) === id));
     if (!ids.length) { showNotice('삭제할 현황을 선택해주세요.', 'warning'); return; }
-    if (!canManageDormitories && ids.some((id) => !canEditDormitoryRecord(filteredDormitoryRows.find((row) => String(row.id) === id)))) {
-      showNotice('삭제 권한이 없는 항목이 포함되어 있습니다.', 'warning'); return;
-    }
     appDialog.confirm('기숙사 현황 삭제', `선택한 ${ids.length}건의 기숙사 현황을 삭제하시겠습니까?\n삭제한 데이터는 복구할 수 없습니다.`, () => { void doDeleteSelectedDormitoryRows(ids); }, { confirmLabel: '삭제' });
   };
   const doDeleteSelectedDormitoryRows = async (ids: string[]) => {
@@ -2152,8 +2150,8 @@ const { error: photoUpdateError } = await supabase
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={exportDormitoryExcel} className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs font-bold text-[#243B5A] hover:bg-[#F5F6F8]">Excel 저장</button>
-                <button type="button" onClick={() => setSelectedDormitoryIds((prev) => filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => prev.includes(String(row.id))) ? prev.filter((id) => !filteredDormitoryRows.some((row) => String(row.id) === id)) : Array.from(new Set([...prev, ...filteredDormitoryRows.map((row) => String(row.id))])))} className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs font-bold text-[#243B5A]">{filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => selectedDormitoryIds.includes(String(row.id))) ? '전체 선택 해제' : '전체 선택'}</button>
-                {selectedDormitoryIds.length > 0 && <button type="button" onClick={() => void deleteSelectedDormitoryRows()} className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-600">선택 삭제 ({selectedDormitoryIds.length})</button>}
+                {canManageDormitories && <button type="button" onClick={() => setSelectedDormitoryIds((prev) => filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => prev.includes(String(row.id))) ? prev.filter((id) => !filteredDormitoryRows.some((row) => String(row.id) === id)) : Array.from(new Set([...prev, ...filteredDormitoryRows.map((row) => String(row.id))])))} className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs font-bold text-[#243B5A]">{filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => selectedDormitoryIds.includes(String(row.id))) ? '전체 선택 해제' : '전체 선택'}</button>}
+                {canManageDormitories && selectedDormitoryIds.length > 0 && <button type="button" onClick={() => void deleteSelectedDormitoryRows()} className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-600">선택 삭제 ({selectedDormitoryIds.length})</button>}
                 <button type="button" onClick={() => openDormitoryEditor()} className="rounded-lg bg-[#243B5A] px-3 py-2 text-xs font-bold text-white hover:bg-[#1d3049]">현황 등록</button>
               </div>
             </div>
@@ -2191,13 +2189,13 @@ const { error: photoUpdateError } = await supabase
                   const feeEditor = (id: string) => users.find((u) => String(u.id) === String(id))?.name || (String(currentUser?.id || '') === String(id || '') ? currentUser?.name : '') || '확인 필요';
                   return <article key={row.id} className="rounded-xl border border-[#E2E5E9] bg-white p-3 shadow-xs">
                     <div className="flex items-start justify-between gap-2 border-b border-[#E2E5E9] pb-2">
-                      <div className="flex min-w-0 items-start gap-2"><input type="checkbox" aria-label="기숙사 현황 선택" checked={selectedDormitoryIds.includes(String(row.id))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? [...prev, String(row.id)] : prev.filter((id) => id !== String(row.id)))} className="mt-1" /><div className="min-w-0"><div className="text-sm font-extrabold text-[#243B5A]">{person?.name || row.user_id}</div><div className="mt-1 text-xs text-[#64748B]">{row.dormitory_name || '-'} · {row.room || '호실 미입력'}</div></div></div>
+                      <div className="flex min-w-0 items-start gap-2">{canManageDormitories && <input type="checkbox" aria-label="기숙사 현황 선택" checked={selectedDormitoryIds.includes(String(row.id))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? [...prev, String(row.id)] : prev.filter((id) => id !== String(row.id)))} className="mt-1" />}<div className="min-w-0"><div className="text-sm font-extrabold text-[#243B5A]">{person?.name || row.user_id}</div><div className="mt-1 text-xs text-[#64748B]">{row.dormitory_name || '-'} · {row.room || '호실 미입력'}</div></div></div>
                       <div className="flex shrink-0 gap-1">
                         {canEditDormitoryRecord(row) && (
                           <>
                             <button type="button" onClick={() => openUtilityEditor(row)} className="rounded-md border border-emerald-200 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50">공과금</button>
                             <button type="button" onClick={() => openDormitoryEditor(row)} className="rounded-md border border-[#CBD5E1] px-2 py-1 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8]">수정</button>
-                            <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50">삭제</button>
+                            {canManageDormitories && <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50">삭제</button>}
                           </>
                         )}
                       </div>
@@ -2216,7 +2214,7 @@ const { error: photoUpdateError } = await supabase
                 <table className="w-full border-collapse text-center text-xs">
                   <thead className="bg-[#F5F6F8] text-[#243B5A]">
                     <tr>
-                      <th rowSpan={2} className="border border-[#CBD5E1] p-2"><input type="checkbox" aria-label="전체 선택" checked={filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => selectedDormitoryIds.includes(String(row.id)))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? Array.from(new Set([...prev, ...filteredDormitoryRows.map((row) => String(row.id))])) : prev.filter((id) => !filteredDormitoryRows.some((row) => String(row.id) === id)))} /></th>
+                      <th rowSpan={2} className="border border-[#CBD5E1] p-2">{canManageDormitories && <input type="checkbox" aria-label="전체 선택" checked={filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => selectedDormitoryIds.includes(String(row.id)))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? Array.from(new Set([...prev, ...filteredDormitoryRows.map((row) => String(row.id))])) : prev.filter((id) => !filteredDormitoryRows.some((row) => String(row.id) === id)))} />}</th>
                       <th rowSpan={2} className="border border-[#CBD5E1] p-2">기숙사명</th>
                       <th rowSpan={2} className="border border-[#CBD5E1] p-2">호실</th>
                       <th rowSpan={2} className="border border-[#CBD5E1] p-2">성명</th>
@@ -2315,7 +2313,7 @@ const { error: photoUpdateError } = await supabase
                         return (
                           <tr key={row.id} className="hover:bg-blue-50/40">
                             <td className="border border-[#E2E5E9] p-2">
-                              <input type="checkbox" aria-label={`${person?.name || row.user_id} 선택`} checked={selectedDormitoryIds.includes(String(row.id))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? [...prev, String(row.id)] : prev.filter((id) => id !== String(row.id)))} />
+                              {canManageDormitories && <input type="checkbox" aria-label={`${person?.name || row.user_id} 선택`} checked={selectedDormitoryIds.includes(String(row.id))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? [...prev, String(row.id)] : prev.filter((id) => id !== String(row.id)))} />}
                             </td>
                             {dSpan > 0 && (
                               <td rowSpan={dSpan} className="border border-[#E2E5E9] p-2 font-semibold bg-white align-middle">
@@ -2368,7 +2366,7 @@ const { error: photoUpdateError } = await supabase
                                   <>
                                     <button type="button" onClick={() => openUtilityEditor(row)} className="rounded-md border border-emerald-200 px-2 py-1 font-bold text-emerald-700 hover:bg-emerald-50">공과금</button>
                                     <button type="button" onClick={() => openDormitoryEditor(row)} className="rounded-md border border-[#CBD5E1] px-2 py-1 font-bold text-[#243B5A] hover:bg-[#F5F6F8]">수정</button>
-                                    <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 font-bold text-red-600 hover:bg-red-50">삭제</button>
+                                    {canManageDormitories && <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 font-bold text-red-600 hover:bg-red-50">삭제</button>}
                                   </>
                                 )}
                               </div>
