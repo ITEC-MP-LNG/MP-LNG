@@ -83,6 +83,9 @@ interface ExtendedAppUser extends AppUser {
   work_status?: '근무중' | '휴무' | string;
 }
 
+// 이 시각 전에 마지막으로 로그인한 직원은 다시 로그인해야 합니다. 전체 강제 로그아웃이 필요하면 시각만 바꾸면 됩니다.
+const FORCE_LOGOUT_BEFORE = new Date('2026-12-21T13:00:00+09:00').getTime();
+
 export default function MainPage() {
   const appDialog = useAppDialog();
   const router = useRouter();
@@ -522,7 +525,7 @@ useEffect(() => {
         if (lookupKey || lookupEmail) {
           // 비밀번호 해시, 생년월일 등이 브라우저로 내려오지 않도록 필요한 열만 조회합니다.
           let query = supabase.from('app_users')
-            .select('id, name, role, email, join_date, career_start_date, work_status, department, job_title, is_suspended');
+            .select('id, name, role, email, join_date, career_start_date, work_status, department, job_title, is_suspended, last_login_at');
 
           const hasKey = lookupKey && lookupKey !== 'undefined';
           const hasEmail = lookupEmail && lookupEmail !== 'undefined';
@@ -537,10 +540,14 @@ useEffect(() => {
 
           const { data: appUserData } = await query.maybeSingle();
 
-          // 이미 로그인한 상태에서 정지된 계정은 다시 들어올 때 로그아웃
-          if (appUserData?.is_suspended) {
+          // 정지된 계정이거나 강제 로그아웃 기준 시각 전에 로그인한 계정은 앱을 열 때 로그아웃
+          const loggedInBeforeCutoff = Boolean(appUserData) &&
+            !(new Date(appUserData?.last_login_at || 0).getTime() >= FORCE_LOGOUT_BEFORE);
+          if (appUserData?.is_suspended || loggedInBeforeCutoff) {
             await supabase.auth.signOut();
             localStorage.removeItem('currentUser');
+            localStorage.removeItem('login_timestamp');
+            localStorage.removeItem('last_activity_timestamp');
             router.replace('/login');
             return;
           }
