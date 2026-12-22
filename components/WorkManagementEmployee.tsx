@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { syncLinkedWeeklyStatus } from '@/lib/weeklyStatusSync';
+import { saveMyNightTask, saveMyTaskRemarks, saveMyTaskStatus } from '@/lib/tasksApi';
 import { EMPTY_TRANSFER_DRAFT, RemarkTransferPicker, saveRemarkTransfer } from '@/components/RemarkTransfer';
 import type { TransferDraft } from '@/components/RemarkTransfer';
 
@@ -348,12 +348,10 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
     }
     setSaving(true);
     try {
-      const editedAt = new Date().toISOString();
-      const { data, error } = await supabase.from('tasks').update({ remarks: text, remarks_edited_at: editedAt })
-        .eq('id', task.id).eq('status', 'COMPLETED').select('id').maybeSingle();
+      const { data, error } = await saveMyTaskRemarks(task.id, text);
       if (error) throw error;
       if (!data) throw new Error('업무를 찾을 수 없거나 상태가 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
-      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: text, remarks_edited_at: editedAt } : item));
+      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: text, remarks_edited_at: data.remarks_edited_at } : item));
       setRemarkEditor(null);
       setNotice('비고가 수정되었습니다.');
       void flushTransfer(task, text);
@@ -386,32 +384,16 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
 
     setSaving(true);
     try {
-      if (task.task_type === 'DAILY' && status === 'COMPLETED') {
-        const { error } = await supabase.from('tasks').update({
-          status: 'COMPLETED',
-          remarks,
-          completion_pending_review: true,
-          completed_by_id: null,
-          completed_by_name: null,
-          completed_at: null,
-        }).eq('id', task.id);
-        if (error) throw error;
-        setNotice('업무가 완료 상태로 저장되었습니다. 관리자 확인 후 완료 이력으로 이동됩니다.');
-      } else {
-        const { error } = await supabase.from('tasks').update({
-          status,
-          remarks,
-          ...(task.task_type === 'DAILY' ? { completion_pending_review: false } : {}),
-        }).eq('id', task.id);
-        if (error) throw error;
-        setNotice('업무 상태 및 비고가 저장되었습니다.');
-      }
+      // 주간 불러오기로 만든 일일업무면 서버가 같은 주간업무 상태도 함께 맞춥니다.
+      const { error } = await saveMyTaskStatus(task.id, status, remarks);
+      if (error) throw error;
+      setNotice(task.task_type === 'DAILY' && status === 'COMPLETED'
+        ? '업무가 완료 상태로 저장되었습니다. 관리자 확인 후 완료 이력으로 이동됩니다.'
+        : '업무 상태 및 비고가 저장되었습니다.');
       const patch: Partial<EmployeeTask> = task.task_type === 'DAILY' && status === 'COMPLETED'
         ? { status: 'COMPLETED', remarks, completion_pending_review: true }
         : { status, remarks, ...(task.task_type === 'DAILY' ? { completion_pending_review: false } : {}) };
       setTasks(prev => prev.map(item => item.id === task.id ? { ...item, ...patch } : item));
-      // 주간 불러오기로 만든 일일업무면 같은 주간업무 상태도 함께 맞춥니다.
-      void syncLinkedWeeklyStatus(supabase, task, { status });
       void flushTransfer(task, remarks);
       setStatusModal(null);
       setSelectedTask(null);
@@ -429,37 +411,24 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       const payload = {
         title: nightEditor.title.trim(),
         description: nightEditor.description.trim(),
-        start_date: nightEditor.date,
-        end_date: nightEditor.date,
-        time_slot: '야간',
-        task_type: 'DAILY_OTHER',
-        assigned_names: [userName],
-        day_workers: null,
-        night_workers: null,
-        category: null,
-        cargo_hold: null,
+        date: nightEditor.date,
       };
 
       if (nightEditor.task) {
         if (!canEditNightTask(nightEditor.task)) throw new Error('작성자 본인의 야간업무만 수정할 수 있습니다.');
         const editedId = nightEditor.task.id;
-        const { error } = await supabase.from('tasks').update(payload).eq('id', editedId);
+        const { error } = await saveMyNightTask({ id: editedId, ...payload });
         if (error) throw error;
         setTasks(prev => prev.map(item => item.id === editedId ? {
           ...item,
           title: payload.title,
           description: payload.description,
-          start_date: payload.start_date,
-          end_date: payload.end_date,
+          start_date: payload.date,
+          end_date: payload.date,
           assigned_names: [userName],
         } : item));
       } else {
-        const { data, error } = await supabase.from('tasks').insert([{
-          ...payload,
-          status: 'PENDING',
-          created_by_id: currentUser.id,
-          created_by_name: userName,
-        }]).select(TASK_COLUMNS).maybeSingle();
+        const { data, error } = await saveMyNightTask(payload);
         if (error) throw error;
         if (data) {
           const row: any = data;
