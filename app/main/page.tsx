@@ -27,6 +27,7 @@ import {
 
 import { supabase } from '@/lib/supabase';
 import { callHrUsersApi } from '@/lib/hrUsersApi';
+import { nextLogoutTime } from '@/lib/sessionTime';
 import {
   AppUser,
   InventoryItem,
@@ -83,8 +84,14 @@ interface ExtendedAppUser extends AppUser {
   work_status?: '근무중' | '휴무' | string;
 }
 
-// 이 시각 전에 마지막으로 로그인한 직원은 다시 로그인해야 합니다. 전체 강제 로그아웃이 필요하면 시각만 바꾸면 됩니다.
-const FORCE_LOGOUT_BEFORE = new Date('2026-12-21T13:00:00+09:00').getTime();
+// 서버의 로그인 쿠키까지 지워야 완전히 로그아웃됩니다. (네트워크 오류여도 화면은 로그아웃)
+const clearServerSession = async () => {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', keepalive: true });
+  } catch {
+    // 쿠키는 다음 06:00에 자동 만료됩니다.
+  }
+};
 
 export default function MainPage() {
   const appDialog = useAppDialog();
@@ -518,6 +525,17 @@ useEffect(() => {
           return;
         }
 
+        // 06:00이 지나 서버 로그인이 만료됐으면 다시 로그인합니다. 네트워크 오류일 때는 그대로 진행합니다.
+        const sessionStatus = await fetch('/api/auth/refresh', { method: 'POST' }).then(res => res.status).catch(() => 0);
+        if (sessionStatus === 401) {
+          await supabase.auth.signOut();
+          localStorage.removeItem('currentUser');
+          localStorage.removeItem('login_timestamp');
+          localStorage.removeItem('last_activity_timestamp');
+          router.replace('/login');
+          return;
+        }
+
         let targetUser = localUser;
         const lookupKey = authUser?.id || localUser?.id;
         const lookupEmail = authUser?.email || localUser?.email;
@@ -525,7 +543,7 @@ useEffect(() => {
         if (lookupKey || lookupEmail) {
           // 비밀번호 해시, 생년월일 등이 브라우저로 내려오지 않도록 필요한 열만 조회합니다.
           let query = supabase.from('app_users')
-            .select('id, name, role, email, join_date, career_start_date, work_status, department, job_title, is_suspended, last_login_at');
+            .select('id, name, role, email, join_date, career_start_date, work_status, department, job_title, is_suspended');
 
           const hasKey = lookupKey && lookupKey !== 'undefined';
           const hasEmail = lookupEmail && lookupEmail !== 'undefined';
@@ -540,10 +558,9 @@ useEffect(() => {
 
           const { data: appUserData } = await query.maybeSingle();
 
-          // 정지된 계정이거나 강제 로그아웃 기준 시각 전에 로그인한 계정은 앱을 열 때 로그아웃
-          const loggedInBeforeCutoff = Boolean(appUserData) &&
-            !(new Date(appUserData?.last_login_at || 0).getTime() >= FORCE_LOGOUT_BEFORE);
-          if (appUserData?.is_suspended || loggedInBeforeCutoff) {
+          // 이미 로그인한 상태에서 정지된 계정은 다시 들어올 때 로그아웃
+          if (appUserData?.is_suspended) {
+            await clearServerSession();
             await supabase.auth.signOut();
             localStorage.removeItem('currentUser');
             localStorage.removeItem('login_timestamp');
@@ -691,6 +708,7 @@ if (!targetUser) {
 
   const handleLogout = async () => {
     setAccountMenuOpen(false);
+    await clearServerSession();
     await supabase.auth.signOut();
     localStorage.removeItem('currentUser');
     localStorage.removeItem('login_timestamp');
@@ -707,27 +725,8 @@ if (!targetUser) {
     let logoutTimer: ReturnType<typeof setTimeout> | null = null;
     let logoutStarted = false;
 
-    const getNextLogoutTime = () => {
-      const now = new Date();
-
-      // 한국 시간 기준 현재 시각 계산
-      const koreaNow = new Date(
-        now.toLocaleString('en-US', { timeZone: 'Asia/Seoul' })
-      );
-
-      const logoutTime = new Date(koreaNow);
-      logoutTime.setHours(6, 0, 0, 0);
-
-      // 오늘 오전 6시가 이미 지났다면 다음 날 오전 6시
-      if (koreaNow.getTime() >= logoutTime.getTime()) {
-        logoutTime.setDate(logoutTime.getDate() + 1);
-      }
-
-      // 한국 시간과 실제 시스템 시각의 차이를 계산
-      const offset = koreaNow.getTime() - now.getTime();
-
-      return new Date(logoutTime.getTime() - offset);
-    };
+    // 화면을 연 시점의 다음 06:00으로 고정합니다. (매번 새로 계산하면 06:00이 되는 순간 다음 날로 넘어감)
+    const logoutAt = nextLogoutTime();
 
     const clearLogoutTimer = () => {
       if (logoutTimer) {
@@ -757,7 +756,7 @@ if (!targetUser) {
 
       clearLogoutTimer();
 
-      const remaining = getNextLogoutTime().getTime() - Date.now();
+      const remaining = logoutAt - Date.now();
 
       if (remaining <= 0) {
         void logoutAtSix();
@@ -787,50 +786,9 @@ if (!targetUser) {
     };
   }, [currentUser?.id]);
 
-  // 사용 중 세션 연장: 화면을 만지거나 다시 볼 때 5분에 한 번만 쿠키를 갱신합니다. (Supabase 호출 없음)
-  useEffect(() => {
-    if (!currentUser) return;
-
-    let lastRefresh = Date.now();
-    let inFlight = false;
-
-    const refreshSession = async () => {
-      if (inFlight || Date.now() - lastRefresh < 5 * 60 * 1000) return;
-      inFlight = true;
-      lastRefresh = Date.now();
-      try {
-        const res = await fetch('/api/auth/refresh', { method: 'POST' });
-        if (res.status === 401) {
-          localStorage.removeItem('currentUser');
-          localStorage.removeItem('login_timestamp');
-          localStorage.removeItem('last_activity_timestamp');
-          router.replace('/login');
-        }
-      } catch {
-        // 네트워크 오류는 다음 활동 때 다시 시도합니다.
-      } finally {
-        inFlight = false;
-      }
-    };
-
-    const onVisible = () => {
-      if (!document.hidden) void refreshSession();
-    };
-
-    window.addEventListener('pointerdown', refreshSession, { passive: true });
-    window.addEventListener('keydown', refreshSession);
-    document.addEventListener('visibilitychange', onVisible);
-
-    return () => {
-      window.removeEventListener('pointerdown', refreshSession);
-      window.removeEventListener('keydown', refreshSession);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [currentUser?.id]);
-
-
   const confirmExitApp = async () => {
     setShowExitModal(false);
+    await clearServerSession();
     await supabase.auth.signOut();
     localStorage.removeItem('currentUser');
     localStorage.removeItem('login_timestamp');
