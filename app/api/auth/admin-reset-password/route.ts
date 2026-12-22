@@ -20,11 +20,11 @@ export async function POST(request: NextRequest) {
     const supabase = getSupabaseAdmin();
     const { data: admin, error: adminError } = await supabase
       .from('app_users')
-      .select('id,role,department')
+      .select('id,role,department,is_suspended')
       .eq('id', session.sub)
       .maybeSingle();
 
-    if (adminError || !admin || admin.department === '퇴사자') {
+    if (adminError || !admin || admin.is_suspended || admin.department === '퇴사자') {
       return NextResponse.json({ success: false, error: '관리자 정보를 확인할 수 없습니다.' }, { status: 403 });
     }
 

@@ -10,6 +10,7 @@ import {
   Camera, MapPin, RefreshCw
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { removeTaskPhotos, uploadTaskPhotos } from '@/lib/photosApi';
 import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { syncLinkedWeeklyStatus, type WeeklyStatusPatch } from '@/lib/weeklyStatusSync';
 import * as ExcelJS from 'exceljs';
@@ -2729,14 +2730,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         if (formData.task_type === 'DAILY' && savedTaskId && (selectedPhotoFiles.length > 0 || removedPaths.length > 0)) {
           const uploadedPaths: string[] = [];
           try {
-            for (const photo of selectedPhotoFiles) {
-              const storagePath = `${savedTaskId}/${crypto.randomUUID()}.jpg`;
-              const { error: uploadError } = await supabase.storage
-                .from('daily-work-photos')
-                .upload(storagePath, photo, { contentType: 'image/jpeg', upsert: false });
-              if (uploadError) throw uploadError;
-              uploadedPaths.push(storagePath);
-            }
+            await uploadTaskPhotos('work', savedTaskId, selectedPhotoFiles, uploadedPaths);
             const nextPhotoPaths = [...keptExistingPhotoPaths, ...uploadedPaths];
             const { error: pathError } = await supabase.from('tasks')
               .update({ photo_paths: nextPhotoPaths }).eq('id', savedTaskId);
@@ -2744,16 +2738,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             if (savedRow) savedRow = { ...savedRow, photo_paths: nextPhotoPaths };
 
             if (removedPaths.length > 0) {
-              const { error: removeError } = await (supabase.storage
-                .from('daily-work-photos') as any)
-                .remove(removedPaths);
+              const { error: removeError } = await removeTaskPhotos('work', removedPaths);
               if (removeError) {
                 photoSaveWarning = '업무와 사진 변경은 저장됐지만, 삭제한 기존 사진 파일 일부를 Storage에서 지우지 못했습니다.';
               }
             }
           } catch (photoError) {
             if (uploadedPaths.length > 0) {
-              await (supabase.storage.from('daily-work-photos') as any).remove(uploadedPaths);
+              await removeTaskPhotos('work', uploadedPaths);
             }
             photoSaveWarning = `업무는 저장되었지만 사진 저장에 실패했습니다: ${(photoError as any)?.message || '알 수 없는 오류'}`;
           }
@@ -2866,9 +2858,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
           let photoDeleteFailed = false;
           if (task.task_type === 'DAILY' && (task.photo_paths || []).length > 0) {
-            const { error: photoDeleteError } = await (supabase.storage
-              .from('daily-work-photos') as any)
-              .remove(task.photo_paths || []);
+            const { error: photoDeleteError } = await removeTaskPhotos('work', task.photo_paths || []);
             if (photoDeleteError) {
               photoDeleteFailed = true;
               console.warn('관리자 최종 확인 후 업무 사진 삭제 실패:', task.id, photoDeleteError.message);
@@ -2895,8 +2885,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           } else if (safetyRows && safetyRows.length > 0) {
             const safetyPhotoPaths = safetyRows.flatMap((row: any) => Array.isArray(row.photo_paths) ? row.photo_paths : []);
             if (safetyPhotoPaths.length > 0) {
-              const { error: safetyPhotoDeleteError } = await (supabase.storage
-                .from('daily-work-safety-photos') as any).remove(safetyPhotoPaths);
+              const { error: safetyPhotoDeleteError } = await removeTaskPhotos('safety', safetyPhotoPaths);
               if (safetyPhotoDeleteError) {
                 safetyCleanupFailed = true;
                 console.warn('관리자 최종 확인 후 안전 확인 사진 삭제 실패:', task.id, safetyPhotoDeleteError.message);
@@ -4911,14 +4900,7 @@ const canChangeStatus =
                     const uploadedPaths: string[] = [];
                     let saveStage = '사진 업로드';
                     try {
-                      for (const photo of statusSafetyPhotoFiles) {
-                        const storagePath = `${task.id}/${String(currentUser.id)}/${crypto.randomUUID()}.jpg`;
-                        const { error: uploadError } = await supabase.storage
-                          .from('daily-work-safety-photos')
-                          .upload(storagePath, photo, { contentType: 'image/jpeg', upsert: false });
-                        if (uploadError) throw uploadError;
-                        uploadedPaths.push(storagePath);
-                      }
+                      await uploadTaskPhotos('safety', task.id, statusSafetyPhotoFiles, uploadedPaths);
                       saveStage = '안전 확인 내역 저장';
                       const { data: savedSafety, error } = await supabase.from('task_safety_confirmations').insert({
                         task_id: task.id,
@@ -4952,7 +4934,7 @@ const canChangeStatus =
                       }
                     } catch (saveError: any) {
                       if (uploadedPaths.length > 0) {
-                        await (supabase.storage.from('daily-work-safety-photos') as any).remove(uploadedPaths);
+                        await removeTaskPhotos('safety', uploadedPaths);
                       }
                       showCustomAlert(
                         '안전 확인 저장 실패',
