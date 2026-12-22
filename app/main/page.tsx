@@ -295,8 +295,8 @@ useEffect(() => {
   const lastNoticeCheckRef = useRef(0);
   // 공지 게시판(NoticeBoard)과 같은 저장 키를 사용합니다. (여기서 숨기거나 읽으면 게시판에서도 동일하게 반영)
   const checkUnreadNotices = useCallback(async (userKey: string, force = false) => {
-    // 화면 복귀가 잦아도 5분 안에는 다시 조회하지 않습니다. (공지가 실시간으로 바뀌면 즉시 다시 조회)
-    if (!force && Date.now() - lastNoticeCheckRef.current < 5 * 60 * 1000) return;
+    // 화면 복귀가 잦아도 15분 안에는 다시 조회하지 않습니다. (공지가 실시간으로 바뀌면 즉시 다시 조회)
+    if (!force && Date.now() - lastNoticeCheckRef.current < 15 * 60 * 1000) return;
     lastNoticeCheckRef.current = Date.now();
     try {
       const { data, error } = await supabase
@@ -372,8 +372,11 @@ useEffect(() => {
   };
 
   // 로그인한 사용자가 기숙사 현황에 등록되어 있는지 확인하는 함수 (Supabase 호출 최소화)
+  // 계정 메뉴의 '공과금 납입' 표시에만 쓰이므로, 계정 메뉴를 처음 열 때 한 번만 조회합니다.
+  const dormitoryCheckedForRef = useRef('');
   const checkDormitoryMembership = useCallback(async (userId: string) => {
-    if (!userId) return;
+    if (!userId || dormitoryCheckedForRef.current === userId) return;
+    dormitoryCheckedForRef.current = userId;
     try {
       const { data, error } = await supabase
         .from('dormitory_records')
@@ -381,12 +384,10 @@ useEffect(() => {
         .eq('user_id', userId)
         .maybeSingle();
 
-      if (!error && data) {
-        setIsDormitoryUser(true);
-      } else {
-        setIsDormitoryUser(false);
-      }
+      if (error) throw error;
+      setIsDormitoryUser(Boolean(data));
     } catch (err) {
+      dormitoryCheckedForRef.current = ''; // 실패하면 다음에 메뉴를 열 때 다시 조회
       console.error('기숙사 멤버십 확인 실패:', err);
       setIsDormitoryUser(false);
     }
@@ -576,7 +577,6 @@ if (!targetUser) {
         if (loginIsAdmin) setNoticeGateDone(true);
         if (loginIsAdmin) await checkUnreadNotices(String(userKey));
         else await loadLoginNotice(String(userKey));
-        await checkDormitoryMembership(String(targetUser.id));
 
       } catch (e) {
         console.error('세션 및 인증 초기화 실패:', e);
@@ -586,7 +586,11 @@ if (!targetUser) {
     };
 
     initAuthAndData();
-  }, [router, checkUnreadNotices, loadLoginNotice, checkDormitoryMembership]);
+  }, [router, checkUnreadNotices, loadLoginNotice]);
+
+  useEffect(() => {
+    if (accountMenuOpen && currentUser?.id) void checkDormitoryMembership(String(currentUser.id));
+  }, [accountMenuOpen, currentUser?.id, checkDormitoryMembership]);
 
   useEffect(() => {
     if (!currentUser) return;

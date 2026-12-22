@@ -76,6 +76,11 @@ const shiftDate = (base: string, days: number) => {
 const PAST_TASK_DAYS = 3;
 const TASK_COLUMNS = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, photo_paths, completion_pending_review';
 
+// 다른 메뉴에 갔다가 돌아올 때 3분 안에는 받아둔 업무를 다시 사용합니다.
+// 메모리에만 두므로 앱을 새로 열면 항상 새로 조회하고, 저장을 시작하면 바로 무효화합니다.
+const TASK_CACHE_MS = 3 * 60 * 1000;
+const taskCache: { key: string; at: number; tasks: EmployeeTask[] } = { key: '', at: 0, tasks: [] };
+
 const normalizeTaskDate = (value?: string | null) => String(value || '').slice(0, 10);
 
 const normalizeNames = (value: unknown): string[] => {
@@ -234,6 +239,9 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       // 범위 내 업무를 한 번만 받아두고, 내 업무/전체 업무/지난 업무는 화면에서 필터링합니다.
       // 주간 업무 등은 아래 화면 필터에서 제외하며, 야간 자율업무는 작성자 본인에게만 표시합니다.
       setTasks(formatted);
+      taskCache.key = `${currentUser.id}:${today}`;
+      taskCache.at = Date.now();
+      taskCache.tasks = formatted;
     } catch (error: any) {
       setLoadError(error?.message || '업무를 불러오지 못했습니다.');
     } finally {
@@ -242,8 +250,17 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
   }, [currentUser?.id, userName, normalizedUserName, today, tomorrow]);
 
   useEffect(() => {
+    if (currentUser?.id && taskCache.key === `${currentUser.id}:${today}` && Date.now() - taskCache.at < TASK_CACHE_MS) {
+      setTasks(taskCache.tasks);
+      setIsLoading(false);
+      return;
+    }
     void fetchTasks();
-  }, [fetchTasks]);
+  }, [fetchTasks, currentUser?.id, today]);
+
+  useEffect(() => {
+    if (saving) taskCache.at = 0;
+  }, [saving]);
 
   // 전화번호는 '전화 연결'을 처음 누를 때 한 번만 조회합니다 (화면 진입 시 호출 없음).
   const loadEmployeeContacts = async (): Promise<EmployeeContact[]> => {
