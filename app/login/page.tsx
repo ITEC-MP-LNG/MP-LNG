@@ -54,6 +54,14 @@ export default function LoginPage() {
   };
 
 
+  // 비밀번호 칸에서 Caps Lock 상태를 확인합니다. (물리 키보드 기준, 키를 누르거나 칸을 클릭할 때 판별)
+  const [capsLockOn, setCapsLockOn] = useState(false);
+  const checkCapsLock = (e: React.KeyboardEvent<HTMLInputElement> | React.PointerEvent<HTMLInputElement>) => {
+    // 자동완성 등 일부 이벤트에는 getModifierState가 없습니다.
+    if (typeof e.nativeEvent.getModifierState !== 'function') return;
+    setCapsLockOn(e.nativeEvent.getModifierState('CapsLock'));
+  };
+
   // 숨겨진 로그인 현황: 모달을 열 때만 직원 목록을 1회 조회
   const fetchLoginStats = async () => {
     setStatsLoading(true);
@@ -252,6 +260,10 @@ const handleLogin = async (e: React.FormEvent) => {
                 minLength={8}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
+                onKeyDown={checkCapsLock}
+                onKeyUp={checkCapsLock}
+                onPointerDown={checkCapsLock}
+                onBlur={() => setCapsLockOn(false)}
                 className="block w-full rounded-lg border border-white/80 bg-white/45 px-3 py-2 text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden focus:ring-1 focus:ring-[#243B5A]"
                 placeholder="새 비밀번호를 입력하세요"
               />
@@ -266,9 +278,18 @@ const handleLogin = async (e: React.FormEvent) => {
                 minLength={8}
                 value={confirmNewPassword}
                 onChange={(e) => setConfirmNewPassword(e.target.value)}
+                onKeyDown={checkCapsLock}
+                onKeyUp={checkCapsLock}
+                onPointerDown={checkCapsLock}
+                onBlur={() => setCapsLockOn(false)}
                 className="block w-full rounded-lg border border-white/80 bg-white/45 px-3 py-2 text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden focus:ring-1 focus:ring-[#243B5A]"
                 placeholder="새 비밀번호를 다시 입력하세요"
               />
+              {capsLockOn && (
+                <p role="status" className="mt-1.5 text-[11px] font-semibold text-amber-700">
+                  Caps Lock이 켜져 있습니다. 비밀번호가 대문자로 입력될 수 있습니다.
+                </p>
+              )}
             </div>
             <button
               type="submit"
@@ -320,6 +341,10 @@ const handleLogin = async (e: React.FormEvent) => {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onKeyDown={checkCapsLock}
+                  onKeyUp={checkCapsLock}
+                  onPointerDown={checkCapsLock}
+                  onBlur={() => setCapsLockOn(false)}
                   className="block w-full pl-9 pr-10 py-2 bg-white/45 border border-white/80 rounded-lg text-xs text-[#1F2937] placeholder-[#64748B]/60 focus:bg-white/85 focus:border-[#243B5A] focus:ring-1 focus:ring-[#243B5A] focus:outline-hidden transition font-medium"
                   placeholder="비밀번호를 입력하세요"
                 />
@@ -336,6 +361,11 @@ const handleLogin = async (e: React.FormEvent) => {
                   )}
                 </button>
               </div>
+              {capsLockOn && (
+                <p role="status" className="mt-1.5 text-[11px] font-semibold text-amber-700">
+                  Caps Lock이 켜져 있습니다. 비밀번호가 대문자로 입력될 수 있습니다.
+                </p>
+              )}
             </div>
           </div>
 

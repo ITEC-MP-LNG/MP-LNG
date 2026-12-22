@@ -29,6 +29,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
 import CertManagement from './cert';
@@ -1055,23 +1056,34 @@ export default function HRManagement({
   const [confirmDormitoryRow, setConfirmDormitoryRow] = useState<any | null>(null);
 
   const deleteDormitoryRecord = async (row: any) => {
-    if (!canEditDormitoryRecord(row)) { showNotice('본인 정보 또는 관리자만 삭제할 수 있습니다.', 'warning'); return; }
+    if (!canManageDormitories) { showNotice('관리자만 삭제할 수 있습니다.', 'warning'); return; }
     setConfirmDormitoryRow(row);
   };
 
+  // 삭제는 서버에서 관리자 여부를 확인한 뒤 처리합니다. (DB에서 직접 삭제는 차단됨)
+  const requestDormitoryDelete = async (ids: string[]) => {
+    const response = await fetch('/api/dormitory/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ ids }),
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.success) throw new Error(result?.error || '서버에서 삭제하지 못했습니다.');
+  };
+
   const handleConfirmDeleteDormitory = async () => {
-    if (!confirmDormitoryRow) return;
+    if (!confirmDormitoryRow || !canManageDormitories) return;
     const row = confirmDormitoryRow;
     setConfirmDormitoryRow(null);
     try {
-      const { error } = await supabase.from('dormitory_records').delete().eq('id', row.id);
-      if (error) throw error;
+      await requestDormitoryDelete([String(row.id)]);
       setDormitoryRows((prev) => prev.filter((item: any) => String(item.id) !== String(row.id)));
       setSelectedDormitoryIds((prev) => prev.filter((id) => String(id) !== String(row.id)));
       showNotice('기숙사 현황을 삭제했습니다.', 'success');
     } catch (error: any) {
       console.error('기숙사 현황 삭제 실패:', error?.message || error);
-      showNotice('기숙사 현황 삭제에 실패했습니다.', 'error');
+      showNotice(`기숙사 현황 삭제에 실패했습니다: ${error?.message || '알 수 없는 오류'}`, 'error');
     }
   };
 
@@ -1239,17 +1251,14 @@ export default function HRManagement({
   };
 
   const deleteSelectedDormitoryRows = () => {
+    if (!canManageDormitories) { showNotice('관리자만 삭제할 수 있습니다.', 'warning'); return; }
     const ids = selectedDormitoryIds.filter((id) => filteredDormitoryRows.some((row) => String(row.id) === id));
     if (!ids.length) { showNotice('삭제할 현황을 선택해주세요.', 'warning'); return; }
-    if (!canManageDormitories && ids.some((id) => !canEditDormitoryRecord(filteredDormitoryRows.find((row) => String(row.id) === id)))) {
-      showNotice('삭제 권한이 없는 항목이 포함되어 있습니다.', 'warning'); return;
-    }
     appDialog.confirm('기숙사 현황 삭제', `선택한 ${ids.length}건의 기숙사 현황을 삭제하시겠습니까?\n삭제한 데이터는 복구할 수 없습니다.`, () => { void doDeleteSelectedDormitoryRows(ids); }, { confirmLabel: '삭제' });
   };
   const doDeleteSelectedDormitoryRows = async (ids: string[]) => {
     try {
-      const { error } = await supabase.from('dormitory_records').delete().in('id', ids);
-      if (error) throw error;
+      await requestDormitoryDelete(ids);
       setDormitoryRows((prev) => prev.filter((row: any) => !ids.some((id) => String(id) === String(row.id))));
       setSelectedDormitoryIds([]);
       showNotice(`${ids.length}건의 기숙사 현황을 삭제했습니다.`, 'success');
@@ -1562,12 +1571,7 @@ export default function HRManagement({
     setConfirmUser(null);
 
     try {
-      const { error } = await supabase
-        .from('app_users')
-        .delete()
-        .eq('id', user.id);
-
-      if (error) throw error;
+      await callHrUsersApi({ action: 'delete', id: String(user.id) });
 
       setUsers(prev => prev.filter(item => item.id !== user.id));
       showNotice(`${user.name} 님의 정보가 성공적으로 삭제되었습니다.`, 'success');
@@ -1727,11 +1731,7 @@ export default function HRManagement({
 );
 
         if (Object.keys(changedPayload).length > 0) {
-          const { error } = await supabase
-            .from('app_users')
-            .update(changedPayload)
-            .eq('id', selectedUser.id);
-          if (error) throw error;
+          await callHrUsersApi({ action: 'update', id: String(selectedUser.id), changes: changedPayload });
         }
 
         if (photoFile) {
@@ -1739,11 +1739,7 @@ export default function HRManagement({
             const targetUserId = formData.inputId.trim();
 const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
 
-const { error: photoUpdateError } = await supabase
-  .from('app_users')
-  .update({ photo_url: photoUrl })
-  .eq('id', targetUserId);
-            if (photoUpdateError) throw photoUpdateError;
+            await callHrUsersApi({ action: 'update', id: targetUserId, changes: { photo_url: photoUrl } });
             savedPhotoUrl = photoUrl;
           } catch (photoError: any) {
             console.error('사진 업로드 실패:', photoError);
@@ -1758,47 +1754,18 @@ const { error: photoUpdateError } = await supabase
           return;
         }
 
-        const { error } = await supabase.from('app_users').insert([
-          {
-            ...payload,
-            // 현재 로그인 방식과의 호환을 위해 신규 계정의 초기 비밀번호 값은
-            // 로그인 보안 전환 단계에서 해시로 이전할 때까지 기존 방식으로 유지합니다.
-            password: birthDateDigits,
-            birth_date: birthDateForDb,
-            role: canAssignRoles ? (formData.role || 'USER') : 'USER',
-          },
-        ]);
-
-        if (error) throw error;
-
-        // 신규 계정은 등록 직후 서버에서 임시 비밀번호를 발급하고 해시로 저장합니다.
-        // 발급에 실패하더라도 기존 계정 등록 및 인사정보 저장은 유지합니다.
-        try {
-          const resetResponse = await fetch('/api/auth/admin-reset-password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({ targetUserId: formData.inputId.trim() }),
-          });
-          const resetResult = await resetResponse.json();
-          if (resetResponse.ok && resetResult.success && resetResult.temporaryPassword) {
-            newlyIssuedPassword = String(resetResult.temporaryPassword);
-          } else {
-            console.warn('신규 계정 임시 비밀번호 발급 실패:', resetResult.error || '발급 실패');
-          }
-        } catch (resetError) {
-          console.warn('신규 계정 임시 비밀번호 발급 실패:', resetError);
-        }
+        // 서버에서 계정 등록과 임시 비밀번호 발급을 함께 처리합니다. (DB에는 해시만 저장)
+        const created = await callHrUsersApi({
+          action: 'create',
+          user: { ...payload, birth_date: birthDateForDb, role: canAssignRoles ? (formData.role || 'USER') : 'USER' },
+        });
+        newlyIssuedPassword = String(created.temporaryPassword || '');
         setIssuedTempPassword(newlyIssuedPassword);
 
         if (photoFile) {
           try {
             const photoUrl = await uploadProfilePhoto(formData.inputId.trim(), photoFile);
-            const { error: photoUpdateError } = await supabase
-              .from('app_users')
-              .update({ photo_url: photoUrl })
-              .eq('id', formData.inputId.trim());
-            if (photoUpdateError) throw photoUpdateError;
+            await callHrUsersApi({ action: 'update', id: formData.inputId.trim(), changes: { photo_url: photoUrl } });
             savedPhotoUrl = photoUrl;
           } catch (photoError: any) {
             console.error('사진 업로드 실패:', photoError);
@@ -2152,8 +2119,8 @@ const { error: photoUpdateError } = await supabase
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={exportDormitoryExcel} className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs font-bold text-[#243B5A] hover:bg-[#F5F6F8]">Excel 저장</button>
-                <button type="button" onClick={() => setSelectedDormitoryIds((prev) => filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => prev.includes(String(row.id))) ? prev.filter((id) => !filteredDormitoryRows.some((row) => String(row.id) === id)) : Array.from(new Set([...prev, ...filteredDormitoryRows.map((row) => String(row.id))])))} className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs font-bold text-[#243B5A]">{filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => selectedDormitoryIds.includes(String(row.id))) ? '전체 선택 해제' : '전체 선택'}</button>
-                {selectedDormitoryIds.length > 0 && <button type="button" onClick={() => void deleteSelectedDormitoryRows()} className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-600">선택 삭제 ({selectedDormitoryIds.length})</button>}
+                {canManageDormitories && <button type="button" onClick={() => setSelectedDormitoryIds((prev) => filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => prev.includes(String(row.id))) ? prev.filter((id) => !filteredDormitoryRows.some((row) => String(row.id) === id)) : Array.from(new Set([...prev, ...filteredDormitoryRows.map((row) => String(row.id))])))} className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs font-bold text-[#243B5A]">{filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => selectedDormitoryIds.includes(String(row.id))) ? '전체 선택 해제' : '전체 선택'}</button>}
+                {canManageDormitories && selectedDormitoryIds.length > 0 && <button type="button" onClick={() => void deleteSelectedDormitoryRows()} className="rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-600">선택 삭제 ({selectedDormitoryIds.length})</button>}
                 <button type="button" onClick={() => openDormitoryEditor()} className="rounded-lg bg-[#243B5A] px-3 py-2 text-xs font-bold text-white hover:bg-[#1d3049]">현황 등록</button>
               </div>
             </div>
@@ -2191,13 +2158,13 @@ const { error: photoUpdateError } = await supabase
                   const feeEditor = (id: string) => users.find((u) => String(u.id) === String(id))?.name || (String(currentUser?.id || '') === String(id || '') ? currentUser?.name : '') || '확인 필요';
                   return <article key={row.id} className="rounded-xl border border-[#E2E5E9] bg-white p-3 shadow-xs">
                     <div className="flex items-start justify-between gap-2 border-b border-[#E2E5E9] pb-2">
-                      <div className="flex min-w-0 items-start gap-2"><input type="checkbox" aria-label="기숙사 현황 선택" checked={selectedDormitoryIds.includes(String(row.id))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? [...prev, String(row.id)] : prev.filter((id) => id !== String(row.id)))} className="mt-1" /><div className="min-w-0"><div className="text-sm font-extrabold text-[#243B5A]">{person?.name || row.user_id}</div><div className="mt-1 text-xs text-[#64748B]">{row.dormitory_name || '-'} · {row.room || '호실 미입력'}</div></div></div>
+                      <div className="flex min-w-0 items-start gap-2">{canManageDormitories && <input type="checkbox" aria-label="기숙사 현황 선택" checked={selectedDormitoryIds.includes(String(row.id))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? [...prev, String(row.id)] : prev.filter((id) => id !== String(row.id)))} className="mt-1" />}<div className="min-w-0"><div className="text-sm font-extrabold text-[#243B5A]">{person?.name || row.user_id}</div><div className="mt-1 text-xs text-[#64748B]">{row.dormitory_name || '-'} · {row.room || '호실 미입력'}</div></div></div>
                       <div className="flex shrink-0 gap-1">
                         {canEditDormitoryRecord(row) && (
                           <>
                             <button type="button" onClick={() => openUtilityEditor(row)} className="rounded-md border border-emerald-200 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50">공과금</button>
                             <button type="button" onClick={() => openDormitoryEditor(row)} className="rounded-md border border-[#CBD5E1] px-2 py-1 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8]">수정</button>
-                            <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50">삭제</button>
+                            {canManageDormitories && <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50">삭제</button>}
                           </>
                         )}
                       </div>
@@ -2216,7 +2183,7 @@ const { error: photoUpdateError } = await supabase
                 <table className="w-full border-collapse text-center text-xs">
                   <thead className="bg-[#F5F6F8] text-[#243B5A]">
                     <tr>
-                      <th rowSpan={2} className="border border-[#CBD5E1] p-2"><input type="checkbox" aria-label="전체 선택" checked={filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => selectedDormitoryIds.includes(String(row.id)))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? Array.from(new Set([...prev, ...filteredDormitoryRows.map((row) => String(row.id))])) : prev.filter((id) => !filteredDormitoryRows.some((row) => String(row.id) === id)))} /></th>
+                      <th rowSpan={2} className="border border-[#CBD5E1] p-2">{canManageDormitories && <input type="checkbox" aria-label="전체 선택" checked={filteredDormitoryRows.length > 0 && filteredDormitoryRows.every((row) => selectedDormitoryIds.includes(String(row.id)))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? Array.from(new Set([...prev, ...filteredDormitoryRows.map((row) => String(row.id))])) : prev.filter((id) => !filteredDormitoryRows.some((row) => String(row.id) === id)))} />}</th>
                       <th rowSpan={2} className="border border-[#CBD5E1] p-2">기숙사명</th>
                       <th rowSpan={2} className="border border-[#CBD5E1] p-2">호실</th>
                       <th rowSpan={2} className="border border-[#CBD5E1] p-2">성명</th>
@@ -2315,7 +2282,7 @@ const { error: photoUpdateError } = await supabase
                         return (
                           <tr key={row.id} className="hover:bg-blue-50/40">
                             <td className="border border-[#E2E5E9] p-2">
-                              <input type="checkbox" aria-label={`${person?.name || row.user_id} 선택`} checked={selectedDormitoryIds.includes(String(row.id))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? [...prev, String(row.id)] : prev.filter((id) => id !== String(row.id)))} />
+                              {canManageDormitories && <input type="checkbox" aria-label={`${person?.name || row.user_id} 선택`} checked={selectedDormitoryIds.includes(String(row.id))} onChange={(e) => setSelectedDormitoryIds((prev) => e.target.checked ? [...prev, String(row.id)] : prev.filter((id) => id !== String(row.id)))} />}
                             </td>
                             {dSpan > 0 && (
                               <td rowSpan={dSpan} className="border border-[#E2E5E9] p-2 font-semibold bg-white align-middle">
@@ -2368,7 +2335,7 @@ const { error: photoUpdateError } = await supabase
                                   <>
                                     <button type="button" onClick={() => openUtilityEditor(row)} className="rounded-md border border-emerald-200 px-2 py-1 font-bold text-emerald-700 hover:bg-emerald-50">공과금</button>
                                     <button type="button" onClick={() => openDormitoryEditor(row)} className="rounded-md border border-[#CBD5E1] px-2 py-1 font-bold text-[#243B5A] hover:bg-[#F5F6F8]">수정</button>
-                                    <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 font-bold text-red-600 hover:bg-red-50">삭제</button>
+                                    {canManageDormitories && <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 font-bold text-red-600 hover:bg-red-50">삭제</button>}
                                   </>
                                 )}
                               </div>
@@ -3420,10 +3387,7 @@ const { error: photoUpdateError } = await supabase
                       .from('hr_department_options')
                       .insert({ name: partName });
                     if (partInsertError) throw partInsertError;
-                    for (const user of targets) {
-                      const { error } = await supabase.from('app_users').update({ department: partName }).eq('id', user.id);
-                      if (error) throw error;
-                    }
+                    if (targets.length) await callHrUsersApi({ action: 'set-department', ids: targets.map(user => String(user.id)), department: partName });
                     setUsers(prev => prev.map(user => targets.some(target => target.id === user.id) ? { ...user, department: partName } : user));
                     setManagedPartNames(prev => Array.from(new Set([...prev, partName])).sort((a, b) => a.localeCompare(b, 'ko')));
                     setNewPartName('');
@@ -3476,7 +3440,7 @@ const { error: photoUpdateError } = await supabase
                   .eq('name', oldName);
                 if (partRenameError) throw partRenameError;
                 const members = users.filter(user => (user.department || '') === oldName);
-                for (const user of members) { const { error } = await supabase.from('app_users').update({ department: nextName }).eq('id', user.id); if (error) throw error; }
+                if (members.length) await callHrUsersApi({ action: 'set-department', ids: members.map(user => String(user.id)), department: nextName });
                 setUsers(prev => prev.map(user => user.department === oldName ? { ...user, department: nextName } : user));
                 setManagedPartNames(prev => prev.map(name => name === oldName ? nextName : name).sort((a, b) => a.localeCompare(b, 'ko')));
                 setSelectedSubCategory('ALL'); setPartEditTarget(null); showNotice(`'${oldName}' 파트명이 '${nextName}'(으)로 수정되었습니다.`, 'success');
@@ -3499,7 +3463,7 @@ const { error: photoUpdateError } = await supabase
               const part = partDeleteTarget;
               try {
                 const members = users.filter(user => (user.department || '') === part);
-                for (const user of members) { const { error } = await supabase.from('app_users').update({ department: null }).eq('id', user.id); if (error) throw error; }
+                if (members.length) await callHrUsersApi({ action: 'set-department', ids: members.map(user => String(user.id)), department: null });
                 const { error: partDeleteError } = await supabase
                   .from('hr_department_options')
                   .delete()

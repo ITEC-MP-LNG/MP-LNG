@@ -244,6 +244,26 @@ const downloadFilesAsZip = async (files: { url: string; name: string }[], zipFil
 const TASK_WINDOW_DAYS = 14;
 // 화면 복귀 시 인원/휴무 정보를 다시 조회하는 최소 간격
 const APP_USERS_REFRESH_MS = 5 * 60 * 1000;
+
+// 거의 바뀌지 않는 CABIN 호선·팀 목록은 기기에 1시간 보관합니다.
+// 이 기기에서 추가/수정/삭제하면 바로 다시 조회합니다.
+const LIST_CACHE_MS = 60 * 60 * 1000;
+const readListCache = (key: string): any[] | null => {
+  try {
+    const cached = JSON.parse(localStorage.getItem(key) || 'null');
+    const age = Date.now() - Number(cached?.at);
+    return Array.isArray(cached?.rows) && age >= 0 && age < LIST_CACHE_MS ? cached.rows : null;
+  } catch {
+    return null;
+  }
+};
+const writeListCache = (key: string, rows: any[]) => {
+  try {
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), rows }));
+  } catch {
+    // 저장소를 쓸 수 없으면 기존처럼 매번 조회합니다.
+  }
+};
 const TASK_SELECT = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, created_at, updated_at, completed_by_id, completed_by_name, completed_at, completion_pending_review, photo_paths, require_all_assignees_consent, qr_scan_enabled, latitude, longitude, qr_scanned_at, qr_scanned_by';
 const TASK_COLUMNS = TASK_SELECT.split(',').map(col => col.trim()); // 휴지통 보관용 컬럼 목록
 
@@ -1286,10 +1306,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
   }, []);
 
-  const fetchVessels = useCallback(async () => {
+  const fetchVessels = useCallback(async (useCache = false) => {
     try {
-      const { data, error } = await supabase.from('cabin_vessels').select('id, name, created_at').order('created_at', { ascending: true });
-      if (error) throw error;
+      let data = useCache ? readListCache('cache_cabin_vessels') : null;
+      if (!data) {
+        const result = await supabase.from('cabin_vessels').select('id, name, created_at').order('created_at', { ascending: true });
+        if (result.error) throw result.error;
+        data = result.data;
+        if (data) writeListCache('cache_cabin_vessels', data);
+      }
       if (data) {
         setVessels(data);
         if (data.length > 0) {
@@ -1301,10 +1326,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
   }, []);
 
-  const fetchTeams = useCallback(async () => {
+  const fetchTeams = useCallback(async (useCache = false) => {
     try {
-      const { data, error } = await supabase.from('preset_teams').select('id, name, department, members, created_at').order('created_at', { ascending: true });
-      if (error) throw error;
+      let data = useCache ? readListCache('cache_preset_teams') : null;
+      if (!data) {
+        const result = await supabase.from('preset_teams').select('id, name, department, members, created_at').order('created_at', { ascending: true });
+        if (result.error) throw result.error;
+        data = result.data;
+        if (data) writeListCache('cache_preset_teams', data);
+      }
       if (data) {
         setPresetTeams(data);
       }
@@ -1594,8 +1624,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   useEffect(() => {
     fetchAppUsers();
-    fetchVessels();
-    fetchTeams();
+    fetchVessels(true);
+    fetchTeams(true);
   }, [fetchAppUsers, fetchVessels, fetchTeams]);
 
   useEffect(() => {

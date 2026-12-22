@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 
 import { supabase } from '@/lib/supabase';
+import { callHrUsersApi } from '@/lib/hrUsersApi';
 import {
   AppUser,
   InventoryItem,
@@ -295,7 +296,7 @@ useEffect(() => {
   const lastNoticeCheckRef = useRef(0);
   // 공지 게시판(NoticeBoard)과 같은 저장 키를 사용합니다. (여기서 숨기거나 읽으면 게시판에서도 동일하게 반영)
   const checkUnreadNotices = useCallback(async (userKey: string, force = false) => {
-    // 화면 복귀가 잦아도 5분 안에는 다시 조회하지 않습니다. (공지가 실시간으로 바뀌면 즉시 다시 조회)
+    // 화면 복귀가 잦아도 5분 안에는 다시 조회하지 않습니다.
     if (!force && Date.now() - lastNoticeCheckRef.current < 5 * 60 * 1000) return;
     lastNoticeCheckRef.current = Date.now();
     try {
@@ -372,8 +373,11 @@ useEffect(() => {
   };
 
   // 로그인한 사용자가 기숙사 현황에 등록되어 있는지 확인하는 함수 (Supabase 호출 최소화)
+  // 계정 메뉴의 '공과금 납입' 표시에만 쓰이므로, 계정 메뉴를 처음 열 때 한 번만 조회합니다.
+  const dormitoryCheckedForRef = useRef('');
   const checkDormitoryMembership = useCallback(async (userId: string) => {
-    if (!userId) return;
+    if (!userId || dormitoryCheckedForRef.current === userId) return;
+    dormitoryCheckedForRef.current = userId;
     try {
       const { data, error } = await supabase
         .from('dormitory_records')
@@ -381,12 +385,10 @@ useEffect(() => {
         .eq('user_id', userId)
         .maybeSingle();
 
-      if (!error && data) {
-        setIsDormitoryUser(true);
-      } else {
-        setIsDormitoryUser(false);
-      }
+      if (error) throw error;
+      setIsDormitoryUser(Boolean(data));
     } catch (err) {
+      dormitoryCheckedForRef.current = ''; // 실패하면 다음에 메뉴를 열 때 다시 조회
       console.error('기숙사 멤버십 확인 실패:', err);
       setIsDormitoryUser(false);
     }
@@ -576,7 +578,6 @@ if (!targetUser) {
         if (loginIsAdmin) setNoticeGateDone(true);
         if (loginIsAdmin) await checkUnreadNotices(String(userKey));
         else await loadLoginNotice(String(userKey));
-        await checkDormitoryMembership(String(targetUser.id));
 
       } catch (e) {
         console.error('세션 및 인증 초기화 실패:', e);
@@ -586,7 +587,11 @@ if (!targetUser) {
     };
 
     initAuthAndData();
-  }, [router, checkUnreadNotices, loadLoginNotice, checkDormitoryMembership]);
+  }, [router, checkUnreadNotices, loadLoginNotice]);
+
+  useEffect(() => {
+    if (accountMenuOpen && currentUser?.id) void checkDormitoryMembership(String(currentUser.id));
+  }, [accountMenuOpen, currentUser?.id, checkDormitoryMembership]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -841,26 +846,7 @@ if (!targetUser) {
     }
 
     try {
-      let updateQuery = supabase
-        .from('app_users')
-        .update({ work_status: status })
-        .eq('id', currentUser.id);
-
-      const { data, error } = await updateQuery.select('id, work_status').maybeSingle();
-      if (error) throw error;
-
-      if (!data && currentUser.email) {
-        const retry = await supabase
-          .from('app_users')
-          .update({ work_status: status })
-          .eq('email', currentUser.email)
-          .select('id, work_status')
-          .maybeSingle();
-        if (retry.error) throw retry.error;
-        if (!retry.data) {
-          throw new Error('업데이트된 구성원 행을 찾을 수 없습니다.');
-        }
-      }
+      await callHrUsersApi({ action: 'update', id: String(currentUser.id), changes: { work_status: status } });
 
       setCurrentUser((prev) => {
         if (!prev) return prev;
@@ -871,7 +857,7 @@ if (!targetUser) {
       setAccountMenuOpen(false);
     } catch (error: any) {
       console.error('근무 상태 변경 실패:', error?.message || error);
-      appDialog.alert('근무 상태 저장 실패', `근무 상태를 저장하지 못했습니다.\n${error?.message || 'app_users 권한 및 work_status 컬럼을 확인해주세요.'}`);
+      appDialog.alert('근무 상태 저장 실패', `근무 상태를 저장하지 못했습니다.\n${error?.message || '잠시 후 다시 시도해주세요.'}`);
     }
   };
 
