@@ -28,13 +28,19 @@ const tkNo = (t: LeakTank) => (t === 'DF' ? 'DF' : Number(t.slice(2)));
 const numOrText = (v: string) => (/^\d+$/.test(v) ? Number(v) : v);
 const wallText = (w: string) => (w ? `${w} wall` : '');
 
+// ── 인쇄 설정 (A4) ──
+const PAPER_A4 = 9;
+const MARGINS = { left: 0.4, right: 0.4, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 };
+
 function listSheet(
   wb: ExcelJSType.Workbook,
   name: string,
   rows: LeakRecord[],
   opts: { extraHeader?: string; extra?: (r: LeakRecord) => string; highlight?: boolean; df?: boolean },
 ) {
-  const ws = wb.addWorksheet(name);
+  const ws = wb.addWorksheet(name, {
+    pageSetup: { paperSize: PAPER_A4, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, horizontalCentered: true, margins: MARGINS, printTitlesRow: '1:2' },
+  });
   ws.getColumn(1).width = 4.4;
   [2, 3, 4, 5, 6, 7].forEach((c) => (ws.getColumn(c).width = 10));
   ws.getColumn(8).width = 14;
@@ -136,7 +142,9 @@ async function renderMapPng(mapId: keyof typeof LEAK_MAPS, rows: LeakRecord[]): 
 }
 
 async function mapSheet(wb: ExcelJSType.Workbook, name: string, mapId: keyof typeof LEAK_MAPS, rows: LeakRecord[]) {
-  const ws = wb.addWorksheet(name);
+  const ws = wb.addWorksheet(name, {
+    pageSetup: { paperSize: PAPER_A4, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 1, horizontalCentered: true, margins: MARGINS },
+  });
   ws.mergeCells('A1:R2');
   const t = ws.getCell('A1');
   t.value = `LEAK POINT LOCATION (${name})`;
@@ -187,7 +195,11 @@ function placePhoto(ws: ExcelJSType.Worksheet, imageId: number, col: number, row
 }
 
 async function photoSheet(wb: ExcelJSType.Workbook, name: string, title: string, rows: LeakRecord[]) {
-  const ws = wb.addWorksheet(name);
+  // 한 줄(3묶음)의 너비는 약 712px, A4 세로의 인쇄 너비는 약 717px라 90%면 여유 있게 들어갑니다.
+  // '한 페이지에 맞춤'을 쓰면 엑셀이 페이지 나누기를 무시해 사진이 두 장에 걸치므로 배율을 직접 지정합니다.
+  const ws = wb.addWorksheet(name, {
+    pageSetup: { paperSize: PAPER_A4, orientation: 'portrait', scale: 90, horizontalCentered: true, margins: MARGINS, printTitlesRow: '1:4' },
+  });
   for (let g = 0; g < 3; g += 1) {
     const base = g * 5;
     ws.getColumn(base + 1).width = 6;
@@ -220,6 +232,8 @@ async function photoSheet(wb: ExcelJSType.Workbook, name: string, title: string,
     });
     for (let rr = top; rr <= top + 18; rr += 1) ws.getRow(rr).height = PHOTO_ROW_PT;
     ws.getRow(top + 19).height = 3;
+    // 한 장에 두 줄(6건)씩 인쇄합니다.
+    if (g === 0 && band % 2 === 1 && i + 3 < rows.length) ws.getRow(top + 19).addPageBreak();
     for (const [off, text] of labels) {
       ws.mergeCells(top + off, c0, top + off + 5, c0);
       ws.mergeCells(top + off, c0 + 1, top + off + 5, c0 + 3);
