@@ -151,12 +151,47 @@ async function mapSheet(wb: ExcelJSType.Workbook, name: string, mapId: keyof typ
   }
 }
 
+// ── 사진 칸 크기 ──
+// 칸 크기를 파일에 직접 지정하고, 사진의 시작과 끝을 셀 위치에 묶습니다(PC마다 칸 크기가 조금 달라도 칸 안에 유지).
+// 너비 9는 exceljs가 기본값으로 보고 저장하지 않으므로 9.14를 씁니다.
+const EMU = 9525; // 1px
+const PHOTO_COL_WIDTH = 9.14;
+const PHOTO_COL_PX = 64; // 엑셀 화면 너비 = 너비 값 × 7px
+const PHOTO_ROW_PT = 16.5;
+const PHOTO_ROW_PX = 22;
+const PHOTO_COLS = 3;
+const PHOTO_ROWS = 6;
+const PHOTO_PAD = 3; // 테두리를 가리지 않도록 두는 여백(px)
+
+// 사진 칸(3열 × 6행) 한가운데에 비율을 유지해 넣습니다. col, row는 칸 왼쪽 위 셀(0부터)
+function placePhoto(ws: ExcelJSType.Worksheet, imageId: number, col: number, row: number, img: { w: number; h: number }) {
+  const boxW = PHOTO_COL_PX * PHOTO_COLS;
+  const boxH = PHOTO_ROW_PX * PHOTO_ROWS;
+  const k = Math.min((boxW - PHOTO_PAD * 2) / img.w, (boxH - PHOTO_PAD * 2) / img.h);
+  const w = img.w * k;
+  const h = img.h * k;
+  const left = (boxW - w) / 2;
+  const top = (boxH - h) / 2;
+  // exceljs의 소수 위치(col: 1.5 등)는 실제 칸 크기와 맞지 않아, 셀 번호와 셀 안 거리(EMU)를 직접 지정합니다.
+  const anchor = (x: number, y: number) => ({
+    nativeCol: col + Math.floor(x / PHOTO_COL_PX),
+    nativeColOff: Math.round((x % PHOTO_COL_PX) * EMU),
+    nativeRow: row + Math.floor(y / PHOTO_ROW_PX),
+    nativeRowOff: Math.round((y % PHOTO_ROW_PX) * EMU),
+  });
+  ws.addImage(imageId, {
+    tl: anchor(left, top) as unknown as ExcelJSType.Anchor,
+    br: anchor(left + w, top + h) as unknown as ExcelJSType.Anchor,
+    editAs: 'oneCell',
+  });
+}
+
 async function photoSheet(wb: ExcelJSType.Workbook, name: string, title: string, rows: LeakRecord[]) {
   const ws = wb.addWorksheet(name);
   for (let g = 0; g < 3; g += 1) {
     const base = g * 5;
     ws.getColumn(base + 1).width = 6;
-    [2, 3, 4].forEach((k) => (ws.getColumn(base + k).width = 9));
+    [2, 3, 4].forEach((k) => (ws.getColumn(base + k).width = PHOTO_COL_WIDTH));
     if (g < 2) ws.getColumn(base + 5).width = 0.75;
   }
   ws.mergeCells('A1:N4');
@@ -183,6 +218,7 @@ async function photoSheet(wb: ExcelJSType.Workbook, name: string, title: string,
       c.border = BORDER;
       c.alignment = { horizontal: 'center', vertical: 'middle' };
     });
+    for (let rr = top; rr <= top + 18; rr += 1) ws.getRow(rr).height = PHOTO_ROW_PT;
     ws.getRow(top + 19).height = 3;
     for (const [off, text] of labels) {
       ws.mergeCells(top + off, c0, top + off + 5, c0);
@@ -201,14 +237,7 @@ async function photoSheet(wb: ExcelJSType.Workbook, name: string, title: string,
       const img = await fetchImage(leakPhotoUrl(p.path));
       if (!img) continue;
       const id = wb.addImage({ buffer: img.buffer, extension: img.ext });
-      // 사진 칸: 3열(약 189px) × 6행(약 132px) 안에 비율 유지
-      const boxW = 189;
-      const boxH = 132;
-      const k = Math.min(boxW / img.w, boxH / img.h);
-      ws.addImage(id, {
-        tl: { col: c0, row: top + labels[s][0] - 1 },
-        ext: { width: Math.round(img.w * k), height: Math.round(img.h * k) },
-      });
+      placePhoto(ws, id, c0, top + labels[s][0] - 1, img);
     }
   }
 }
