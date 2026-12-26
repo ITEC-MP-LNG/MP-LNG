@@ -6,14 +6,14 @@ import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-re
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isOffCode, jobsOf, loadMyMonth, monthLabel, resolveDay,
+  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isOffCode, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
   saveMyMonth, todayKey, WEEKDAYS, weekdayOf, type Leave, type LeaveKind, type MyMonth,
 } from '@/lib/workSchedule';
 
 const LEAVES: { kind: LeaveKind; label: string }[] = [
-  { kind: '연차', label: '연차' },
-  { kind: '오전반차', label: '오전 반차' },
-  { kind: '오후반차', label: '오후 반차' },
+  { kind: '연차', label: '연차 신청' },
+  { kind: '오전반차', label: '오전 반차 신청' },
+  { kind: '오후반차', label: '오후 반차 신청' },
   { kind: '대휴', label: '대휴 신청' },
 ];
 const FRESH_MS = 10 * 60 * 1000;
@@ -61,7 +61,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
       setData(next);
       saveMyMonth(userId, next);
       onLoaded(next);
-      setNotice(!kind ? '설정을 취소했습니다.' : kind === '대휴' ? '대휴를 신청했습니다. 담당자가 확인하면 확정됩니다.' : `${day}일을 ${kind}로 저장했습니다.`);
+      setNotice(!kind ? '설정을 취소했습니다.' : `${day}일 ${kind}를 신청했습니다. 담당자가 승인하면 확정됩니다.`);
     } catch (e) {
       setNotice(e instanceof Error ? e.message : '저장에 실패했습니다.');
     } finally {
@@ -79,7 +79,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
     for (let d = 1; d <= daysInMonth(data.month); d++) {
       const leave = leaveOf(d);
       const { code } = dayOf(d);
-      cells[d] = { code, mark: leave?.status === 'pending' ? '대휴 신청' : leave?.status === 'rejected' ? '대휴 반려' : undefined };
+      cells[d] = { code, mark: leaveMark(leave) };
       if (!code) continue;
       if (isOffCode(code)) off++;
       else { work++; if (cabinOf(code)?.shift === '야간' || code === '야간') night++; }
@@ -131,8 +131,8 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                   <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(current.code)}`}>{displayCode(current.code) || '근무 없음'}</span>
                 </div>
                 {current.code !== current.base && current.base && <p className="text-[11px] text-[#64748B]">근무표: {displayCode(current.base)}</p>}
-                {leave?.status === 'pending' && <p className="text-[11px] font-semibold text-violet-700">대휴 신청 중입니다. 담당자가 확인하면 확정됩니다.</p>}
-                {leave?.status === 'rejected' && <p className="text-[11px] font-semibold text-rose-700">대휴 신청이 반려되어 근무표대로 근무합니다.</p>}
+                {leave?.status === 'pending' && <p className="text-[11px] font-semibold text-violet-700">{leave.kind} 신청 중입니다. 담당자가 승인하면 확정됩니다.</p>}
+                {leave?.status === 'rejected' && <p className="text-[11px] font-semibold text-rose-700">{leave.kind} 신청이 반려되어 근무표대로 근무합니다.</p>}
                 {jobs.length > 0 && <ul className="space-y-1 rounded-lg bg-white p-2 text-xs text-[#1F2937]">
                   {jobs.map((job, i) => <li key={i} className="flex gap-2"><span className="w-12 shrink-0 font-bold text-[#64748B]">{job.tank}</span><span>{job.text}</span></li>)}
                 </ul>}
@@ -143,7 +143,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                       return <button key={kind} type="button" disabled={busy || on} onClick={() => setLeave(kind)} className={`min-h-11 rounded-lg border text-xs font-bold transition ${on ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#1F2937] disabled:opacity-50'}`}>{label}</button>;
                     })}
                   </div>
-                  {leave && <button type="button" disabled={busy} onClick={() => setLeave(null)} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">설정 취소 (근무표대로)</button>}
+                  {leave && <button type="button" disabled={busy} onClick={() => setLeave(null)} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">{leave.status === 'approved' ? '설정 취소 (근무표대로)' : '신청 취소'}</button>}
                 </div>}
               </section>
             </>}

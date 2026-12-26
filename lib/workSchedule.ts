@@ -22,7 +22,9 @@ export type ManageMonth = {
   chart: ChartRow[];
   rows: ManageRow[];
   leaves: (Leave & { userId: string })[];
-  pending: { userId: string; date: string; name: string | null }[];
+  pending: { userId: string; date: string; kind: LeaveKind; name: string | null }[];
+  owner: boolean;
+  managers: { id: string; owner: boolean; name: string | null }[];
   aliases: Record<string, string>;
 };
 
@@ -72,6 +74,10 @@ export function resolveDay(base: string | undefined, leave?: Leave, markedOff = 
   }
   return { code: markedOff ? '휴무' : code, base: code };
 }
+
+/** 달력에 붙이는 승인 상태 */
+export const leaveMark = (leave?: Leave) =>
+  leave && leave.status !== 'approved' ? `${leave.kind.endsWith('반차') ? '반차' : leave.kind} ${leave.status === 'pending' ? '신청' : '반려'}` : undefined;
 
 export function codeStyle(code: string) {
   if (cabinOf(code)?.shift === '야간' || code === '야간') return 'bg-[#243B5A] text-white';
@@ -207,7 +213,7 @@ export async function parseScheduleFile(file: ArrayBuffer): Promise<ParsedSheet[
 }
 
 // ── 이름 → 계정 연결 ──
-export type AppPerson = { id: string; name: string };
+export type AppPerson = { id: string; name: string; admin?: boolean };
 export type MatchRow = { userId: string | null; mustChoose: boolean; candidates: AppPerson[] };
 export function matchPeople(rows: ParsedRow[], people: AppPerson[], aliases: Record<string, string>): MatchRow[] {
   const norm = (v: string) => v.replace(/\s+/g, '').toLowerCase();

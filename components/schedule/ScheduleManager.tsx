@@ -1,14 +1,14 @@
 'use client';
 
-// 인사관리 > 근무표: 업로드, 수정, 내려받기, 대휴 확인 (근무표 담당자만)
+// 인사관리 > 근무표: 업로드, 수정, 내려받기, 연차·반차·대휴 승인, 권한 관리 (근무표 담당자만)
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, Upload, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, RefreshCw, ShieldCheck, Upload, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { useAppDialog } from '@/components/AppDialog';
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, matchPeople, monthLabel, parseScheduleFile, resolveDay, todayKey,
+  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, leaveMark, matchPeople, monthLabel, parseScheduleFile, resolveDay, todayKey,
   WEEKDAYS, weekdayOf, type AppPerson, type ManageMonth, type ManageRow, type MatchRow, type ParsedSheet,
 } from '@/lib/workSchedule';
 
@@ -121,7 +121,7 @@ function EditDialog({ row, data, people, onClose, onSaved }: { row: ManageRow; d
   for (let day = 1; day <= daysInMonth(data.month); day++) {
     const leave = data.leaves.find((item) => item.userId === row.userId && item.date === dateKey(data.month, day));
     cells[day] = day in changes ? { code: changes[day] || '', mark: '수정' }
-      : { code: resolveDay(row.days[day], leave).code, mark: leave?.status === 'pending' ? '대휴 신청' : leave?.status === 'approved' ? '본인 설정' : undefined };
+      : { code: resolveDay(row.days[day], leave).code, mark: leave?.status === 'approved' ? '본인 설정' : leaveMark(leave) };
   }
   const toggle = (day: number) => setSelected((prev) => { const next = new Set(prev); if (next.has(day)) next.delete(day); else next.add(day); return next; });
   const apply = (code: string | null) => {
@@ -171,6 +171,46 @@ function EditDialog({ row, data, people, onClose, onSaved }: { row: ManageRow; d
   );
 }
 
+function ManagersDialog({ data, people, onClose, onSaved }: { data: ManageMonth; people: AppPerson[]; onClose: () => void; onSaved: () => void }) {
+  const owners = data.managers.filter((m) => m.owner);
+  const before = data.managers.filter((m) => !m.owner).map((m) => m.id);
+  const [picked, setPicked] = useState<Set<string>>(new Set(before));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const candidates = people.filter((p) => p.admin && !owners.some((m) => m.id === p.id));
+  const changed = picked.size !== before.length || before.some((id) => !picked.has(id));
+  const toggle = (id: string) => setPicked((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await callScheduleApi('set-managers', { userIds: candidates.filter((p) => picked.has(p.id)).map((p) => p.id) });
+      onSaved();
+    } catch (e) {
+      setError(messageOf(e, '저장에 실패했습니다.'));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal title="근무표 권한 관리" onClose={busy ? () => {} : onClose} footer={<>
+      <button type="button" className={subButton} disabled={busy} onClick={onClose}>닫기</button>
+      <button type="button" className={mainButton} disabled={busy || !changed} onClick={save}>{busy ? '저장 중...' : '저장'}</button>
+    </>}>
+      <p className="rounded-lg bg-[#F5F6F8] p-3 text-xs leading-relaxed text-[#1F2937]">선택한 사람은 근무표 업로드·수정·다운로드와 연차·반차·대휴 승인을 할 수 있습니다. 권한을 주고 빼는 것은 최초 담당자({owners.map((m) => m.name || m.id).join(', ')})만 할 수 있습니다.</p>
+      <div className="divide-y divide-[#E2E5E9] rounded-lg border border-[#E2E5E9]">
+        {candidates.map((p) => (
+          <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 text-xs">
+            <input type="checkbox" className="h-5 w-5 accent-[#243B5A]" checked={picked.has(p.id)} disabled={busy} onChange={() => toggle(p.id)} />
+            <b className="text-[#1F2937]">{p.name}</b><span className="text-[#64748B]">{p.id}</span>
+          </label>
+        ))}
+      </div>
+      <p className="text-[11px] text-[#64748B]">인사관리 메뉴를 쓰는 관리자 계정만 표시됩니다.</p>
+      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>}
+    </Modal>
+  );
+}
+
 export default function ScheduleManager({ people }: { people: AppPerson[] }) {
   const dialog = useAppDialog();
   const [data, setData] = useState<ManageMonth | null>(null);
@@ -180,6 +220,7 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
   const [notice, setNotice] = useState('');
   const [upload, setUpload] = useState<{ fileName: string; sheets: ParsedSheet[] } | null>(null);
   const [editing, setEditing] = useState<ManageRow | null>(null);
+  const [managersOpen, setManagersOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async (month?: string, keepDay = false) => {
@@ -239,7 +280,7 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
     setBusy(true);
     try {
       await callScheduleApi('decide', { userId: item.userId, date: item.date, approve });
-      setNotice(`${item.name || item.userId}님의 대휴를 ${approve ? '확인' : '반려'}했습니다.`);
+      setNotice(`${item.name || item.userId}님의 ${item.kind}를 ${approve ? '승인' : '반려'}했습니다.`);
     } catch (e) {
       dialog.alert('처리 실패', messageOf(e, '잠시 후 다시 시도해 주세요.'));
     }
@@ -262,6 +303,8 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
           {data && data.months.length > 0 && <div className="col-span-2 sm:w-48"><AppSelect ariaLabel="근무표 월" className={selectClass} value={data.month} onChange={(month) => load(month)} options={data.months.map((m) => ({ value: m, label: monthLabel(m) }))} /></div>}
           <button type="button" className={mainButton} disabled={busy || !data} onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> 업로드</button>
           <button type="button" className={subButton} disabled={busy || !data?.rows.length} onClick={download}><Download className="h-4 w-4" /> 다운로드</button>
+          <button type="button" className={subButton} disabled={busy} onClick={() => load(data?.month, true)}><RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /> 새로고침</button>
+          {data?.owner && <button type="button" className={subButton} disabled={busy} onClick={() => setManagersOpen(true)}><ShieldCheck className="h-4 w-4" /> 권한 관리</button>}
           <input ref={fileRef} type="file" accept=".xlsx" className="hidden" aria-label="근무표 파일" onChange={(e) => chooseFile(e.target.files?.[0])} />
         </div>
         {data?.info && <p className="break-all text-[11px] text-[#64748B]">{data.info.source} · {new Date(data.info.uploadedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} {data.info.uploadedBy || ''} 업로드</p>}
@@ -270,13 +313,13 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
       {!data && busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>근무표를 불러오는 중...</div>}
 
       {data && data.pending.length > 0 && <div className={`${panel} space-y-2`}>
-        <div className="text-xs font-bold text-violet-800">대휴 확인 대기 {data.pending.length}건</div>
+        <div className="text-xs font-bold text-violet-800">승인 대기 {data.pending.length}건</div>
         {data.pending.map((item) => (
           <div key={`${item.userId}-${item.date}`} className="flex items-center justify-between gap-2 rounded-lg bg-violet-50 p-2 text-xs">
-            <span><b>{item.name || item.userId}</b> {item.date} ({WEEKDAYS[weekdayOf(item.date)]})</span>
+            <span><b>{item.name || item.userId}</b> <span className="font-bold text-violet-800">{item.kind}</span><br />{item.date} ({WEEKDAYS[weekdayOf(item.date)]})</span>
             <span className="flex shrink-0 gap-1.5">
               <button type="button" className={subButton} disabled={busy} onClick={() => decide(item, false)}>반려</button>
-              <button type="button" className={mainButton} disabled={busy} onClick={() => decide(item, true)}>확인</button>
+              <button type="button" className={mainButton} disabled={busy} onClick={() => decide(item, true)}>승인</button>
             </span>
           </div>
         ))}
@@ -286,8 +329,8 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
 
       {data && data.rows.length > 0 && <>
         {/* 모바일: 하루씩 보는 목록 */}
-        <div className={`${panel} space-y-3 md:hidden`}>
-          <div className="flex items-center justify-between">
+        <div className={`${panel} max-h-[calc(100dvh-170px)] space-y-3 overflow-y-auto pt-0 md:hidden`}>
+          <div className="sticky top-0 z-10 -mx-3 flex items-center justify-between border-b border-[#E2E5E9] bg-white px-3 py-1">
             <button type="button" aria-label="이전 날" disabled={day <= 1} onClick={() => setDay(day - 1)} className="flex h-11 w-11 items-center justify-center rounded-lg disabled:opacity-25"><ChevronLeft className="h-5 w-5" /></button>
             <span className="text-sm font-extrabold text-[#243B5A]">{Number(data.month.slice(5))}월 {day}일 ({WEEKDAYS[weekdayOf(dateKey(data.month, day))]})</span>
             <button type="button" aria-label="다음 날" disabled={day >= total} onClick={() => setDay(day + 1)} className="flex h-11 w-11 items-center justify-center rounded-lg disabled:opacity-25"><ChevronRight className="h-5 w-5" /></button>
@@ -307,25 +350,25 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
           ))}
         </div>
 
-        {/* PC: 한 달 전체 표 */}
-        <div className={`${panel} hidden overflow-x-auto p-0 md:block`}>
-          <table className="w-full border-collapse text-center text-[10px]">
+        {/* PC: 한 달 전체 표. 표 안에서 스크롤하므로 날짜·요일과 이름이 항상 보입니다. */}
+        <div className="hidden max-h-[calc(100dvh-90px)] overflow-auto rounded-xl border border-[#E2E5E9] bg-white shadow-xs md:block">
+          <table className="w-full border-separate border-spacing-0 text-center text-[10px]">
             <thead><tr className="bg-[#F5F6F8]">
-              <th className="sticky left-0 z-10 min-w-24 border border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-left text-xs">이름</th>
+              <th className="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-left text-xs">이름</th>
               {Array.from({ length: total }, (_, i) => {
                 const week = weekdayOf(dateKey(data.month, i + 1));
-                return <th key={i} className={`min-w-10 border border-[#E2E5E9] p-1 ${week === 0 ? 'text-rose-600' : week === 6 ? 'text-blue-600' : ''}`}>{i + 1}<br />{WEEKDAYS[week]}</th>;
+                return <th key={i} className={`sticky top-0 z-20 min-w-10 border-b border-r border-[#E2E5E9] bg-[#F5F6F8] p-1 ${week === 0 ? 'text-rose-600' : week === 6 ? 'text-blue-600' : ''}`}>{i + 1}<br />{WEEKDAYS[week]}</th>;
               })}
             </tr></thead>
             <tbody>{teams.map((team) => <React.Fragment key={team}>
-              <tr><td colSpan={total + 1} className="border border-[#E2E5E9] bg-slate-50 p-1.5 text-left text-xs font-bold text-[#64748B]"><span className="sticky left-1.5">{team}</span></td></tr>
+              <tr><td colSpan={total + 1} className="border-b border-[#E2E5E9] bg-slate-50 p-1.5 text-left text-xs font-bold text-[#64748B]"><span className="sticky left-1.5">{team}</span></td></tr>
               {data.rows.filter((row) => row.team === team).map((row) => (
                 <tr key={row.id} onClick={() => setEditing(row)} className="cursor-pointer hover:outline hover:outline-2 hover:outline-[#243B5A]">
-                  <th className="sticky left-0 z-10 border border-[#E2E5E9] bg-white p-1.5 text-left text-xs"><button type="button" className="font-bold">{row.name}</button>{!row.userId && <em className="ml-1 text-[10px] not-italic text-amber-700">미등록</em>}</th>
+                  <th className="sticky left-0 z-10 border-b border-r border-[#E2E5E9] bg-white p-1.5 text-left text-xs"><button type="button" className="font-bold">{row.name}</button>{!row.userId && <em className="ml-1 text-[10px] not-italic text-amber-700">미등록</em>}</th>
                   {Array.from({ length: total }, (_, i) => {
                     const code = codeOf(row, i + 1);
                     const cabin = cabinOf(code);
-                    return <td key={i} className={`border border-[#E2E5E9] p-0.5 font-semibold leading-tight ${codeStyle(code)}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : code}</td>;
+                    return <td key={i} className={`border-b border-r border-[#E2E5E9] p-0.5 font-semibold leading-tight ${codeStyle(code)}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : code}</td>;
                   })}
                 </tr>
               ))}
@@ -335,6 +378,7 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
       </>}
 
       {upload && data && <UploadDialog {...upload} people={people} data={data} onClose={() => setUpload(null)} onSaved={(month) => { clearMyScheduleCache(); setUpload(null); setNotice(`${monthLabel(month)} 근무표를 저장했습니다.`); void load(month); }} />}
+      {managersOpen && data && <ManagersDialog data={data} people={people} onClose={() => setManagersOpen(false)} onSaved={() => { setManagersOpen(false); setNotice('근무표 권한을 저장했습니다.'); void load(data.month, true); }} />}
       {editing && data && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { clearMyScheduleCache(); setEditing(null); setNotice(message); void load(data.month, true); }} />}
     </div>
   );

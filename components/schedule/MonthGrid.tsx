@@ -15,7 +15,7 @@ export default function MonthGrid({ month, cells, selected, onSelect }: {
   const today = todayKey();
   return (
     <div>
-      <div className="grid grid-cols-7 text-center text-[11px] font-bold">
+      <div className="sticky -top-3 z-10 grid grid-cols-7 bg-white text-center text-[11px] font-bold">
         {WEEKDAYS.map((name, i) => <div key={name} className={`py-1 ${i === 0 ? 'text-rose-600' : i === 6 ? 'text-blue-600' : 'text-[#64748B]'}`}>{name}</div>)}
       </div>
       <div className="grid grid-cols-7 gap-1">
