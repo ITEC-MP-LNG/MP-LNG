@@ -1,10 +1,11 @@
 'use client';
 
 // 업무 > CABIN: 근무표에 있는 그날의 호선별 인원과 공정을 보여줍니다. (업무 테이블에는 저장하지 않음)
-import React from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
+import React, { useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, Pencil, RefreshCw } from 'lucide-react';
 import CalendarDatePicker from '@/components/CalendarDatePicker';
-import { cabinDayOf, dateKey, monthLabel, shiftDate, todayKey, WEEKDAYS, weekdayOf, type CabinMonth } from '@/lib/workSchedule';
+import CabinEditDialog from '@/components/schedule/CabinEditDialog';
+import { cabinDayOf, cabinOf, clearMyScheduleCache, dateKey, monthLabel, shiftDate, todayKey, WEEKDAYS, weekdayOf, type CabinMonth } from '@/lib/workSchedule';
 
 export default function CabinSchedule({ date, onDate, data, loading, error, onRefresh, ship, onCall }: {
   date: string;
@@ -17,6 +18,10 @@ export default function CabinSchedule({ date, onDate, data, loading, error, onRe
   ship: string;
   onCall: (name: string) => void;
 }) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const canEdit = !!data?.manager && data.months.includes(data.month);
+  // 근무표에 나오는 호선(공정 스케줄과 인원 기준)
+  const ships = Array.from(new Set([...(data?.chart || []).flatMap((row) => row.ships), ...(data?.crew || []).map((item) => cabinOf(item.code)?.ship || '')])).filter(Boolean).sort();
   const only = /\d{4}/.exec(ship)?.[0];
   const list = cabinDayOf(data, date).filter((item) => ship === 'ALL' || item.ship === only);
   const has = !!data?.months.includes(data.month);
@@ -36,7 +41,10 @@ export default function CabinSchedule({ date, onDate, data, loading, error, onRe
     <section className="space-y-2 rounded-xl border border-[#E2E5E9] bg-white p-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-xs font-bold text-[#243B5A]"><CalendarDays className="h-4 w-4" /> 근무표 CABIN 편성</h3>
+        <span className="flex gap-1.5">
+        {canEdit && <button type="button" onClick={() => setEditing(only || '')} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#E2E5E9] px-2.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8]"><Pencil className="h-3.5 w-3.5" /> 호선 추가·수정</button>}
         <button type="button" onClick={onRefresh} disabled={loading} className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[#E2E5E9] px-2.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> 새로고침</button>
+        </span>
       </div>
       <div className="flex items-center justify-between gap-1">
         <button type="button" aria-label="이전 날" className={step} onClick={() => onDate(shiftDate(date, -1))}><ChevronLeft className="h-5 w-5" /></button>
@@ -56,12 +64,14 @@ export default function CabinSchedule({ date, onDate, data, loading, error, onRe
                 <div className="flex items-start gap-2">
                   <span className="shrink-0 rounded bg-[#243B5A] px-2 py-0.5 text-xs font-bold text-white">{item.ship}</span>
                   {item.jobs.length ? <ul className="space-y-0.5 text-xs font-bold text-[#1F2937]">{item.jobs.map((job) => <li key={job}>{job}</li>)}</ul> : <span className="text-xs text-[#94A3B8]">업무명 없음</span>}
+                  {canEdit && <button type="button" aria-label={`${item.ship} 인원 수정`} onClick={() => setEditing(item.ship)} className="-mt-1 ml-auto inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#E2E5E9] px-2.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8]"><Pencil className="h-3 w-3" /> 수정</button>}
                 </div>
                 {crew('주간', item.day, 'border-blue-100 bg-blue-50 hover:bg-blue-100')}
                 {crew('야간', item.night, 'border-violet-100 bg-violet-50 hover:bg-violet-100')}
               </article>
             ))}
           </div>}
+      {editing !== null && <CabinEditDialog date={date} ship={editing} ships={ships} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); clearMyScheduleCache(); onRefresh(); }} />}
     </section>
   );
 }

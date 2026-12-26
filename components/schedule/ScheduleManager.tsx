@@ -2,7 +2,7 @@
 
 // 인사관리 > 근무표: 업로드, 수정, 내려받기, 연차·반차·대휴 승인, 권한 관리 (근무표 담당자만)
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, RefreshCw, ShieldCheck, Upload, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, RefreshCw, Search, ShieldCheck, Upload, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { useAppDialog } from '@/components/AppDialog';
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
@@ -228,6 +228,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
   const [notice, setNotice] = useState('');
   const [upload, setUpload] = useState<{ fileName: string; sheets: ParsedSheet[] } | null>(null);
   const [editing, setEditing] = useState<ManageRow | null>(null);
+  const [search, setSearch] = useState('');
   const [managersOpen, setManagersOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -300,7 +301,9 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
     const leave = row.userId && data ? data.leaves.find((item) => item.userId === row.userId && item.date === dateKey(data.month, d)) : undefined;
     return resolveDay(row.days[d], leave).code;
   };
-  const teams = Array.from(new Set((data?.rows || []).map((row) => row.team)));
+  const keyword = search.replace(/\s+/g, '').toLowerCase();
+  const rows = (data?.rows || []).filter((row) => !keyword || `${row.name}${row.team}`.replace(/\s+/g, '').toLowerCase().includes(keyword));
+  const teams = Array.from(new Set(rows.map((row) => row.team)));
 
   return (
     <div className="space-y-3">
@@ -315,6 +318,10 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
           {data?.owner && <button type="button" className={subButton} disabled={busy} onClick={() => setManagersOpen(true)}><ShieldCheck className="h-4 w-4" /> 권한 관리</button>}
           <input ref={fileRef} type="file" accept=".xlsx" className="hidden" aria-label="근무표 파일" onChange={(e) => chooseFile(e.target.files?.[0])} />
         </div>
+        {data && data.rows.length > 0 && <label className="relative block sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="이름 또는 팀 검색" aria-label="근무표 인원 검색" className="min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white pl-9 pr-3 text-base outline-none focus:border-[#243B5A] sm:text-xs" />
+        </label>}
         {data?.info && <p className="break-all text-[11px] text-[#64748B]">{data.info.source} · {new Date(data.info.uploadedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} {data.info.uploadedBy || ''} 업로드</p>}
       </div>
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error} <button type="button" className="ml-2 underline" onClick={() => load()}>다시 시도</button></div>}
@@ -335,7 +342,8 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
 
       {data && !data.rows.length && !busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>올라온 근무표가 없습니다. 엑셀 파일을 업로드해 주세요.</div>}
 
-      {data && data.rows.length > 0 && <>
+      {data && data.rows.length > 0 && !rows.length && <div className={`${panel} py-10 text-center text-xs text-[#64748B]`}>{`'${search}'`} 검색 결과가 없습니다.</div>}
+      {data && rows.length > 0 && <>
         {/* 모바일: 하루씩 보는 목록 */}
         <div className={`${panel} max-h-[calc(100dvh-170px)] space-y-3 overflow-y-auto pt-0 md:hidden`}>
           <div className="sticky top-0 z-10 -mx-3 flex items-center justify-between border-b border-[#E2E5E9] bg-white px-3 py-1">
@@ -347,7 +355,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
             <div key={team}>
               <div className="mb-1 text-[11px] font-bold text-[#64748B]">{team}</div>
               <div className="divide-y divide-[#E2E5E9] rounded-lg border border-[#E2E5E9]">
-                {data.rows.filter((row) => row.team === team).map((row) => (
+                {rows.filter((row) => row.team === team).map((row) => (
                   <button key={row.id} type="button" onClick={() => setEditing(row)} className="flex min-h-11 w-full items-center justify-between px-3 text-left text-xs">
                     <span className="font-bold text-[#1F2937]">{row.name}{!row.userId && <em className="ml-1.5 text-[10px] font-semibold not-italic text-amber-700">미등록</em>}</span>
                     <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${codeStyle(codeOf(row, day))}`}>{codeOf(row, day) || '-'}</span>
@@ -370,7 +378,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
             </tr></thead>
             <tbody>{teams.map((team) => <React.Fragment key={team}>
               <tr><td colSpan={total + 1} className="border-b border-[#E2E5E9] bg-slate-50 p-1.5 text-left text-xs font-bold text-[#64748B]"><span className="sticky left-1.5">{team}</span></td></tr>
-              {data.rows.filter((row) => row.team === team).map((row) => (
+              {rows.filter((row) => row.team === team).map((row) => (
                 <tr key={row.id} onClick={() => setEditing(row)} className="cursor-pointer hover:outline hover:outline-2 hover:outline-[#243B5A]">
                   <th className="sticky left-0 z-10 border-b border-r border-[#E2E5E9] bg-white p-1.5 text-left text-xs"><button type="button" className="font-bold">{row.name}</button>{!row.userId && <em className="ml-1 text-[10px] not-italic text-amber-700">미등록</em>}</th>
                   {Array.from({ length: total }, (_, i) => {

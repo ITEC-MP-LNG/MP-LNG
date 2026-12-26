@@ -13,6 +13,7 @@ export type MyMonth = {
   chart: ChartRow[];
   leaves: Leave[];
   off: string[];
+  holidays?: string[];
 };
 export type ManageRow = { id: string; team: string; name: string; userId: string | null; days: Days };
 export type ManageMonth = {
@@ -103,6 +104,7 @@ export function jobsOf(chart: ChartRow[], ship: string, day: number) {
 
 // ── 업무 > CABIN 화면 ──
 export type CabinMonth = {
+  manager: boolean;
   month: string;
   months: string[];
   chart: ChartRow[];
@@ -139,7 +141,7 @@ export function todayStatusOf(data: MyMonth | null): '근무중' | '휴무' | nu
 }
 
 // ── 본인 근무표 저장(캐시): 로그인 한 번에 한 번만 조회합니다. ──
-const CACHE_KEY = 'work_schedule_me_v1';
+const CACHE_KEY = 'work_schedule_me_v2';
 type Cache = { userId: string; until: number; latest: string; months: Record<string, { at: number; data: MyMonth }> };
 
 function readCache(userId: string): Cache | null {

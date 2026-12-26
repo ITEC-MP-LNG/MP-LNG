@@ -91,7 +91,9 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
   const cabin = cabinOf(current.code) || (current.code.endsWith('반차') ? cabinOf(current.base) : null);
   const jobs = data && cabin ? jobsOf(data.chart, cabin.ship, day) : [];
   const date = data ? dateKey(data.month, day) : '';
-  const canEdit = !!data?.row && date >= todayKey() && (!!leave || (!!current.base && !isOffCode(current.code)));
+  // 토·일·공휴일에는 신청 항목을 보여주지 않습니다. (이미 정해 둔 것은 취소만 가능)
+  const isHoliday = !!date && ([0, 6].includes(weekdayOf(date)) || !!data?.holidays?.includes(date));
+  const canEdit = !!data?.row && date >= todayKey() && (!!leave || (!isHoliday && !!current.base && !isOffCode(current.code)));
 
   return (
     <TopLayer>
@@ -124,7 +126,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
               </div>
             )}
             {data?.row && <>
-              <MonthGrid month={data.month} cells={cells} selected={new Set([day])} onSelect={setDay} />
+              <MonthGrid month={data.month} cells={cells} selected={new Set([day])} onSelect={setDay} holidays={data.holidays} />
               <section className="space-y-2.5 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-[#1F2937]">{Number(data.month.slice(5))}월 {day}일 ({WEEKDAYS[weekdayOf(date)]})</span>
@@ -137,12 +139,12 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                   {jobs.map((job, i) => <li key={i} className="flex gap-2"><span className="w-12 shrink-0 font-bold text-[#64748B]">{job.tank}</span><span>{job.text}</span></li>)}
                 </ul>}
                 {canEdit && <div className="space-y-1.5">
-                  <div className="grid grid-cols-2 gap-1.5">
+                  {!isHoliday && <div className="grid grid-cols-2 gap-1.5">
                     {LEAVES.map(({ kind, label }) => {
                       const on = leave?.kind === kind && leave.status !== 'rejected';
                       return <button key={kind} type="button" disabled={busy || on} onClick={() => setLeave(kind)} className={`min-h-11 rounded-lg border text-xs font-bold transition ${on ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#1F2937] disabled:opacity-50'}`}>{label}</button>;
                     })}
-                  </div>
+                  </div>}
                   {leave && <button type="button" disabled={busy} onClick={() => setLeave(null)} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">{leave.status === 'approved' ? '설정 취소 (근무표대로)' : '신청 취소'}</button>}
                 </div>}
               </section>
