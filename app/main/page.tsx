@@ -755,10 +755,10 @@ if (!targetUser) {
     setHasNewSchedule(false);
   }, [mainTab, scheduleUserId]);
 
-  const scheduleAlert = hasNewSchedule || hasMyEducationToday;
+  const scheduleAlert = hasNewSchedule || hasMyEducationToday || Boolean(navNewFlags.EDUCATION);
   const scheduleAlertTitle = hasMyEducationToday
     ? '오늘 본인 교육이 있습니다.'
-    : hasNewSchedule ? '새 교육·이벤트 일정이 있습니다.' : '교육·이벤트';
+    : scheduleAlert ? '새 교육·이벤트 일정이 있습니다.' : '교육·이벤트';
 
   const markNavigationAsRead = (tabId: string) => {
     setNavNewFlags((prev) => ({ ...prev, [tabId]: false }));
@@ -901,10 +901,10 @@ if (!targetUser) {
     { id: 'INVENTORY', label: '자재', icon: Package },
     { id: 'VEHICLE', label: '차량', icon: CarFront },
   ];
+  // 교육·이벤트는 상단 학사모 아이콘으로 들어갑니다. (직원 메뉴도 동일)
   const adminMoreItems = [
     { id: 'NOTICE', label: '게시판', icon: Bell },
     { id: 'SHIP', label: '호선 현황', icon: Anchor },
-    { id: 'EDUCATION', label: '교육 & EVENT', icon: GraduationCap },
     { id: 'HR', label: '인사 관리', icon: Users },
   ];
   const menuItems = [...adminMainItems, ...adminMoreItems];
@@ -913,7 +913,6 @@ if (!targetUser) {
   { id: 'TASKS', label: '업무', icon: ListTodo },
   { id: 'VEHICLE', label: '차량', icon: CarFront },
   { id: 'SHIP_LOCATION', label: '호선 위치', icon: Ship },
-  { id: 'EDUCATION', label: '교육·이벤트', icon: GraduationCap },
   //{ id: 'INVENTORY', label: '자재', icon: Package },
 ];
 
@@ -921,7 +920,6 @@ if (!targetUser) {
   { id: 'TASKS', label: '업무', icon: ListTodo },
   { id: 'VEHICLE', label: '차량', icon: CarFront },
   { id: 'SHIP_LOCATION', label: '호선 위치', icon: Ship },
-  { id: 'EDUCATION', label: '교육·이벤트', icon: GraduationCap },
   //{ id: 'INVENTORY', label: '자재', icon: Package },
 ];
 
@@ -1007,10 +1005,13 @@ const bottomMenuItems = isAdmin
               type="button"
               onClick={() => { setMainTab('EDUCATION'); markNavigationAsRead('EDUCATION'); setMoreMenuOpen(false); }}
               className={`flex items-center justify-center p-2 rounded-lg border transition shrink-0 cursor-pointer ${
-                scheduleAlert
-                  ? 'bg-red-50 text-red-600 border-red-200'
-                  : 'bg-sky-50 text-sky-400 border-sky-200'
+                mainTab === 'EDUCATION'
+                  ? 'bg-[#243B5A] text-white border-[#243B5A]'
+                  : scheduleAlert
+                    ? 'bg-red-50 text-red-600 border-red-200'
+                    : 'bg-sky-50 text-sky-400 border-sky-200'
               }`}
+              aria-current={mainTab === 'EDUCATION' ? 'page' : undefined}
               title={scheduleAlertTitle}
               aria-label={scheduleAlert ? `교육·이벤트 (${scheduleAlertTitle})` : '교육·이벤트'}
             >

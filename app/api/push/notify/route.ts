@@ -218,6 +218,26 @@ export async function POST(req: NextRequest) {
       ));
     }
 
+    // ── 교육 삭제 (삭제 뒤라 DB에 없으므로 화면이 보낸 정보 사용 → 관리자만) ──
+    if (kind === 'EDUCATION_DELETED') {
+      if (!isAdmin) return json(403, { error: '관리자만 교육 알림을 보낼 수 있습니다.' });
+      const date = String(body?.date || '').slice(0, 10) || null;
+      if (date && date < today) return json(200, { skipped: '지난 교육' });
+      const educationId = String(body?.educationId || '').slice(0, 64) || `deleted-${Date.now()}`;
+      return json(200, await dispatch(
+        supabase,
+        {
+          kind: 'EDUCATION',
+          refId: educationId,
+          title: String(body?.title || '교육').slice(0, 40),
+          date,
+          timeSlot: String(body?.timeSlot || '').slice(0, 20) || null,
+        },
+        [['deleted', cleanNames(body?.names)]],
+        actorId
+      ));
+    }
+
     return json(400, { error: '알 수 없는 알림 종류입니다.' });
   } catch (err) {
     console.error('[push/notify] 실패:', err instanceof Error ? err.message : err);

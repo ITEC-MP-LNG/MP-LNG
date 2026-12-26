@@ -542,8 +542,26 @@ export default function EducationManagement({
 
     showConfirm('정말 이 교육 항목을 삭제하시겠습니까?', async () => {
       try {
+        const target = educations.find((edu) => String(edu.id) === String(id));
         const { error } = await supabase.from('educations').delete().eq('id', id);
         if (error) throw error;
+
+        // 교육 대상자에게 취소 푸시 알림 (삭제 뒤에는 DB에 없으므로 교육 정보를 함께 보냄, 실패해도 삭제에는 영향 없음)
+        if (target?.assigned_workers?.length) {
+          void fetch('/api/push/notify', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              kind: 'EDUCATION_DELETED',
+              educationId: String(id),
+              title: target.title,
+              date: target.edu_date,
+              timeSlot: target.time_slot,
+              names: target.assigned_workers,
+            }),
+          }).catch(() => {});
+        }
 
         showAlert('성공적으로 삭제되었습니다.', '삭제 완료', 'success');
         setShowScheduleModal(false);
