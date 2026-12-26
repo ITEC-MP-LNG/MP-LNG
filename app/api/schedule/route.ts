@@ -6,8 +6,8 @@ export const runtime = 'nodejs';
 // 근무표 조회와 저장은 모두 이 API를 거칩니다.
 // 로그인 세션으로 본인을 확인하고, 권한 확인과 처리는 DB 함수 schedule_api가 한 번의 호출로 끝냅니다.
 //  전 직원   : me(본인 근무표), today(오늘 근무/휴무 아이디), leave(연차·반차·대휴)
-//  관리자    : cabin(업무 화면의 CABIN 편성)
-//  담당자만  : manage(전체 조회), upload, set-days, link, decide(연차·반차·대휴 승인), set-cabin(CABIN 인원 수정), set-managers(권한 부여, 최초 담당자만)
+//  관리자    : manage(전체 근무표 보기·다운로드), cabin(업무 화면의 CABIN 편성)
+//  권한자만  : upload, set-days, link, decide(연차·반차·대휴 승인), set-cabin(CABIN 인원 수정), set-managers(권한 부여, 최초 담당자만)
 const ACTIONS = new Set(['me', 'today', 'cabin', 'leave', 'manage', 'upload', 'set-days', 'link', 'decide', 'set-managers', 'set-cabin']);
 
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });

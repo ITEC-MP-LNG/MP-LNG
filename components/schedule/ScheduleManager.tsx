@@ -1,6 +1,6 @@
 'use client';
 
-// 인사관리 > 근무표: 업로드, 수정, 내려받기, 연차·반차·대휴 승인, 권한 관리 (근무표 담당자만)
+// 인사관리 > 근무표: 보기와 내려받기는 관리자 전체, 업로드·수정·연차·반차·대휴 승인은 권한자만
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, RefreshCw, Search, ShieldCheck, Upload, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
@@ -217,6 +217,20 @@ function ManagersDialog({ data, people, onClose, onSaved }: { data: ManageMonth;
   );
 }
 
+/** 권한이 없는 관리자가 이름을 눌렀을 때: 보기 전용 달력 */
+function ViewDialog({ row, data, onClose }: { row: ManageRow; data: ManageMonth; onClose: () => void }) {
+  const cells: Record<number, DayCell> = {};
+  for (let day = 1; day <= daysInMonth(data.month); day++) {
+    const leave = data.leaves.find((item) => item.userId === row.userId && item.date === dateKey(data.month, day));
+    cells[day] = { code: resolveDay(row.days[day], leave).code };
+  }
+  return (
+    <Modal title={`${row.name} · ${monthLabel(data.month)}`} onClose={onClose} footer={<button type="button" className={subButton} onClick={onClose}>닫기</button>}>
+      <MonthGrid month={data.month} cells={cells} selected={new Set()} onSelect={() => {}} />
+    </Modal>
+  );
+}
+
 export default function ScheduleManager({ people: everyone }: { people: AppPerson[] }) {
   const people = everyone.filter((p) => !p.retired);
   const retiredNames = new Set(everyone.filter((p) => p.retired).map((p) => p.name.replace(/\s+/g, '')));
@@ -312,7 +326,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
       <div className={`${panel} space-y-2`}>
         <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
           {data && data.months.length > 0 && <div className="col-span-2 sm:w-48"><AppSelect ariaLabel="근무표 월" className={selectClass} value={data.month} onChange={(month) => load(month)} options={data.months.map((m) => ({ value: m, label: monthLabel(m) }))} /></div>}
-          <button type="button" className={mainButton} disabled={busy || !data} onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> 업로드</button>
+          {data?.manager && <button type="button" className={mainButton} disabled={busy} onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> 업로드</button>}
           <button type="button" className={subButton} disabled={busy || !data?.rows.length} onClick={download}><Download className="h-4 w-4" /> 다운로드</button>
           <button type="button" className={subButton} disabled={busy} onClick={() => load(data?.month, true)}><RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /> 새로고침</button>
           {data?.owner && <button type="button" className={subButton} disabled={busy} onClick={() => setManagersOpen(true)}><ShieldCheck className="h-4 w-4" /> 권한 관리</button>}
@@ -327,7 +341,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error} <button type="button" className="ml-2 underline" onClick={() => load()}>다시 시도</button></div>}
       {!data && busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>근무표를 불러오는 중...</div>}
 
-      {data && data.pending.length > 0 && <div className={`${panel} space-y-2`}>
+      {data?.manager && data.pending.length > 0 && <div className={`${panel} space-y-2`}>
         <div className="text-xs font-bold text-violet-800">승인 대기 {data.pending.length}건</div>
         {data.pending.map((item) => (
           <div key={`${item.userId}-${item.date}`} className="flex items-center justify-between gap-2 rounded-lg bg-violet-50 p-2 text-xs">
@@ -340,7 +354,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
         ))}
       </div>}
 
-      {data && !data.rows.length && !busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>올라온 근무표가 없습니다. 엑셀 파일을 업로드해 주세요.</div>}
+      {data && !data.rows.length && !busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>올라온 근무표가 없습니다.{data.manager ? ' 엑셀 파일을 업로드해 주세요.' : ''}</div>}
 
       {data && data.rows.length > 0 && !rows.length && <div className={`${panel} py-10 text-center text-xs text-[#64748B]`}>{`'${search}'`} 검색 결과가 없습니다.</div>}
       {data && rows.length > 0 && <>
@@ -395,7 +409,8 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
 
       {upload && data && <UploadDialog {...upload} people={people} retiredNames={retiredNames} data={data} onClose={() => setUpload(null)} onSaved={(month) => { clearMyScheduleCache(); setUpload(null); setNotice(`${monthLabel(month)} 근무표를 저장했습니다.`); void load(month); }} />}
       {managersOpen && data && <ManagersDialog data={data} people={people} onClose={() => setManagersOpen(false)} onSaved={() => { setManagersOpen(false); setNotice('근무표 권한을 저장했습니다.'); void load(data.month, true); }} />}
-      {editing && data && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { clearMyScheduleCache(); setEditing(null); setNotice(message); void load(data.month, true); }} />}
+      {editing && data && !data.manager && <ViewDialog row={editing} data={data} onClose={() => setEditing(null)} />}
+      {editing && data?.manager && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { clearMyScheduleCache(); setEditing(null); setNotice(message); void load(data.month, true); }} />}
     </div>
   );
 }

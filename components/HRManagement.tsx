@@ -1992,7 +1992,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
             >
               CERT 자격관리
             </button>
-            {isScheduleManager && <button
+            {(isAdmin || isScheduleManager) && <button
               onClick={() => setActiveTab('SCHEDULE')}
               className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
                 activeTab === 'SCHEDULE' ? 'bg-[#243B5A] text-white shadow-xs' : 'text-[#64748B] hover:text-[#1F2937]'
@@ -2032,7 +2032,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         </div>
       </div>
 
-      {activeTab === 'SCHEDULE' && isScheduleManager ? (
+      {activeTab === 'SCHEDULE' && (isAdmin || isScheduleManager) ? (
         <ScheduleManager people={users.filter((u) => !u.is_suspended || u.department === '퇴사자').map((u) => ({ id: String(u.id), name: u.name, retired: u.department === '퇴사자', admin: ['ADMIN', 'SUPER_ADMIN'].includes(String(u.role || '').trim().toUpperCase()) }))} />
       ) : activeTab === 'CERT' ? (
         <CertManagement

@@ -17,6 +17,8 @@ export type MyMonth = {
 };
 export type ManageRow = { id: string; team: string; name: string; userId: string | null; days: Days };
 export type ManageMonth = {
+  /** 업로드·수정·승인 권한. 없으면 보기와 다운로드만 됩니다. */
+  manager: boolean;
   months: string[];
   month: string;
   info: { source: string; uploadedAt: string; updatedAt: string; uploadedBy: string | null } | null;
