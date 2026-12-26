@@ -101,6 +101,34 @@ export function jobsOf(chart: ChartRow[], ship: string, day: number) {
       .map((item) => ({ tank: row.tank, text: item.text })));
 }
 
+// ── 업무 > CABIN 화면 ──
+export type CabinMonth = {
+  month: string;
+  months: string[];
+  chart: ChartRow[];
+  crew: { day: number; code: string; name: string; half: string | null }[];
+};
+export type CabinShip = { ship: string; jobs: string[]; day: { name: string; half: string | null }[]; night: { name: string; half: string | null }[] };
+export const shiftDate = (date: string, amount: number) => new Date(Date.parse(`${date}T00:00:00Z`) + amount * 86400_000).toISOString().slice(0, 10);
+
+/** 그날의 호선별 인원과 공정. 같은 공정은 'TK1·TK2 PBGT'처럼 묶습니다. */
+export function cabinDayOf(data: CabinMonth | undefined, date: string): CabinShip[] {
+  if (!data || data.month !== date.slice(0, 7)) return [];
+  const day = Number(date.slice(8));
+  const ships = new Map<string, CabinShip>();
+  data.crew.filter((item) => item.day === day).forEach((item) => {
+    const cabin = cabinOf(item.code);
+    if (!cabin) return;
+    if (!ships.has(cabin.ship)) {
+      const jobs = new Map<string, string[]>();
+      jobsOf(data.chart, cabin.ship, day).forEach((job) => jobs.set(job.text, [...(jobs.get(job.text) || []), job.tank.replace(/^TK\s+(?=\d)/, 'TK')]));
+      ships.set(cabin.ship, { ship: cabin.ship, jobs: [...jobs].map(([text, tanks]) => `${tanks.filter(Boolean).join('·')} ${text}`.trim()), day: [], night: [] });
+    }
+    ships.get(cabin.ship)![cabin.shift === '주간' ? 'day' : 'night'].push({ name: item.name, half: item.half });
+  });
+  return [...ships.values()].sort((a, b) => a.ship.localeCompare(b.ship));
+}
+
 /** 오늘 근무표가 없으면 null (기존 방식대로 본인이 정한 상태를 씁니다) */
 export function todayStatusOf(data: MyMonth | null): '근무중' | '휴무' | null {
   const today = todayKey();
@@ -213,7 +241,7 @@ export async function parseScheduleFile(file: ArrayBuffer): Promise<ParsedSheet[
 }
 
 // ── 이름 → 계정 연결 ──
-export type AppPerson = { id: string; name: string; admin?: boolean };
+export type AppPerson = { id: string; name: string; admin?: boolean; retired?: boolean };
 export type MatchRow = { userId: string | null; mustChoose: boolean; candidates: AppPerson[] };
 export function matchPeople(rows: ParsedRow[], people: AppPerson[], aliases: Record<string, string>): MatchRow[] {
   const norm = (v: string) => v.replace(/\s+/g, '').toLowerCase();

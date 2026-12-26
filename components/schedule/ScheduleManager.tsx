@@ -13,6 +13,7 @@ import {
 } from '@/lib/workSchedule';
 
 const NONE = '__none__';
+const EXCLUDE = '__exclude__';
 const EDIT_CODES = ['주간', '휴무', '턴', '연차', '오전반차', '오후반차', '대휴', '안전교육'];
 const panel = 'rounded-xl border border-[#E2E5E9] bg-white p-3 shadow-xs';
 const subButton = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-bold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-40';
@@ -37,8 +38,8 @@ function Modal({ title, onClose, children, footer }: { title: string; onClose: (
   );
 }
 
-function UploadDialog({ fileName, sheets, people, data, onClose, onSaved }: {
-  fileName: string; sheets: ParsedSheet[]; people: AppPerson[]; data: ManageMonth; onClose: () => void; onSaved: (month: string) => void;
+function UploadDialog({ fileName, sheets, people, retiredNames, data, onClose, onSaved }: {
+  fileName: string; sheets: ParsedSheet[]; people: AppPerson[]; retiredNames: Set<string>; data: ManageMonth; onClose: () => void; onSaved: (month: string) => void;
 }) {
   const [index, setIndex] = useState(() => sheets.reduce((best, sheet, i) => (sheet.month > sheets[best].month ? i : best), 0));
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -46,11 +47,15 @@ function UploadDialog({ fileName, sheets, people, data, onClose, onSaved }: {
   const [error, setError] = useState('');
   const sheet = sheets[index];
   const matches: MatchRow[] = matchPeople(sheet.rows, people, data.aliases);
-  const pick = (i: number) => picked[`${index}-${i}`];
-  const idOf = (i: number) => (pick(i) ? (pick(i) === NONE ? null : pick(i)) : matches[i].userId);
+  // 퇴사자로 등록된 사람은 기본으로 제외합니다.
+  const retired = (i: number) => !matches[i].userId && !matches[i].mustChoose && retiredNames.has(sheet.rows[i].name);
+  const pick = (i: number) => picked[`${index}-${i}`] || (retired(i) ? EXCLUDE : '');
+  const excluded = (i: number) => pick(i) === EXCLUDE;
+  const idOf = (i: number) => (pick(i) ? (pick(i) === NONE || excluded(i) ? null : pick(i)) : matches[i].userId);
   const todo = matches.map((match, i) => ({ match, i })).filter(({ match }) => !match.userId);
   const waiting = todo.filter(({ match, i }) => match.mustChoose && !pick(i)).length;
   const linked = sheet.rows.filter((_, i) => idOf(i)).length;
+  const total = sheet.rows.filter((_, i) => !excluded(i)).length;
   const exists = data.months.includes(sheet.month);
 
   const save = async () => {
@@ -61,7 +66,7 @@ function UploadDialog({ fileName, sheets, people, data, onClose, onSaved }: {
     try {
       await callScheduleApi('upload', {
         month: sheet.month, source: `${fileName} / ${sheet.sheet}`, chart: sheet.chart,
-        rows: sheet.rows.map((row, i) => ({ ...row, userId: idOf(i) })),
+        rows: sheet.rows.map((row, i) => ({ ...row, userId: idOf(i) })).filter((_, i) => !excluded(i)),
       });
       onSaved(sheet.month);
     } catch (e) {
@@ -80,11 +85,12 @@ function UploadDialog({ fileName, sheets, people, data, onClose, onSaved }: {
         <AppSelect ariaLabel="올릴 시트" className={selectClass} value={String(index)} onChange={(v) => { setIndex(Number(v)); setError(''); }} options={sheets.map((item, i) => ({ value: String(i), label: `${monthLabel(item.month)} (${item.sheet.trim()} 시트)` }))} />
       </div>
       <div className="grid grid-cols-3 gap-2 text-center">
-        {[['인원', sheet.rows.length], ['계정 연결', linked], ['미등록', sheet.rows.length - linked]].map(([label, count]) => (
+        {[['인원', total], ['계정 연결', linked], ['미등록', total - linked]].map(([label, count]) => (
           <div key={label} className="rounded-lg bg-[#F5F6F8] py-2"><div className="text-lg font-extrabold text-[#243B5A]">{count}</div><div className="text-[11px] text-[#64748B]">{label}</div></div>
         ))}
       </div>
       {exists && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">이미 올라온 달입니다. 저장하면 앱에서 고친 근무까지 이 파일 내용으로 바뀝니다. 직원이 정한 연차·반차·대휴는 그대로 남습니다.</div>}
+      {!sheet.chart.length && <div className="rounded-lg bg-[#F5F6F8] p-3 text-xs leading-relaxed text-[#1F2937]">공정 스케줄이 없는 파일입니다. {exists ? '근무만 바뀌고, 이미 올라온 공정 스케줄은 그대로 유지됩니다.' : 'CABIN 업무명은 비어 있게 됩니다.'}</div>}
       {todo.length > 0 && <div className="space-y-2">
         <div className="text-xs font-bold text-[#1F2937]">계정 확인이 필요한 사람</div>
         {todo.map(({ match, i }) => {
@@ -92,10 +98,10 @@ function UploadDialog({ fileName, sheets, people, data, onClose, onSaved }: {
           const start = Object.keys(row.days).map(Number).sort((a, b) => a - b)[0];
           return (
             <div key={`${index}-${i}`} className="space-y-1.5 rounded-lg border border-[#E2E5E9] p-2.5">
-              <div className="text-xs"><b>{row.name}</b> <span className="text-[#64748B]">{row.team}{start ? ` · ${start}일 ${displayCode(row.days[start])}부터` : ''}</span></div>
+              <div className="text-xs"><b>{row.name}</b> <span className="text-[#64748B]">{row.team}{retired(i) ? ' · 퇴사자' : ''}{start ? ` · ${start}일 ${displayCode(row.days[start])}부터` : ''}</span></div>
               <AppSelect ariaLabel={`${row.name} 계정 선택`} placeholder={match.mustChoose ? '이름이 같은 사람이 있습니다. 선택해 주세요' : '미등록 (나중에 연결)'} className={selectClass} value={pick(i) || (match.mustChoose ? '' : NONE)}
                 onChange={(v) => setPicked((prev) => ({ ...prev, [`${index}-${i}`]: v }))}
-                options={[{ value: NONE, label: '미등록 (나중에 연결)' }, ...[...match.candidates, ...people.filter((p) => !match.candidates.some((c) => c.id === p.id))].map((p) => ({ value: p.id, label: `${p.name} (${p.id})` }))]} />
+                options={[{ value: NONE, label: '미등록 (나중에 연결)' }, { value: EXCLUDE, label: '근무표에서 제외' }, ...[...match.candidates, ...people.filter((p) => !match.candidates.some((c) => c.id === p.id))].map((p) => ({ value: p.id, label: `${p.name} (${p.id})` }))]} />
             </div>
           );
         })}
@@ -211,7 +217,9 @@ function ManagersDialog({ data, people, onClose, onSaved }: { data: ManageMonth;
   );
 }
 
-export default function ScheduleManager({ people }: { people: AppPerson[] }) {
+export default function ScheduleManager({ people: everyone }: { people: AppPerson[] }) {
+  const people = everyone.filter((p) => !p.retired);
+  const retiredNames = new Set(everyone.filter((p) => p.retired).map((p) => p.name.replace(/\s+/g, '')));
   const dialog = useAppDialog();
   const [data, setData] = useState<ManageMonth | null>(null);
   const [day, setDay] = useState(1);
@@ -377,7 +385,7 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
         </div>
       </>}
 
-      {upload && data && <UploadDialog {...upload} people={people} data={data} onClose={() => setUpload(null)} onSaved={(month) => { clearMyScheduleCache(); setUpload(null); setNotice(`${monthLabel(month)} 근무표를 저장했습니다.`); void load(month); }} />}
+      {upload && data && <UploadDialog {...upload} people={people} retiredNames={retiredNames} data={data} onClose={() => setUpload(null)} onSaved={(month) => { clearMyScheduleCache(); setUpload(null); setNotice(`${monthLabel(month)} 근무표를 저장했습니다.`); void load(month); }} />}
       {managersOpen && data && <ManagersDialog data={data} people={people} onClose={() => setManagersOpen(false)} onSaved={() => { setManagersOpen(false); setNotice('근무표 권한을 저장했습니다.'); void load(data.month, true); }} />}
       {editing && data && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { clearMyScheduleCache(); setEditing(null); setNotice(message); void load(data.month, true); }} />}
     </div>

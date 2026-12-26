@@ -2033,7 +2033,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
       </div>
 
       {activeTab === 'SCHEDULE' && isScheduleManager ? (
-        <ScheduleManager people={users.filter((u) => !u.is_suspended).map((u) => ({ id: String(u.id), name: u.name, admin: ['ADMIN', 'SUPER_ADMIN'].includes(String(u.role || '').trim().toUpperCase()) }))} />
+        <ScheduleManager people={users.filter((u) => !u.is_suspended || u.department === '퇴사자').map((u) => ({ id: String(u.id), name: u.name, retired: u.department === '퇴사자', admin: ['ADMIN', 'SUPER_ADMIN'].includes(String(u.role || '').trim().toUpperCase()) }))} />
       ) : activeTab === 'CERT' ? (
         <CertManagement
           users={users}

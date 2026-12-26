@@ -1,4 +1,4 @@
-// 근무표 엑셀 내려받기. 업로드 양식과 같은 배치라서, 내려받은 파일을 고쳐 다시 올릴 수 있습니다.
+// 근무표 엑셀 내려받기(공정 스케줄은 제외). 고쳐서 다시 올릴 수 있고, 그때 기존 공정 스케줄은 그대로 유지됩니다.
 import { cabinOf, dateKey, daysInMonth, isOffCode, monthLabel, resolveDay, weekdayOf, WEEKDAYS, type ManageMonth } from '@/lib/workSchedule';
 
 const fill = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
@@ -39,7 +39,7 @@ export async function downloadScheduleExcel(data: ManageMonth) {
   }
   for (let r = 1; r <= 3; r++) for (let c = 1; c <= total + 3; c++) Object.assign(ws.getCell(r, c), { border: box, alignment: center, fill: fill('FFF5F6F8') });
 
-  let r = 4;
+  const r = 4;
   // 같은 값이 이어지는 A열(호선, 팀)은 하나로 합칩니다.
   const mergeGroups = <T,>(list: T[], key: (item: T) => string, start: number) => {
     for (let i = 0; i < list.length;) {
@@ -50,24 +50,6 @@ export async function downloadScheduleExcel(data: ManageMonth) {
       i = j + 1;
     }
   };
-  data.chart.forEach((row, index) => {
-    for (let c = 1; c <= total + 3; c++) Object.assign(ws.getCell(r + index, c), { border: box, alignment: center, font: { size: 8 } });
-    ws.getCell(r + index, 2).value = row.tank;
-    ws.mergeCells(r + index, 2, r + index, 3);
-    let used = 0;
-    [...row.items].sort((a, b) => a.from - b.from).forEach((item) => {
-      if (item.from <= used) return;
-      const cell = ws.getCell(r + index, item.from + 3);
-      cell.value = item.text;
-      cell.fill = fill('FFEAF1F8');
-      if (item.to > item.from) ws.mergeCells(r + index, item.from + 3, r + index, item.to + 3);
-      used = item.to;
-    });
-    ws.getRow(r + index).height = 30;
-  });
-  mergeGroups(data.chart, (row) => row.title, r);
-  r += data.chart.length;
-
   let no = 0;
   data.rows.forEach((row, index) => {
     no = index && data.rows[index - 1].team === row.team ? no + 1 : 1;

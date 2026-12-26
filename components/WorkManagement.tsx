@@ -9,6 +9,8 @@ import {
   Users, History, FileSpreadsheet, Layers, FileText, ChevronDown, Check, AlertTriangle,
   Camera, MapPin, RefreshCw
 } from 'lucide-react';
+import CabinSchedule from '@/components/schedule/CabinSchedule';
+import { cabinDayOf, callScheduleApi, todayKey, type CabinMonth } from '@/lib/workSchedule';
 import { supabase } from '@/lib/supabase';
 import { removeTaskPhotos, uploadTaskPhotos } from '@/lib/photosApi';
 import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
@@ -945,6 +947,35 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [taskTab, setTaskTab] = useState<'DAILY' | 'WEEKLY' | 'CABIN' | 'VEHICLE'>('DAILY');
   const [dailySubTab, setDailySubTab] = useState<'ACTIVE' | 'OTHER' | 'HISTORY' | 'MINE'>('ACTIVE'); 
   const [cabinSubTab, setCabinSubTab] = useState<string>('ALL');
+  // 근무표의 CABIN 편성: 달마다 한 번만 받아 둡니다. (10분이 지나면 다시 조회)
+  const [cabinDate, setCabinDate] = useState(() => todayKey());
+  const [cabinMonths, setCabinMonths] = useState<Record<string, CabinMonth>>({});
+  const [cabinLoading, setCabinLoading] = useState(false);
+  const [cabinError, setCabinError] = useState('');
+  const cabinFetchedRef = useRef<Record<string, number>>({});
+  const loadCabinMonth = useCallback(async (month: string, force = false) => {
+    if (!isAdmin || (!force && Date.now() - (cabinFetchedRef.current[month] || 0) < 10 * 60 * 1000)) return;
+    cabinFetchedRef.current[month] = Date.now();
+    setCabinLoading(true);
+    setCabinError('');
+    try {
+      const data = await callScheduleApi<CabinMonth>('cabin', { month });
+      setCabinMonths((prev) => ({ ...prev, [month]: data }));
+    } catch (error) {
+      cabinFetchedRef.current[month] = 0;
+      setCabinError(error instanceof Error ? error.message : '근무표를 불러오지 못했습니다.');
+    } finally {
+      setCabinLoading(false);
+    }
+  }, [isAdmin]);
+  const cabinMonthKey = cabinDate.slice(0, 7);
+  useEffect(() => { void loadCabinMonth(cabinMonthKey); }, [cabinMonthKey, loadCabinMonth]);
+  // 그날 근무표에 있는 호선은 직접 등록한 CABIN 업무보다 근무표를 우선합니다.
+  const coveredByRoster = useCallback((task: Task, date: string) => {
+    if (task.task_type !== 'CABIN' || task.start_date > date || (task.end_date || task.start_date) < date) return false;
+    const ship = /\d{4}/.exec(task.category || '')?.[0];
+    return !!ship && cabinDayOf(cabinMonths[date.slice(0, 7)], date).some((item) => item.ship === ship);
+  }, [cabinMonths]);
   const [cabinStatusSubTab, setCabinStatusSubTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
 
@@ -1534,20 +1565,21 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const workingUsers = useMemo(() => activeUsers.filter(u => !isUserOffOnDate(u, todayForUserStatus)), [activeUsers, todayForUserStatus]);
   const offUsers = useMemo(() => activeUsers.filter(u => isUserOffOnDate(u, todayForUserStatus)), [activeUsers, todayForUserStatus]);
   const activeCabinTasks = useMemo(
-    () => tasks.filter(t => t.task_type === 'CABIN' && t.status !== 'COMPLETED'),
-    [tasks]
+    () => tasks.filter(t => t.task_type === 'CABIN' && t.status !== 'COMPLETED' && !coveredByRoster(t, todayForUserStatus)),
+    [tasks, coveredByRoster, todayForUserStatus]
   );
+  const rosterToday = useMemo(() => cabinDayOf(cabinMonths[todayForUserStatus.slice(0, 7)], todayForUserStatus), [cabinMonths, todayForUserStatus]);
   const cabinDayWorkers = useMemo(
-    () => Array.from(new Set(activeCabinTasks.flatMap(t => t.day_workers || []).map(n => n.trim()).filter(Boolean))),
-    [activeCabinTasks]
+    () => Array.from(new Set([...activeCabinTasks.flatMap(t => t.day_workers || []), ...rosterToday.flatMap(s => s.day.map(p => p.name))].map(n => n.trim()).filter(Boolean))),
+    [activeCabinTasks, rosterToday]
   );
   const cabinEveningWorkers = useMemo(
     () => Array.from(new Set(activeCabinTasks.flatMap(t => t.evening_workers || []).map(n => n.trim()).filter(Boolean))),
     [activeCabinTasks]
   );
   const cabinNightWorkers = useMemo(
-    () => Array.from(new Set(activeCabinTasks.flatMap(t => t.night_workers || []).map(n => n.trim()).filter(Boolean))),
-    [activeCabinTasks]
+    () => Array.from(new Set([...activeCabinTasks.flatMap(t => t.night_workers || []), ...rosterToday.flatMap(s => s.night.map(p => p.name))].map(n => n.trim()).filter(Boolean))),
+    [activeCabinTasks, rosterToday]
   );
   const cabinAllSet = useMemo(
     () => new Set([...cabinDayWorkers, ...cabinEveningWorkers, ...cabinNightWorkers].map(n => n.trim().toLowerCase())),
@@ -2421,6 +2453,11 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     if (formData.task_type !== 'DAILY') return null;
     const normalizedName = workerName.trim().toLowerCase();
 
+    for (const item of cabinDayOf(cabinMonths[formData.start_date?.slice(0, 7)], formData.start_date || '')) {
+      const shift = (['day', 'night'] as const).find((key) => item[key].some((person) => person.name.trim().toLowerCase() === normalizedName));
+      if (shift) return { taskTitle: `${item.ship} (근무표 CABIN ${shift === 'day' ? '주간' : '야간'})` };
+    }
+
     for (const task of tasks) {
       if (task.id === editingTask?.id || task.status === 'COMPLETED') continue;
 
@@ -2432,7 +2469,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         if (alreadyAssigned) return { taskTitle: task.title || '기존 일일업무' };
       }
 
-      if (task.task_type === 'CABIN') {
+      if (task.task_type === 'CABIN' && !coveredByRoster(task, formData.start_date)) {
         const cabinDateMatches =
           formData.start_date >= task.start_date &&
           formData.start_date <= (task.end_date || task.start_date);
@@ -2452,7 +2489,11 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       }
     }
     return null;
-  }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask]);
+  }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask, cabinMonths, coveredByRoster]);
+
+  // 등록 창에서 고른 날짜의 근무표도 미리 받아 CABIN 근무자와 겹치는지 확인합니다.
+  const formMonth = isModalOpen && formData.task_type === 'DAILY' ? (formData.start_date || '').slice(0, 7) : '';
+  useEffect(() => { if (formMonth) void loadCabinMonth(formMonth); }, [formMonth, loadCabinMonth]);
 
   const handleAddWorkerSingle = useCallback((target: 'ASSIGNED' | 'DAY' | 'EVENING' | 'NIGHT', override?: string) => {
     const names = Array.from(new Set((override ?? singleWorkerInput).split(',').map(name => name.trim()).filter(Boolean)));
@@ -3258,7 +3299,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       } else if (taskTab === 'CABIN') {
         if ((t.task_type || 'CABIN') !== taskTab) return false;
         if (cabinSubTab !== 'ALL' && t.category !== cabinSubTab) return false;
-        if (cabinStatusSubTab === 'ACTIVE' && t.status === 'COMPLETED') return false;
+        if (cabinStatusSubTab === 'ACTIVE' && (t.status === 'COMPLETED' || coveredByRoster(t, cabinDate))) return false;
         if (cabinStatusSubTab === 'HISTORY' && t.status !== 'COMPLETED') return false;
       }
 
@@ -3308,7 +3349,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       if (orderA !== orderB) return orderA - orderB;
       return (a.start_date || '').localeCompare(b.start_date || '');
     });
-  }, [tasks, taskTab, dailySubTab, cabinSubTab, cabinStatusSubTab, currentWeekMonday, tableFilterVessel, tableFilterCargoHold, tableFilterDate, tableFilterTimeSlot, tableFilterStatus, searchQuery]);
+  }, [tasks, taskTab, dailySubTab, cabinSubTab, cabinStatusSubTab, cabinDate, coveredByRoster, currentWeekMonday, tableFilterVessel, tableFilterCargoHold, tableFilterDate, tableFilterTimeSlot, tableFilterStatus, searchQuery]);
 
   const toggleTaskSelection = useCallback((id: string, checked: boolean) => {
     setSelectedTaskIds((prev) => checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id));
@@ -3902,6 +3943,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             )}
           </div>
         )}
+
+        {taskTab === 'CABIN' && cabinStatusSubTab === 'ACTIVE' && isAdmin && <>
+          <CabinSchedule date={cabinDate} onDate={setCabinDate} data={cabinMonths[cabinMonthKey]} loading={cabinLoading} error={cabinError} onRefresh={() => loadCabinMonth(cabinMonthKey, true)} ship={cabinSubTab} onCall={handleCallWorker} />
+          <div className="flex flex-wrap items-center justify-between gap-1 px-1 pt-1 text-xs font-bold text-[#243B5A]">
+            직접 등록한 CABIN 업무
+            {tasks.some((t) => t.status !== 'COMPLETED' && coveredByRoster(t, cabinDate)) && <span className="text-[11px] font-semibold text-[#64748B]">근무표와 겹치는 {tasks.filter((t) => t.status !== 'COMPLETED' && coveredByRoster(t, cabinDate)).length}건은 숨겼습니다.</span>}
+          </div>
+        </>}
 
         {(taskTab === 'WEEKLY' || taskTab === 'DAILY' || taskTab === 'CABIN') && isAdmin && (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#E2E5E9] bg-white/70 px-3 py-2 text-[11px] text-[#64748B]">
