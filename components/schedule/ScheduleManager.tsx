@@ -1,6 +1,6 @@
 'use client';
 
-// 인사관리 > 근무표: 보기와 내려받기는 관리자 전체, 업로드·수정·연차·반차·대휴 승인은 권한자만
+// 인사관리 > 근무표: 보기와 내려받기는 관리자 전체, 업로드·수정·대휴 승인·휴가 내역은 권한자만
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, RefreshCw, Search, ShieldCheck, Upload, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
@@ -19,6 +19,7 @@ const panel = 'rounded-xl border border-[#E2E5E9] bg-white p-3 shadow-xs';
 const subButton = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-bold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-40';
 const mainButton = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[#243B5A] px-4 text-xs font-bold text-white hover:bg-[#1d3049] disabled:opacity-40';
 const selectClass = 'min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold text-[#1F2937]';
+const SEEN_KEY = 'work_schedule_history_seen';
 const messageOf = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: React.ReactNode; footer: React.ReactNode }) {
@@ -202,7 +203,7 @@ function ManagersDialog({ data, people, onClose, onSaved }: { data: ManageMonth;
       <button type="button" className={subButton} disabled={busy} onClick={onClose}>닫기</button>
       <button type="button" className={mainButton} disabled={busy || !changed} onClick={save}>{busy ? '저장 중...' : '저장'}</button>
     </>}>
-      <p className="rounded-lg bg-[#F5F6F8] p-3 text-xs leading-relaxed text-[#1F2937]">선택한 사람은 근무표 업로드·수정·다운로드와 연차·반차·대휴 승인을 할 수 있습니다. 권한을 주고 빼는 것은 최초 담당자({owners.map((m) => m.name || m.id).join(', ')})만 할 수 있습니다.</p>
+      <p className="rounded-lg bg-[#F5F6F8] p-3 text-xs leading-relaxed text-[#1F2937]">선택한 사람은 근무표 업로드·수정·대휴 승인을 할 수 있고, 직원이 연차·반차를 등록하거나 취소하면 알림을 받습니다. 권한을 주고 빼는 것은 최초 담당자({owners.map((m) => m.name || m.id).join(', ')})만 할 수 있습니다.</p>
       <div className="divide-y divide-[#E2E5E9] rounded-lg border border-[#E2E5E9]">
         {candidates.map((p) => (
           <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-3 text-xs">
@@ -228,6 +229,32 @@ function ViewDialog({ row, data, onClose }: { row: ManageRow; data: ManageMonth;
     <Modal title={`${row.name} · ${monthLabel(data.month)}`} onClose={onClose} footer={<button type="button" className={subButton} onClick={onClose}>닫기</button>}>
       <MonthGrid month={data.month} cells={cells} selected={new Set()} onSelect={() => {}} />
     </Modal>
+  );
+}
+
+/** 직원이 등록·취소한 휴가 내역. 이 기기에서 처음 보는 것은 '새 내역'으로 표시합니다. */
+function LeaveHistory({ items }: { items: NonNullable<ManageMonth['history']> }) {
+  const [seen] = useState(() => { try { return Number(localStorage.getItem(SEEN_KEY)) || 0; } catch { return 0; } });
+  const [open, setOpen] = useState(false);
+  const latest = items[0]?.id || 0;
+  useEffect(() => { try { if (latest) localStorage.setItem(SEEN_KEY, String(latest)); } catch { /* 저장소를 쓸 수 없는 환경 */ } }, [latest]);
+  if (!items.length) return null;
+  const fresh = items.filter((item) => item.id > seen).length;
+  return (
+    <div className={`${panel} space-y-1.5`}>
+      <div className="flex items-center justify-between text-xs font-bold text-[#1F2937]">
+        <span>휴가 등록·취소 내역 <span className="font-semibold text-[#64748B]">(최근 14일)</span>{fresh > 0 && <span className="ml-1.5 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] text-white">새 내역 {fresh}</span>}</span>
+        {items.length > 3 && <button type="button" onClick={() => setOpen(!open)} className="min-h-9 px-2 text-[#243B5A] underline">{open ? '접기' : `전체 ${items.length}건`}</button>}
+      </div>
+      <ul className="divide-y divide-[#E2E5E9]">
+        {(open ? items : items.slice(0, 3)).map((item) => (
+          <li key={item.id} className="flex min-h-9 items-center justify-between gap-2 py-1.5 text-xs">
+            <span className={item.action === 'cancel' ? 'text-[#64748B]' : ''}>{item.id > seen && <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-rose-600 align-middle" aria-label="새 내역" />}<b>{item.name || '이름 없음'}</b> {item.date} ({WEEKDAYS[weekdayOf(item.date)]}) <b>{item.kind}</b> {item.action === 'cancel' ? '취소' : item.kind === '대휴' ? '신청' : '등록'}</span>
+            <span className="shrink-0 text-[11px] text-[#94A3B8]">{new Date(item.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -342,7 +369,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
       {!data && busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>근무표를 불러오는 중...</div>}
 
       {data?.manager && data.pending.length > 0 && <div className={`${panel} space-y-2`}>
-        <div className="text-xs font-bold text-violet-800">승인 대기 {data.pending.length}건</div>
+        <div className="text-xs font-bold text-violet-800">대휴 승인 대기 {data.pending.length}건</div>
         {data.pending.map((item) => (
           <div key={`${item.userId}-${item.date}`} className="flex items-center justify-between gap-2 rounded-lg bg-violet-50 p-2 text-xs">
             <span><b>{item.name || item.userId}</b> <span className="font-bold text-violet-800">{item.kind}</span><br />{item.date} ({WEEKDAYS[weekdayOf(item.date)]})</span>
@@ -353,6 +380,8 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
           </div>
         ))}
       </div>}
+
+      {data?.manager && <LeaveHistory key={data.history?.[0]?.id || 0} items={data.history || []} />}
 
       {data && !data.rows.length && !busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>올라온 근무표가 없습니다.{data.manager ? ' 엑셀 파일을 업로드해 주세요.' : ''}</div>}
 

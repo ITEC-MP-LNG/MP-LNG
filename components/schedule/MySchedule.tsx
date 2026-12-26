@@ -2,18 +2,18 @@
 
 // 계정 메뉴 > 근무표 보기: 본인 한 달 근무표와 연차·반차·대휴 설정
 import React, { useCallback, useEffect, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from 'lucide-react';
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isOffCode, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
+  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isErpLeave, isOffCode, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
   saveMyMonth, todayKey, WEEKDAYS, weekdayOf, type Leave, type LeaveKind, type MyMonth,
 } from '@/lib/workSchedule';
 
 const LEAVES: { kind: LeaveKind; label: string }[] = [
-  { kind: '연차', label: '연차 신청' },
-  { kind: '오전반차', label: '오전 반차 신청' },
-  { kind: '오후반차', label: '오후 반차 신청' },
+  { kind: '연차', label: '연차' },
+  { kind: '오전반차', label: '오전 반차' },
+  { kind: '오후반차', label: '오후 반차' },
   { kind: '대휴', label: '대휴 신청' },
 ];
 const FRESH_MS = 10 * 60 * 1000;
@@ -24,6 +24,8 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  // 연차·반차를 등록한 직후에 보여주는 ERP 안내
+  const [erpGuide, setErpGuide] = useState<{ day: number; kind: LeaveKind } | null>(null);
 
   const load = useCallback(async (month?: string, maxAge = FRESH_MS) => {
     setBusy(true);
@@ -44,7 +46,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), 2500);
+    const timer = window.setTimeout(() => setNotice(''), 3500);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -61,7 +63,9 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
       setData(next);
       saveMyMonth(userId, next);
       onLoaded(next);
-      setNotice(!kind ? '설정을 취소했습니다.' : `${day}일 ${kind}를 신청했습니다. 담당자가 승인하면 확정됩니다.`);
+      if (isErpLeave(kind)) setErpGuide({ day, kind: kind! });
+      else if (kind) setNotice(`${day}일 ${kind}를 신청했습니다. 담당자가 승인하면 확정됩니다.`);
+      else setNotice(isErpLeave(leaveOf(day)?.kind) ? '취소했습니다. ERP에 올렸다면 ERP에서도 취소해 주세요.' : '취소했습니다.');
     } catch (e) {
       setNotice(e instanceof Error ? e.message : '저장에 실패했습니다.');
     } finally {
@@ -138,6 +142,10 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                 {jobs.length > 0 && <ul className="space-y-1 rounded-lg bg-white p-2 text-xs text-[#1F2937]">
                   {jobs.map((job, i) => <li key={i} className="flex gap-2"><span className="w-12 shrink-0 font-bold text-[#64748B]">{job.tank}</span><span>{job.text}</span></li>)}
                 </ul>}
+                {leave?.status === 'approved' && isErpLeave(leave.kind) && <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
+                  <p>정식 처리는 회사 ERP 결재 기준입니다. ERP에도 신청해 주세요.</p>
+                  {data.erpUrl && <a href={data.erpUrl} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-white font-bold"><ExternalLink className="h-4 w-4" /> ERP 신청서 열기</a>}
+                </div>}
                 {canEdit && <div className="space-y-1.5">
                   {!isHoliday && <div className="grid grid-cols-2 gap-1.5">
                     {LEAVES.map(({ kind, label }) => {
@@ -145,13 +153,25 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                       return <button key={kind} type="button" disabled={busy || on} onClick={() => setLeave(kind)} className={`min-h-11 rounded-lg border text-xs font-bold transition ${on ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#1F2937] disabled:opacity-50'}`}>{label}</button>;
                     })}
                   </div>}
-                  {leave && <button type="button" disabled={busy} onClick={() => setLeave(null)} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">{leave.status === 'approved' ? '설정 취소 (근무표대로)' : '신청 취소'}</button>}
+                  {leave && <button type="button" disabled={busy} onClick={() => setLeave(null)} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">{leave.status === 'approved' ? `${leave.kind} 취소 (근무표대로)` : '신청 취소'}</button>}
                 </div>}
               </section>
             </>}
           </div>
         </div>
       </div>
+      {erpGuide && data && <div className="fixed inset-0 z-[2147482100] flex items-center justify-center bg-slate-900/50 p-4">
+        <div role="dialog" aria-modal="true" aria-label="ERP 신청 안내" className="w-full max-w-sm space-y-3 rounded-2xl bg-white p-4 shadow-2xl">
+          <h3 className="text-base font-extrabold text-[#243B5A]">근무표에 등록했습니다</h3>
+          <p className="text-sm leading-relaxed text-[#1F2937]">이제 <b>회사 ERP에도 결재를 올려 주세요.</b> 정식 처리는 ERP 결재 기준입니다.</p>
+          <dl className="space-y-1.5 rounded-lg bg-[#F5F6F8] p-3 text-sm">
+            <div className="flex justify-between"><dt className="text-[#64748B]">날짜</dt><dd className="font-bold">{dateKey(data.month, erpGuide.day)} ({WEEKDAYS[weekdayOf(dateKey(data.month, erpGuide.day))]})</dd></div>
+            <div className="flex justify-between"><dt className="text-[#64748B]">구분</dt><dd className="font-bold">{erpGuide.kind === '연차' ? '연차 (1일)' : `연차, 반일(${erpGuide.kind.slice(0, 2)})`}</dd></div>
+          </dl>
+          {data.erpUrl && <a href={data.erpUrl} target="_blank" rel="noopener noreferrer" onClick={() => setErpGuide(null)} className="flex min-h-12 items-center justify-center gap-1.5 rounded-lg bg-[#243B5A] text-sm font-bold text-white"><ExternalLink className="h-4 w-4" /> ERP 신청서 열기</a>}
+          <button type="button" onClick={() => setErpGuide(null)} className="min-h-11 w-full rounded-lg border border-[#E2E5E9] text-sm font-bold text-[#243B5A]">나중에 하기</button>
+        </div>
+      </div>}
     </TopLayer>
   );
 }

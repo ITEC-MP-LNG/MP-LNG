@@ -14,6 +14,8 @@ export type MyMonth = {
   leaves: Leave[];
   off: string[];
   holidays?: string[];
+  /** 회사 ERP 연차 신청서 주소 */
+  erpUrl?: string | null;
 };
 export type ManageRow = { id: string; team: string; name: string; userId: string | null; days: Days };
 export type ManageMonth = {
@@ -26,6 +28,8 @@ export type ManageMonth = {
   rows: ManageRow[];
   leaves: (Leave & { userId: string })[];
   pending: { userId: string; date: string; kind: LeaveKind; name: string | null }[];
+  /** 최근 14일 휴가 등록·취소 내역 (권한자만) */
+  history?: { id: number; date: string; kind: LeaveKind; action: 'add' | 'cancel'; at: string; name: string | null }[];
   owner: boolean;
   managers: { id: string; owner: boolean; name: string | null }[];
   aliases: Record<string, string>;
@@ -81,6 +85,9 @@ export function resolveDay(base: string | undefined, leave?: Leave, markedOff = 
 /** 달력에 붙이는 승인 상태 */
 export const leaveMark = (leave?: Leave) =>
   leave && leave.status !== 'approved' ? `${leave.kind.endsWith('반차') ? '반차' : leave.kind} ${leave.status === 'pending' ? '신청' : '반려'}` : undefined;
+
+/** 회사 ERP에도 올려야 하는 휴가 (대휴는 앱에만 있음) */
+export const isErpLeave = (kind?: string | null) => kind === '연차' || kind === '오전반차' || kind === '오후반차';
 
 export function codeStyle(code: string) {
   if (cabinOf(code)?.shift === '야간' || code === '야간') return 'bg-[#243B5A] text-white';
@@ -143,7 +150,7 @@ export function todayStatusOf(data: MyMonth | null): '근무중' | '휴무' | nu
 }
 
 // ── 본인 근무표 저장(캐시): 로그인 한 번에 한 번만 조회합니다. ──
-const CACHE_KEY = 'work_schedule_me_v2';
+const CACHE_KEY = 'work_schedule_me_v3';
 type Cache = { userId: string; until: number; latest: string; months: Record<string, { at: number; data: MyMonth }> };
 
 function readCache(userId: string): Cache | null {
