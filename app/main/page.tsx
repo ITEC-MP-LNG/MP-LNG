@@ -14,6 +14,7 @@ import {
   Users,
   Layers,
   Calendar,
+  CalendarDays,
   Briefcase,
   Anchor,
   Bell,
@@ -28,6 +29,8 @@ import {
 import { supabase } from '@/lib/supabase';
 import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { nextLogoutTime } from '@/lib/sessionTime';
+import { callScheduleApi, clearMyScheduleCache, isOffCode, loadMyMonth, saveMyMonth, todayKey, todayStatusOf, type Leave, type MyMonth } from '@/lib/workSchedule';
+import MySchedule from '@/components/schedule/MySchedule';
 import {
   AppUser,
   InventoryItem,
@@ -86,6 +89,7 @@ interface ExtendedAppUser extends AppUser {
 
 // 서버의 로그인 쿠키까지 지워야 완전히 로그아웃됩니다. (네트워크 오류여도 화면은 로그아웃)
 const clearServerSession = async () => {
+  clearMyScheduleCache();
   try {
     await fetch('/api/auth/logout', { method: 'POST', keepalive: true });
   } catch {
@@ -130,6 +134,14 @@ export default function MainPage() {
 };
   const [showExitModal, setShowExitModal] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [myScheduleOpen, setMyScheduleOpen] = useState(false);
+  // 근무표: 로그인 한 번에 한 번만 받아 휴대폰에 저장하고, 오늘 근무중/휴무는 저장된 내용으로 판정합니다.
+  const [mySchedule, setMySchedule] = useState<MyMonth | null>(null);
+  const applyMySchedule = useCallback((data: MyMonth) => {
+    setMySchedule((prev) => (prev && prev.month === todayKey().slice(0, 7) && data.month !== prev.month ? { ...prev, manager: data.manager } : data));
+    const status = todayStatusOf(data);
+    if (status) setCurrentUser((prev) => (prev && prev.work_status !== status ? { ...prev, work_status: status } : prev));
+  }, []);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [procedureAiOpen, setProcedureAiOpen] = useState(false);
   const [pushSettingsOpen, setPushSettingsOpen] = useState(false);
@@ -865,6 +877,12 @@ if (!targetUser) {
     window.history.pushState(null, '', window.location.href);
   };
 
+  const myScheduleUserId = String(currentUser?.id || '');
+  useEffect(() => {
+    if (!myScheduleUserId) return;
+    loadMyMonth(myScheduleUserId).then(applyMySchedule).catch((error) => console.warn('근무표 조회 실패:', error?.message || error));
+  }, [myScheduleUserId, applyMySchedule]);
+
   const handleOwnWorkStatusChange = async (status: '근무중' | '휴무') => {
     if (!currentUser) return;
 
@@ -875,7 +893,18 @@ if (!targetUser) {
     }
 
     try {
-      await callHrUsersApi({ action: 'update', id: String(currentUser.id), changes: { work_status: status } });
+      if (mySchedule && todayStatusOf(mySchedule)) {
+        // 오늘 근무표가 있으면 근무표 기록에 저장합니다. 근무표와 같은 상태로 돌아가면 따로 정한 내용을 지웁니다.
+        const date = todayKey();
+        const base = mySchedule.off.includes(date) ? '휴무' : mySchedule.row?.days[String(Number(date.slice(8)))] || '';
+        const sameAsSchedule = !!base && isOffCode(base) === (status === '휴무');
+        const { leave } = await callScheduleApi<{ leave: Leave | null }>('leave', { date, kind: sameAsSchedule ? null : status === '휴무' ? '휴무' : '근무' });
+        const next = { ...mySchedule, leaves: [...mySchedule.leaves.filter((item) => item.date !== date), ...(leave ? [leave] : [])] };
+        setMySchedule(next);
+        saveMyMonth(String(currentUser.id), next);
+      } else {
+        await callHrUsersApi({ action: 'update', id: String(currentUser.id), changes: { work_status: status } });
+      }
 
       setCurrentUser((prev) => {
         if (!prev) return prev;
@@ -1031,6 +1060,7 @@ const bottomMenuItems = isAdmin
             </button>
             )}
 <TopNotice message={toastMessage} tone="auto" />
+            {myScheduleOpen && <MySchedule userId={String(currentUser.id)} onClose={() => setMyScheduleOpen(false)} onLoaded={applyMySchedule} />}
             <div className="relative shrink-0">
               <button type="button" onClick={() => setAccountMenuOpen((open) => !open)} aria-expanded={accountMenuOpen} aria-haspopup="menu" className="flex items-center space-x-1.5 sm:space-x-2 bg-[#F5F6F8] px-2 sm:px-3 py-1.5 rounded-lg border border-[#E2E5E9] max-w-[170px] sm:max-w-none hover:bg-[#E9EDF2] transition">
                 <ShieldCheck className="hidden sm:block h-4 w-4 text-[#243B5A] shrink-0" />
@@ -1045,6 +1075,9 @@ const bottomMenuItems = isAdmin
                   <div className="grid grid-cols-2 gap-1 px-1 pb-2">
                     <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('근무중')} className={`min-h-10 rounded-lg border px-2 py-2 text-[11px] font-bold ${currentUser.work_status !== '휴무' ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 근무중</button>
                     <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('휴무')} className={`min-h-10 rounded-lg border px-2 py-2 text-[11px] font-bold ${currentUser.work_status === '휴무' ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 휴무</button>
+                  </div>
+                  <div className="border-t border-[#E2E5E9] pt-1">
+                    <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setMyScheduleOpen(true); }} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><CalendarDays className="h-4 w-4 text-[#243B5A]" /> 근무표 보기</button>
                   </div>
                   <div className="border-t border-[#E2E5E9] px-1 py-2">
   <PushNotificationButton />
@@ -1226,6 +1259,7 @@ const bottomMenuItems = isAdmin
           {mainTab === 'HR' && (
             <HRManagement 
               isAdmin={isAdmin} 
+              isScheduleManager={!!mySchedule?.manager}
               currentUserRole={currentUser.role}
               currentUser={currentUser}
               initialAction={hrLaunchAction}

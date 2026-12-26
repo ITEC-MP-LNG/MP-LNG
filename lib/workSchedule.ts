@@ -1,0 +1,224 @@
+// 근무표 공용 코드: 서버 호출, 휴대폰 저장(캐시), 오늘 근무 상태 판정, 엑셀 읽기
+import { nextLogoutTime } from '@/lib/sessionTime';
+
+export type LeaveKind = '연차' | '오전반차' | '오후반차' | '대휴' | '휴무' | '근무';
+export type Leave = { date: string; kind: LeaveKind; status: 'approved' | 'pending' | 'rejected' };
+export type Days = Record<string, string>;
+export type ChartRow = { title: string; ships: string[]; tank: string; items: { from: number; to: number; text: string }[] };
+export type MyMonth = {
+  manager: boolean;
+  months: string[];
+  month: string;
+  row: { name: string; team: string; days: Days } | null;
+  chart: ChartRow[];
+  leaves: Leave[];
+  off: string[];
+};
+export type ManageRow = { id: string; team: string; name: string; userId: string | null; days: Days };
+export type ManageMonth = {
+  months: string[];
+  month: string;
+  info: { source: string; uploadedAt: string; updatedAt: string; uploadedBy: string | null } | null;
+  chart: ChartRow[];
+  rows: ManageRow[];
+  leaves: (Leave & { userId: string })[];
+  pending: { userId: string; date: string; name: string | null }[];
+  aliases: Record<string, string>;
+};
+
+export async function callScheduleApi<T = Record<string, unknown>>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch('/api/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ action, payload }),
+    });
+  } catch {
+    throw new Error('서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.');
+  }
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.success) throw new Error(result?.error || '서버에서 처리하지 못했습니다.');
+  return result as T;
+}
+
+// ── 날짜 ──
+export const todayKey = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+export const dateKey = (month: string, day: number) => `${month}-${String(day).padStart(2, '0')}`;
+export const daysInMonth = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+export const weekdayOf = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay();
+export const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+export const monthLabel = (month: string) => `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월`;
+
+// ── 근무 구분 ──
+const OFF_CODES = new Set(['휴무', '턴', '연차', '대휴']);
+const KNOWN_CODES = new Set(['주간', '야간', '휴무', '턴', '연차', '대휴', '반차', '오전반차', '오후반차', '안전교육', '근무']);
+export const isOffCode = (code: string) => OFF_CODES.has(code);
+export const cabinOf = (code: string) => {
+  const m = /^S(\d{4}) (주간|야간)$/.exec(code);
+  return m ? { ship: m[1], shift: m[2] } : null;
+};
+export const isKnownCode = (code: string) => KNOWN_CODES.has(code) || !!cabinOf(code);
+/** 화면 표시용: '턴'은 휴무로 보여줍니다. */
+export const displayCode = (code: string) => (code === '턴' ? '휴무' : code);
+
+/** 근무표를 바탕으로 본인이 정한 연차 등을 덮어쓴 그날의 근무 */
+export function resolveDay(base: string | undefined, leave?: Leave, markedOff = false) {
+  const code = base || '';
+  if (leave?.status === 'approved') {
+    if (leave.kind === '근무') return { code: isOffCode(code) || !code ? '근무' : code, base: code };
+    return { code: leave.kind as string, base: code };
+  }
+  return { code: markedOff ? '휴무' : code, base: code };
+}
+
+export function codeStyle(code: string) {
+  if (cabinOf(code)?.shift === '야간' || code === '야간') return 'bg-[#243B5A] text-white';
+  if (cabinOf(code)) return 'bg-sky-100 text-sky-900';
+  if (code === '연차' || code.endsWith('반차')) return 'bg-amber-100 text-amber-900';
+  if (code === '대휴') return 'bg-violet-100 text-violet-900';
+  if (code === '안전교육') return 'bg-emerald-100 text-emerald-900';
+  if (isOffCode(code)) return 'bg-slate-200 text-slate-600';
+  if (!code) return 'bg-white text-slate-300';
+  return 'bg-white text-[#1F2937]';
+}
+
+/** 그날 그 호선의 공정(없으면 빈 목록 = 돌관 등) */
+export function jobsOf(chart: ChartRow[], ship: string, day: number) {
+  return chart.filter((row) => row.ships.includes(ship)).flatMap((row) =>
+    row.items
+      .filter((item) => {
+        const named = item.text.match(/S\d{4}/g);
+        return item.from <= day && day <= item.to && (!named || named.includes(`S${ship}`));
+      })
+      .map((item) => ({ tank: row.tank, text: item.text })));
+}
+
+/** 오늘 근무표가 없으면 null (기존 방식대로 본인이 정한 상태를 씁니다) */
+export function todayStatusOf(data: MyMonth | null): '근무중' | '휴무' | null {
+  const today = todayKey();
+  if (!data || data.month !== today.slice(0, 7)) return null;
+  const leave = data.leaves.find((item) => item.date === today);
+  const { code } = resolveDay(data.row?.days[String(Number(today.slice(8)))], leave, data.off.includes(today));
+  return code ? (isOffCode(code) ? '휴무' : '근무중') : null;
+}
+
+// ── 본인 근무표 저장(캐시): 로그인 한 번에 한 번만 조회합니다. ──
+const CACHE_KEY = 'work_schedule_me_v1';
+type Cache = { userId: string; until: number; latest: string; months: Record<string, { at: number; data: MyMonth }> };
+
+function readCache(userId: string): Cache | null {
+  try {
+    const cache = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null') as Cache | null;
+    return cache && cache.userId === userId && cache.until > Date.now() ? cache : null;
+  } catch {
+    return null;
+  }
+}
+export function clearMyScheduleCache() {
+  try { localStorage.removeItem(CACHE_KEY); } catch { /* 저장소를 쓸 수 없는 환경 */ }
+}
+export function saveMyMonth(userId: string, data: MyMonth, isDefault = false) {
+  try {
+    const cache = readCache(userId) || { userId, until: nextLogoutTime(), latest: data.month, months: {} };
+    if (isDefault) cache.latest = data.month;
+    cache.months[data.month] = { at: Date.now(), data };
+    localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+  } catch { /* 저장하지 못해도 화면은 그대로 씁니다. */ }
+}
+/** month를 비우면 이번 달(없으면 다음에 올라온 달). maxAge(ms)보다 오래된 저장본은 다시 받습니다. */
+export async function loadMyMonth(userId: string, month?: string, maxAge = Infinity): Promise<MyMonth> {
+  const cache = readCache(userId);
+  const saved = cache?.months[month || cache.latest];
+  if (saved && Date.now() - saved.at < maxAge) return saved.data;
+  const data = await callScheduleApi<MyMonth>('me', month ? { month } : {});
+  saveMyMonth(userId, data, !month);
+  return data;
+}
+
+// ── 엑셀 읽기 ──
+export type ParsedRow = { team: string; name: string; days: Days };
+export type ParsedSheet = { sheet: string; month: string; rows: ParsedRow[]; chart: ChartRow[]; unknown: { name: string; day: number; code: string }[] };
+
+const oneLine = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+/** 세로로 한 글자씩 적은 공정("호\n선\n이\n동\n2A1")은 붙여서 '호선이동 2A1'로 읽습니다. */
+const jobText = (v: unknown) => oneLine(v).replace(/(?<=^|\s)([가-힣](?: [가-힣](?=\s|$)){2,})/g, (m) => m.replace(/ /g, ''));
+export function normalizeCode(v: unknown) {
+  const text = String(v ?? '').replace(/\s+/g, '');
+  const cabin = /^S?(\d{4})(주간|야간)$/.exec(text);
+  return (cabin ? `S${cabin[1]} ${cabin[2]}` : text).slice(0, 30);
+}
+/** 세로로 한 글자씩 적은 팀 이름("사\n무\n실\n\n관리팀")을 이어 붙입니다. */
+const teamName = (v: unknown) => !/\n/.test(String(v ?? '')) ? oneLine(v) : String(v ?? '').split(/\n\s*\n/).map((part) => part.replace(/\s+/g, '')).filter(Boolean).join(' ');
+
+/** 'YYYY-MM-DD ~' 기간이 적힌 시트만 근무표로 읽습니다. */
+export async function parseScheduleFile(file: ArrayBuffer): Promise<ParsedSheet[]> {
+  const loaded = await import('xlsx-js-style');
+  const XLSX = (loaded as unknown as { default?: typeof loaded }).default?.read ? (loaded as unknown as { default: typeof loaded }).default : loaded;
+  const book = XLSX.read(file, { type: 'array' });
+  const result: ParsedSheet[] = [];
+  for (const sheet of book.SheetNames) {
+    const ws = book.Sheets[sheet];
+    if (!ws?.['!ref']) continue;
+    const last = XLSX.utils.decode_range(ws['!ref']).e.r;
+    const merges = ws['!merges'] || [];
+    const mergeAt = (r: number, c: number) => merges.find((m) => m.s.r <= r && r <= m.e.r && m.s.c <= c && c <= m.e.c);
+    const raw = (r: number, c: number) => ws[XLSX.utils.encode_cell({ r, c })]?.v as unknown;
+    const top = (r: number, c: number) => { const m = mergeAt(r, c); return m ? raw(m.s.r, m.s.c) : raw(r, c); };
+
+    let month = '';
+    const parsed: ParsedSheet = { sheet, month, rows: [], chart: [], unknown: [] };
+    for (let r = 0; r <= last; r++) {
+      const period = /^\s*(\d{4})-(\d{2})-\d{2}\s*~/.exec(String(raw(r, 3) ?? ''));
+      if (period) { month = month || `${period[1]}-${period[2]}`; continue; }
+      if (!month) continue;
+      const total = daysInMonth(month);
+      const group = String(top(r, 0) ?? '');
+      const ships = group.match(/S\d{4}/g);
+      if (ships) {
+        const items: ChartRow['items'] = [];
+        for (let day = 1; day <= total; day++) {
+          const text = jobText(raw(r, day + 2));
+          const merge = mergeAt(r, day + 2);
+          // 여러 줄에 걸친 공정은 첫 줄에만 값이 있으므로 아래 줄에도 넣어 줍니다.
+          const shared = !text && merge && merge.s.r < r && merge.s.c === day + 2 ? jobText(raw(merge.s.r, merge.s.c)) : '';
+          if (text || shared) items.push({ from: day, to: Math.min(total, merge ? merge.e.c - 2 : day), text: text || shared });
+        }
+        parsed.chart.push({ title: oneLine(group), ships: ships.map((s) => s.slice(1)), tank: oneLine(raw(r, 1)), items });
+        continue;
+      }
+      const name = String(raw(r, 2) ?? '').replace(/\s+/g, '');
+      if (!group || !name || !Number.isInteger(Number(raw(r, 1))) || raw(r, 1) == null || raw(r, 1) === '') continue;
+      const days: Days = {};
+      for (let day = 1; day <= total; day++) {
+        const code = normalizeCode(raw(r, day + 2));
+        if (!code) continue;
+        days[day] = code;
+        if (!isKnownCode(code)) parsed.unknown.push({ name, day, code });
+      }
+      parsed.rows.push({ team: teamName(group), name, days });
+    }
+    if (month && parsed.rows.length) result.push({ ...parsed, month });
+  }
+  return result;
+}
+
+// ── 이름 → 계정 연결 ──
+export type AppPerson = { id: string; name: string };
+export type MatchRow = { userId: string | null; mustChoose: boolean; candidates: AppPerson[] };
+export function matchPeople(rows: ParsedRow[], people: AppPerson[], aliases: Record<string, string>): MatchRow[] {
+  const norm = (v: string) => v.replace(/\s+/g, '').toLowerCase();
+  const byName = (name: string) => people.filter((person) => norm(person.name) === norm(name));
+  return rows.map((row) => {
+    const sameInSheet = rows.filter((other) => norm(other.name) === norm(row.name)).length;
+    const alias = aliases[row.name];
+    if (sameInSheet === 1 && alias && people.some((person) => person.id === alias)) return { userId: alias, mustChoose: false, candidates: [] };
+    const exact = byName(row.name);
+    if (sameInSheet === 1 && exact.length === 1) return { userId: exact[0].id, mustChoose: false, candidates: [] };
+    if (exact.length) return { userId: null, mustChoose: true, candidates: exact };
+    // '김OOA', '김OOB'처럼 뒤에 글자를 붙인 동명이인
+    const base = /[A-Za-z]$/.test(row.name) ? byName(row.name.slice(0, -1)) : [];
+    return { userId: null, mustChoose: base.length > 0, candidates: base };
+  });
+}

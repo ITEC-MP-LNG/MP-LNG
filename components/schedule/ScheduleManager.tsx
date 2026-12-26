@@ -1,0 +1,341 @@
+'use client';
+
+// 인사관리 > 근무표: 업로드, 수정, 내려받기, 대휴 확인 (근무표 담당자만)
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, Upload, X } from 'lucide-react';
+import { AppSelect } from '@/components/AppSelect';
+import { useAppDialog } from '@/components/AppDialog';
+import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
+import { TopLayer, TopNotice } from '@/components/TopLayer';
+import {
+  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, matchPeople, monthLabel, parseScheduleFile, resolveDay, todayKey,
+  WEEKDAYS, weekdayOf, type AppPerson, type ManageMonth, type ManageRow, type MatchRow, type ParsedSheet,
+} from '@/lib/workSchedule';
+
+const NONE = '__none__';
+const EDIT_CODES = ['주간', '휴무', '턴', '연차', '오전반차', '오후반차', '대휴', '안전교육'];
+const panel = 'rounded-xl border border-[#E2E5E9] bg-white p-3 shadow-xs';
+const subButton = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-bold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-40';
+const mainButton = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-[#243B5A] px-4 text-xs font-bold text-white hover:bg-[#1d3049] disabled:opacity-40';
+const selectClass = 'min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold text-[#1F2937]';
+const messageOf = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+function Modal({ title, onClose, children, footer }: { title: string; onClose: () => void; children: React.ReactNode; footer: React.ReactNode }) {
+  return (
+    <TopLayer>
+      <div className="fixed inset-0 z-[90000] flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4">
+        <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+          <div className="flex items-center justify-between border-b border-[#E2E5E9] px-4 py-2">
+            <h2 className="text-sm font-bold text-[#243B5A]">{title}</h2>
+            <button type="button" onClick={onClose} aria-label="닫기" className="flex h-11 w-11 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F5F6F8]"><X className="h-5 w-5" /></button>
+          </div>
+          <div className="space-y-3 overflow-y-auto p-3">{children}</div>
+          <div className="flex justify-end gap-2 border-t border-[#E2E5E9] p-3 pb-[calc(12px+env(safe-area-inset-bottom))]">{footer}</div>
+        </div>
+      </div>
+    </TopLayer>
+  );
+}
+
+function UploadDialog({ fileName, sheets, people, data, onClose, onSaved }: {
+  fileName: string; sheets: ParsedSheet[]; people: AppPerson[]; data: ManageMonth; onClose: () => void; onSaved: (month: string) => void;
+}) {
+  const [index, setIndex] = useState(() => sheets.reduce((best, sheet, i) => (sheet.month > sheets[best].month ? i : best), 0));
+  const [picked, setPicked] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const sheet = sheets[index];
+  const matches: MatchRow[] = matchPeople(sheet.rows, people, data.aliases);
+  const pick = (i: number) => picked[`${index}-${i}`];
+  const idOf = (i: number) => (pick(i) ? (pick(i) === NONE ? null : pick(i)) : matches[i].userId);
+  const todo = matches.map((match, i) => ({ match, i })).filter(({ match }) => !match.userId);
+  const waiting = todo.filter(({ match, i }) => match.mustChoose && !pick(i)).length;
+  const linked = sheet.rows.filter((_, i) => idOf(i)).length;
+  const exists = data.months.includes(sheet.month);
+
+  const save = async () => {
+    const ids = sheet.rows.map((_, i) => idOf(i)).filter(Boolean);
+    if (new Set(ids).size !== ids.length) { setError('한 계정이 두 사람에게 연결되어 있습니다. 다시 확인해 주세요.'); return; }
+    setBusy(true);
+    setError('');
+    try {
+      await callScheduleApi('upload', {
+        month: sheet.month, source: `${fileName} / ${sheet.sheet}`, chart: sheet.chart,
+        rows: sheet.rows.map((row, i) => ({ ...row, userId: idOf(i) })),
+      });
+      onSaved(sheet.month);
+    } catch (e) {
+      setError(messageOf(e, '업로드에 실패했습니다.'));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal title="근무표 업로드 확인" onClose={busy ? () => {} : onClose} footer={<>
+      <button type="button" className={subButton} disabled={busy} onClick={onClose}>취소</button>
+      <button type="button" className={mainButton} disabled={busy || waiting > 0} onClick={save}>{busy ? '저장 중...' : waiting ? `${waiting}명 선택 필요` : `${monthLabel(sheet.month)} 저장`}</button>
+    </>}>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-[#64748B]">올릴 달</div>
+        <AppSelect ariaLabel="올릴 시트" className={selectClass} value={String(index)} onChange={(v) => { setIndex(Number(v)); setError(''); }} options={sheets.map((item, i) => ({ value: String(i), label: `${monthLabel(item.month)} (${item.sheet.trim()} 시트)` }))} />
+      </div>
+      <div className="grid grid-cols-3 gap-2 text-center">
+        {[['인원', sheet.rows.length], ['계정 연결', linked], ['미등록', sheet.rows.length - linked]].map(([label, count]) => (
+          <div key={label} className="rounded-lg bg-[#F5F6F8] py-2"><div className="text-lg font-extrabold text-[#243B5A]">{count}</div><div className="text-[11px] text-[#64748B]">{label}</div></div>
+        ))}
+      </div>
+      {exists && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">이미 올라온 달입니다. 저장하면 앱에서 고친 근무까지 이 파일 내용으로 바뀝니다. 직원이 정한 연차·반차·대휴는 그대로 남습니다.</div>}
+      {todo.length > 0 && <div className="space-y-2">
+        <div className="text-xs font-bold text-[#1F2937]">계정 확인이 필요한 사람</div>
+        {todo.map(({ match, i }) => {
+          const row = sheet.rows[i];
+          const start = Object.keys(row.days).map(Number).sort((a, b) => a - b)[0];
+          return (
+            <div key={`${index}-${i}`} className="space-y-1.5 rounded-lg border border-[#E2E5E9] p-2.5">
+              <div className="text-xs"><b>{row.name}</b> <span className="text-[#64748B]">{row.team}{start ? ` · ${start}일 ${displayCode(row.days[start])}부터` : ''}</span></div>
+              <AppSelect ariaLabel={`${row.name} 계정 선택`} placeholder={match.mustChoose ? '이름이 같은 사람이 있습니다. 선택해 주세요' : '미등록 (나중에 연결)'} className={selectClass} value={pick(i) || (match.mustChoose ? '' : NONE)}
+                onChange={(v) => setPicked((prev) => ({ ...prev, [`${index}-${i}`]: v }))}
+                options={[{ value: NONE, label: '미등록 (나중에 연결)' }, ...[...match.candidates, ...people.filter((p) => !match.candidates.some((c) => c.id === p.id))].map((p) => ({ value: p.id, label: `${p.name} (${p.id})` }))]} />
+            </div>
+          );
+        })}
+      </div>}
+      {sheet.unknown.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+        <b>처음 보는 근무 표기 {sheet.unknown.length}건</b> (근무로 처리됩니다)<br />{sheet.unknown.slice(0, 8).map((u) => `${u.name} ${u.day}일 "${u.code}"`).join(', ')}{sheet.unknown.length > 8 ? ' 등' : ''}
+      </div>}
+      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>}
+    </Modal>
+  );
+}
+
+function EditDialog({ row, data, people, onClose, onSaved }: { row: ManageRow; data: ManageMonth; people: AppPerson[]; onClose: () => void; onSaved: (message: string) => void }) {
+  const [changes, setChanges] = useState<Record<string, string | null>>({});
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const ships = Array.from(new Set([...data.chart.flatMap((c) => c.ships), ...data.rows.flatMap((r) => Object.values(r.days).map((code) => cabinOf(code)?.ship || ''))])).filter(Boolean).sort();
+  const [ship, setShip] = useState(ships[0] || '');
+  const [account, setAccount] = useState(row.userId || NONE);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const cells: Record<number, DayCell> = {};
+  for (let day = 1; day <= daysInMonth(data.month); day++) {
+    const leave = data.leaves.find((item) => item.userId === row.userId && item.date === dateKey(data.month, day));
+    cells[day] = day in changes ? { code: changes[day] || '', mark: '수정' }
+      : { code: resolveDay(row.days[day], leave).code, mark: leave?.status === 'pending' ? '대휴 신청' : leave?.status === 'approved' ? '본인 설정' : undefined };
+  }
+  const toggle = (day: number) => setSelected((prev) => { const next = new Set(prev); if (next.has(day)) next.delete(day); else next.add(day); return next; });
+  const apply = (code: string | null) => {
+    setChanges((prev) => ({ ...prev, ...Object.fromEntries(Array.from(selected).map((day) => [String(day), code])) }));
+    setSelected(new Set());
+  };
+  const accountChanged = account !== (row.userId || NONE);
+  const count = Object.keys(changes).length;
+
+  const save = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      if (accountChanged) await callScheduleApi('link', { rowId: row.id, userId: account === NONE ? null : account });
+      if (count) await callScheduleApi('set-days', { rowId: row.id, days: changes });
+      onSaved(`${row.name}님의 근무표를 저장했습니다.`);
+    } catch (e) {
+      setError(messageOf(e, '저장에 실패했습니다.'));
+      setBusy(false);
+    }
+  };
+
+  const chip = 'min-h-11 rounded-lg border border-[#E2E5E9] text-xs font-bold disabled:opacity-40';
+  return (
+    <Modal title={`${row.name} · ${monthLabel(data.month)}`} onClose={busy ? () => {} : onClose} footer={<>
+      <button type="button" className={subButton} disabled={busy} onClick={onClose}>닫기</button>
+      <button type="button" className={mainButton} disabled={busy || (!count && !accountChanged)} onClick={save}>{busy ? '저장 중...' : count ? `${count}일 변경 저장` : '저장'}</button>
+    </>}>
+      <MonthGrid month={data.month} cells={cells} selected={selected} onSelect={toggle} />
+      <div className="space-y-2 rounded-xl bg-[#F5F6F8] p-3">
+        <div className="text-xs font-bold text-[#1F2937]">{selected.size ? `${selected.size}일 선택됨. 바꿀 근무를 누르세요.` : '바꿀 날짜를 먼저 누르세요. (여러 날 가능)'}</div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {EDIT_CODES.map((code) => <button key={code} type="button" disabled={!selected.size} onClick={() => apply(code)} className={`${chip} ${codeStyle(code)}`}>{code}</button>)}
+        </div>
+        {ships.length > 0 && <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-1.5">
+          <AppSelect ariaLabel="CABIN 호선" className={selectClass} value={ship} onChange={setShip} options={ships.map((s) => ({ value: s, label: `S${s}` }))} />
+          {['주간', '야간'].map((shift) => <button key={shift} type="button" disabled={!selected.size} onClick={() => apply(`S${ship} ${shift}`)} className={`${chip} ${codeStyle(`S${ship} ${shift}`)}`}>CABIN {shift}</button>)}
+        </div>}
+        <button type="button" disabled={!selected.size} onClick={() => apply(null)} className={`${chip} w-full bg-white text-rose-700`}>근무 비우기</button>
+      </div>
+      <div className="space-y-1">
+        <div className="text-[11px] font-bold text-[#64748B]">연결된 계정</div>
+        <AppSelect ariaLabel="연결 계정" className={selectClass} value={account} onChange={setAccount} options={[{ value: NONE, label: '미등록 (연결 안 함)' }, ...people.map((p) => ({ value: p.id, label: `${p.name} (${p.id})` }))]} />
+      </div>
+      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>}
+    </Modal>
+  );
+}
+
+export default function ScheduleManager({ people }: { people: AppPerson[] }) {
+  const dialog = useAppDialog();
+  const [data, setData] = useState<ManageMonth | null>(null);
+  const [day, setDay] = useState(1);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [upload, setUpload] = useState<{ fileName: string; sheets: ParsedSheet[] } | null>(null);
+  const [editing, setEditing] = useState<ManageRow | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const load = useCallback(async (month?: string, keepDay = false) => {
+    setBusy(true);
+    setError('');
+    try {
+      const next = await callScheduleApi<ManageMonth>('manage', month ? { month } : {});
+      setData(next);
+      const today = todayKey();
+      if (!keepDay) setDay(next.month === today.slice(0, 7) ? Number(today.slice(8)) : 1);
+    } catch (e) {
+      setError(messageOf(e, '근무표를 불러오지 못했습니다.'));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 3000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const chooseFile = async (file?: File) => {
+    if (fileRef.current) fileRef.current.value = '';
+    if (!file) return;
+    setBusy(true);
+    try {
+      const sheets = await parseScheduleFile(await file.arrayBuffer());
+      if (!sheets.length) dialog.alert('근무표를 찾지 못했습니다', "근무 기간('2027-01-01 ~ 2027-01-31')과 이름이 적힌 시트가 있는지 확인해 주세요.");
+      else setUpload({ fileName: file.name, sheets });
+    } catch (e) {
+      console.error('근무표 파일 읽기 실패:', e);
+      dialog.alert('파일 읽기 실패', '엑셀 파일(.xlsx)인지 확인해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const download = async () => {
+    if (!data) return;
+    setBusy(true);
+    try {
+      // 내려받는 순간의 최신 내용으로 만듭니다.
+      const latest = await callScheduleApi<ManageMonth>('manage', { month: data.month });
+      setData(latest);
+      const { downloadScheduleExcel } = await import('@/lib/workScheduleExcel');
+      await downloadScheduleExcel(latest);
+    } catch (e) {
+      dialog.alert('다운로드 실패', messageOf(e, '잠시 후 다시 시도해 주세요.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decide = async (item: ManageMonth['pending'][number], approve: boolean) => {
+    setBusy(true);
+    try {
+      await callScheduleApi('decide', { userId: item.userId, date: item.date, approve });
+      setNotice(`${item.name || item.userId}님의 대휴를 ${approve ? '확인' : '반려'}했습니다.`);
+    } catch (e) {
+      dialog.alert('처리 실패', messageOf(e, '잠시 후 다시 시도해 주세요.'));
+    }
+    await load(data?.month, true);
+  };
+
+  const total = data ? daysInMonth(data.month) : 0;
+  const codeOf = (row: ManageRow, d: number) => {
+    const leave = row.userId && data ? data.leaves.find((item) => item.userId === row.userId && item.date === dateKey(data.month, d)) : undefined;
+    return resolveDay(row.days[d], leave).code;
+  };
+  const teams = Array.from(new Set((data?.rows || []).map((row) => row.team)));
+
+  return (
+    <div className="space-y-3">
+      {dialog.dialog}
+      <TopNotice message={notice} tone="auto" />
+      <div className={`${panel} space-y-2`}>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+          {data && data.months.length > 0 && <div className="col-span-2 sm:w-48"><AppSelect ariaLabel="근무표 월" className={selectClass} value={data.month} onChange={(month) => load(month)} options={data.months.map((m) => ({ value: m, label: monthLabel(m) }))} /></div>}
+          <button type="button" className={mainButton} disabled={busy || !data} onClick={() => fileRef.current?.click()}><Upload className="h-4 w-4" /> 업로드</button>
+          <button type="button" className={subButton} disabled={busy || !data?.rows.length} onClick={download}><Download className="h-4 w-4" /> 다운로드</button>
+          <input ref={fileRef} type="file" accept=".xlsx" className="hidden" aria-label="근무표 파일" onChange={(e) => chooseFile(e.target.files?.[0])} />
+        </div>
+        {data?.info && <p className="break-all text-[11px] text-[#64748B]">{data.info.source} · {new Date(data.info.uploadedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} {data.info.uploadedBy || ''} 업로드</p>}
+      </div>
+      {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error} <button type="button" className="ml-2 underline" onClick={() => load()}>다시 시도</button></div>}
+      {!data && busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>근무표를 불러오는 중...</div>}
+
+      {data && data.pending.length > 0 && <div className={`${panel} space-y-2`}>
+        <div className="text-xs font-bold text-violet-800">대휴 확인 대기 {data.pending.length}건</div>
+        {data.pending.map((item) => (
+          <div key={`${item.userId}-${item.date}`} className="flex items-center justify-between gap-2 rounded-lg bg-violet-50 p-2 text-xs">
+            <span><b>{item.name || item.userId}</b> {item.date} ({WEEKDAYS[weekdayOf(item.date)]})</span>
+            <span className="flex shrink-0 gap-1.5">
+              <button type="button" className={subButton} disabled={busy} onClick={() => decide(item, false)}>반려</button>
+              <button type="button" className={mainButton} disabled={busy} onClick={() => decide(item, true)}>확인</button>
+            </span>
+          </div>
+        ))}
+      </div>}
+
+      {data && !data.rows.length && !busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>올라온 근무표가 없습니다. 엑셀 파일을 업로드해 주세요.</div>}
+
+      {data && data.rows.length > 0 && <>
+        {/* 모바일: 하루씩 보는 목록 */}
+        <div className={`${panel} space-y-3 md:hidden`}>
+          <div className="flex items-center justify-between">
+            <button type="button" aria-label="이전 날" disabled={day <= 1} onClick={() => setDay(day - 1)} className="flex h-11 w-11 items-center justify-center rounded-lg disabled:opacity-25"><ChevronLeft className="h-5 w-5" /></button>
+            <span className="text-sm font-extrabold text-[#243B5A]">{Number(data.month.slice(5))}월 {day}일 ({WEEKDAYS[weekdayOf(dateKey(data.month, day))]})</span>
+            <button type="button" aria-label="다음 날" disabled={day >= total} onClick={() => setDay(day + 1)} className="flex h-11 w-11 items-center justify-center rounded-lg disabled:opacity-25"><ChevronRight className="h-5 w-5" /></button>
+          </div>
+          {teams.map((team) => (
+            <div key={team}>
+              <div className="mb-1 text-[11px] font-bold text-[#64748B]">{team}</div>
+              <div className="divide-y divide-[#E2E5E9] rounded-lg border border-[#E2E5E9]">
+                {data.rows.filter((row) => row.team === team).map((row) => (
+                  <button key={row.id} type="button" onClick={() => setEditing(row)} className="flex min-h-11 w-full items-center justify-between px-3 text-left text-xs">
+                    <span className="font-bold text-[#1F2937]">{row.name}{!row.userId && <em className="ml-1.5 text-[10px] font-semibold not-italic text-amber-700">미등록</em>}</span>
+                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${codeStyle(codeOf(row, day))}`}>{codeOf(row, day) || '-'}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* PC: 한 달 전체 표 */}
+        <div className={`${panel} hidden overflow-x-auto p-0 md:block`}>
+          <table className="w-full border-collapse text-center text-[10px]">
+            <thead><tr className="bg-[#F5F6F8]">
+              <th className="sticky left-0 z-10 min-w-24 border border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-left text-xs">이름</th>
+              {Array.from({ length: total }, (_, i) => {
+                const week = weekdayOf(dateKey(data.month, i + 1));
+                return <th key={i} className={`min-w-10 border border-[#E2E5E9] p-1 ${week === 0 ? 'text-rose-600' : week === 6 ? 'text-blue-600' : ''}`}>{i + 1}<br />{WEEKDAYS[week]}</th>;
+              })}
+            </tr></thead>
+            <tbody>{teams.map((team) => <React.Fragment key={team}>
+              <tr><td colSpan={total + 1} className="border border-[#E2E5E9] bg-slate-50 p-1.5 text-left text-xs font-bold text-[#64748B]"><span className="sticky left-1.5">{team}</span></td></tr>
+              {data.rows.filter((row) => row.team === team).map((row) => (
+                <tr key={row.id} onClick={() => setEditing(row)} className="cursor-pointer hover:outline hover:outline-2 hover:outline-[#243B5A]">
+                  <th className="sticky left-0 z-10 border border-[#E2E5E9] bg-white p-1.5 text-left text-xs"><button type="button" className="font-bold">{row.name}</button>{!row.userId && <em className="ml-1 text-[10px] not-italic text-amber-700">미등록</em>}</th>
+                  {Array.from({ length: total }, (_, i) => {
+                    const code = codeOf(row, i + 1);
+                    const cabin = cabinOf(code);
+                    return <td key={i} className={`border border-[#E2E5E9] p-0.5 font-semibold leading-tight ${codeStyle(code)}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : code}</td>;
+                  })}
+                </tr>
+              ))}
+            </React.Fragment>)}</tbody>
+          </table>
+        </div>
+      </>}
+
+      {upload && data && <UploadDialog {...upload} people={people} data={data} onClose={() => setUpload(null)} onSaved={(month) => { setUpload(null); setNotice(`${monthLabel(month)} 근무표를 저장했습니다.`); void load(month); }} />}
+      {editing && data && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); void load(data.month, true); }} />}
+    </div>
+  );
+}

@@ -34,6 +34,8 @@ import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
 import CertManagement from './cert';
+import ScheduleManager from './schedule/ScheduleManager';
+import { callScheduleApi } from '@/lib/workSchedule';
 import { useAppDialog } from '@/components/AppDialog';
 
 type YardCertDetail = {
@@ -77,6 +79,7 @@ export interface HRUser {
 }
 
 interface HRManagementProps {
+  isScheduleManager?: boolean;
   isAdmin?: boolean;
   currentUserRole?: string;
   currentUser?: any;
@@ -609,6 +612,7 @@ function MultiDateCalendar({ value, onChange }: { value: string[]; onChange: (da
 }
 
 export default function HRManagement({ 
+  isScheduleManager = false,
   isAdmin = false, 
   currentUserRole = '',
   currentUser = null,
@@ -618,8 +622,9 @@ export default function HRManagement({
 }: HRManagementProps) {
   const [users, setUsers] = useState<HRUser[]>([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'ORG' | 'LIST' | 'CERT'>('ORG');
+  const [activeTab, setActiveTab] = useState<'ORG' | 'LIST' | 'CERT' | 'SCHEDULE'>('ORG');
   const [searchTerm, setSearchTerm] = useState('');
+  const scheduledTodayRef = useRef<Set<string>>(new Set());
 
   const [subGroupType, setSubGroupType] = useState<'DEPT' | 'POS' | 'DORM'>('DEPT');
   const [dormitoryLocations, setDormitoryLocations] = useState<string[]>([]);
@@ -800,6 +805,10 @@ export default function HRManagement({
         const { error } = await supabase.from('user_day_status').delete()
           .eq('user_id', targetUser.id).eq('status_date', today).eq('status', '휴무');
         if (error) throw error;
+      }
+      // 오늘 근무표가 있으면 근무표 기록도 같은 상태로 맞춥니다.
+      if (scheduledTodayRef.current.has(String(targetUser.id))) {
+        await callScheduleApi('leave', { userId: String(targetUser.id), date: today, kind: status === '휴무' ? '휴무' : '근무' });
       }
 
       const updatedUser = { ...targetUser, work_status: status };
@@ -1291,6 +1300,8 @@ export default function HRManagement({
 
       // 구성원 화면의 상태도 업무현황과 동일하게 오늘 날짜의 휴무 기록으로 판정합니다.
       const today = getLocalDateKey();
+      // 오늘 근무표가 있는 직원은 근무표 기준으로 표시합니다. (근무표를 못 읽어도 기존 방식으로 표시)
+      const scheduleTodayPromise = callScheduleApi<{ on: string[]; off: string[] }>('today').catch(() => ({ on: [], off: [] }));
       const { data: todayAbsences, error: todayAbsenceError } = await supabase
         .from('user_day_status')
         .select('user_id')
@@ -1298,6 +1309,11 @@ export default function HRManagement({
         .eq('status', '휴무');
       if (todayAbsenceError) throw todayAbsenceError;
       const todayAbsenceUserIds = new Set((todayAbsences || []).map((row: any) => String(row.user_id)));
+
+      const scheduleToday = await scheduleTodayPromise;
+      scheduleToday.on.forEach((id) => todayAbsenceUserIds.delete(String(id)));
+      scheduleToday.off.forEach((id) => todayAbsenceUserIds.add(String(id)));
+      scheduledTodayRef.current = new Set([...scheduleToday.on, ...scheduleToday.off].map(String));
 
       const privateById = new Map((await privateInfoPromise).map(row => [row.id, row]));
 
@@ -1938,7 +1954,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {activeTab !== 'CERT' && (
+          {activeTab !== 'CERT' && activeTab !== 'SCHEDULE' && (
             <div className="relative flex-1 sm:w-80 sm:min-w-[320px]">
               <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
               <input
@@ -1976,9 +1992,17 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
             >
               CERT 자격관리
             </button>
+            {isScheduleManager && <button
+              onClick={() => setActiveTab('SCHEDULE')}
+              className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
+                activeTab === 'SCHEDULE' ? 'bg-[#243B5A] text-white shadow-xs' : 'text-[#64748B] hover:text-[#1F2937]'
+              }`}
+            >
+              근무표
+            </button>}
           </div>
 
-          {activeTab !== 'CERT' && <>
+          {activeTab !== 'CERT' && activeTab !== 'SCHEDULE' && <>
           {isAdmin && (
             <button
               onClick={handleOpenAddModal}
@@ -2008,7 +2032,9 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         </div>
       </div>
 
-      {activeTab === 'CERT' ? (
+      {activeTab === 'SCHEDULE' && isScheduleManager ? (
+        <ScheduleManager people={users.filter((u) => !u.is_suspended).map((u) => ({ id: String(u.id), name: u.name }))} />
+      ) : activeTab === 'CERT' ? (
         <CertManagement
           users={users}
           currentUser={currentUser}
