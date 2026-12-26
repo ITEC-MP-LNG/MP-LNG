@@ -8,7 +8,7 @@ import { useAppDialog } from '@/components/AppDialog';
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, matchPeople, monthLabel, parseScheduleFile, resolveDay, todayKey,
+  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, matchPeople, monthLabel, parseScheduleFile, resolveDay, todayKey,
   WEEKDAYS, weekdayOf, type AppPerson, type ManageMonth, type ManageRow, type MatchRow, type ParsedSheet,
 } from '@/lib/workSchedule';
 
@@ -334,8 +334,8 @@ export default function ScheduleManager({ people }: { people: AppPerson[] }) {
         </div>
       </>}
 
-      {upload && data && <UploadDialog {...upload} people={people} data={data} onClose={() => setUpload(null)} onSaved={(month) => { setUpload(null); setNotice(`${monthLabel(month)} 근무표를 저장했습니다.`); void load(month); }} />}
-      {editing && data && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); void load(data.month, true); }} />}
+      {upload && data && <UploadDialog {...upload} people={people} data={data} onClose={() => setUpload(null)} onSaved={(month) => { clearMyScheduleCache(); setUpload(null); setNotice(`${monthLabel(month)} 근무표를 저장했습니다.`); void load(month); }} />}
+      {editing && data && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { clearMyScheduleCache(); setEditing(null); setNotice(message); void load(data.month, true); }} />}
     </div>
   );
 }

@@ -131,7 +131,9 @@ export function saveMyMonth(userId: string, data: MyMonth, isDefault = false) {
 export async function loadMyMonth(userId: string, month?: string, maxAge = Infinity): Promise<MyMonth> {
   const cache = readCache(userId);
   const saved = cache?.months[month || cache.latest];
-  if (saved && Date.now() - saved.at < maxAge) return saved.data;
+  // 근무표가 없던 때의 저장본은 화면을 열 때 다시 확인합니다. (그 사이에 업로드되었을 수 있음)
+  const usable = saved && (maxAge === Infinity || saved.data.row);
+  if (usable && Date.now() - saved.at < maxAge) return saved.data;
   const data = await callScheduleApi<MyMonth>('me', month ? { month } : {});
   saveMyMonth(userId, data, !month);
   return data;

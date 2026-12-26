@@ -101,7 +101,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
           <div className="flex items-center justify-between border-b border-[#E2E5E9] px-4 py-2">
             <h2 className="flex items-center gap-2 text-sm font-bold text-[#243B5A]"><CalendarDays className="h-4 w-4" /> 내 근무표</h2>
             <div className="flex">
-              <button type="button" onClick={() => load(data?.month, 0)} disabled={busy} aria-label="새로고침" className="flex h-11 w-11 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F5F6F8] disabled:opacity-40"><RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /></button>
+              <button type="button" onClick={() => load(data?.row ? data.month : undefined, 0)} disabled={busy} aria-label="새로고침" className="flex h-11 w-11 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F5F6F8] disabled:opacity-40"><RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} /></button>
               <button type="button" onClick={onClose} aria-label="닫기" className="flex h-11 w-11 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F5F6F8]"><X className="h-5 w-5" /></button>
             </div>
           </div>
