@@ -153,6 +153,9 @@ const [hrLaunchAction, setHrLaunchAction] = useState<'self-edit' | 'my-team' | '
   const [isDormitoryUser, setIsDormitoryUser] = useState(false);
 
   const [hasUnreadNotice, setHasUnreadNotice] = useState(false);
+  // 상단 학사모 아이콘 표시용: 오늘 이후 교육·이벤트의 새 일정 여부와 오늘 본인 교육 여부
+  const [hasNewSchedule, setHasNewSchedule] = useState(false);
+  const [hasMyEducationToday, setHasMyEducationToday] = useState(false);
 
   // 직원 로그인 직후: 공지 팝업 → (닫기 / 오늘 하루 보지 않기) → 안전확인서 순서로 진행합니다.
   // noticeGateDone 이 true 가 되어야 직원 업무 화면이 안전확인서를 띄웁니다.
@@ -696,6 +699,67 @@ if (!targetUser) {
     };
   }, [currentUser, checkUnreadNotices, fetchInventory, fetchEducations]);
 
+  // 상단 학사모 아이콘: 앱을 열 때 한 번만, 오늘 이후 일정의 필요한 열만 조회합니다. (Supabase 호출 최소화)
+  const scheduleUserId = currentUser ? String(currentUser.id || currentUser.name || '') : '';
+  const scheduleUserName = String(currentUser?.name || '').trim().toLowerCase();
+  const scheduleCheckedForRef = useRef('');
+  useEffect(() => {
+    if (!scheduleUserId || scheduleCheckedForRef.current === scheduleUserId) return;
+    scheduleCheckedForRef.current = scheduleUserId;
+
+    const checkSchedules = async () => {
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
+      const [eduResult, eventResult] = await Promise.all([
+        supabase.from('educations').select('edu_date, assigned_workers, created_at, updated_at').gte('edu_date', today),
+        supabase.from('events').select('created_at, updated_at').gte('event_date', today),
+      ]);
+      if (eduResult.error) console.error('교육 일정 확인 실패:', eduResult.error.message);
+      if (eventResult.error) console.error('이벤트 일정 확인 실패:', eventResult.error.message);
+      const educationRows = eduResult.data || [];
+
+      // 교육 화면과 같은 기준으로, 당일 18시가 지나면 표시하지 않습니다.
+      const isBeforeCutoff = Date.now() < new Date(`${today}T18:00:00+09:00`).getTime();
+      setHasMyEducationToday(isBeforeCutoff && educationRows.some((edu) =>
+        String(edu.edu_date).slice(0, 10) === today &&
+        Array.isArray(edu.assigned_workers) &&
+        edu.assigned_workers.some((name: unknown) => String(name || '').trim().toLowerCase() === scheduleUserName)
+      ));
+
+      try {
+        const seenKey = `education_header_seen_${scheduleUserId}`;
+        const seenAt = Number(localStorage.getItem(seenKey) || '0');
+        if (!seenAt) {
+          // 처음 사용하는 기기에서는 기존 일정을 새 일정으로 보지 않습니다.
+          localStorage.setItem(seenKey, String(Date.now()));
+          return;
+        }
+        setHasNewSchedule([...educationRows, ...(eventResult.data || [])].some((row) =>
+          new Date(row.updated_at || row.created_at || 0).getTime() > seenAt
+        ));
+      } catch {
+        // 저장소를 쓸 수 없으면 새 일정 표시는 하지 않습니다.
+      }
+    };
+
+    void checkSchedules();
+  }, [scheduleUserId, scheduleUserName]);
+
+  // 교육·이벤트 화면을 열면(상단 아이콘·하단 메뉴 모두) 새 일정 표시를 지웁니다.
+  useEffect(() => {
+    if (mainTab !== 'EDUCATION' || !scheduleUserId) return;
+    try {
+      localStorage.setItem(`education_header_seen_${scheduleUserId}`, String(Date.now()));
+    } catch {
+      // 저장소를 쓸 수 없으면 이번 접속에서만 지워집니다.
+    }
+    setHasNewSchedule(false);
+  }, [mainTab, scheduleUserId]);
+
+  const scheduleAlert = hasNewSchedule || hasMyEducationToday;
+  const scheduleAlertTitle = hasMyEducationToday
+    ? '오늘 본인 교육이 있습니다.'
+    : hasNewSchedule ? '새 교육·이벤트 일정이 있습니다.' : '교육·이벤트';
+
   const markNavigationAsRead = (tabId: string) => {
     setNavNewFlags((prev) => ({ ...prev, [tabId]: false }));
   };
@@ -887,8 +951,8 @@ const bottomMenuItems = isAdmin
               <Layers className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div>
-              <h1 className="text-sm sm:text-base font-bold text-[#1F2937] tracking-tight leading-none">
-                통합현장관리 <span className="text-[#243B5A]">SYSTEM</span>
+              <h1 className="text-sm sm:text-base font-bold text-[#1F2937] tracking-tight leading-none break-keep">
+                통합현장<wbr />관리 <span className="hidden sm:inline text-[#243B5A]">SYSTEM</span>
               </h1>
               <span className="text-[10px] text-[#64748B] hidden sm:inline-block">Enterprise Field Management</span>
             </div>
@@ -939,6 +1003,20 @@ const bottomMenuItems = isAdmin
               </button>
             )}
             
+            <button
+              type="button"
+              onClick={() => { setMainTab('EDUCATION'); markNavigationAsRead('EDUCATION'); setMoreMenuOpen(false); }}
+              className={`flex items-center justify-center p-2 rounded-lg border transition shrink-0 cursor-pointer ${
+                scheduleAlert
+                  ? 'bg-red-50 text-red-600 border-red-200'
+                  : 'bg-sky-50 text-sky-400 border-sky-200'
+              }`}
+              title={scheduleAlertTitle}
+              aria-label={scheduleAlert ? `교육·이벤트 (${scheduleAlertTitle})` : '교육·이벤트'}
+            >
+              <GraduationCap className="h-4 w-4" />
+            </button>
+
             {(!PROCEDURE_AI_ADMIN_ONLY || isAdmin) && ( // 관리자 전용 여부는 lib/procedureAccess.ts에서 바꿉니다
             <button
               type="button"
@@ -954,7 +1032,7 @@ const bottomMenuItems = isAdmin
 <TopNotice message={toastMessage} tone="auto" />
             <div className="relative shrink-0">
               <button type="button" onClick={() => setAccountMenuOpen((open) => !open)} aria-expanded={accountMenuOpen} aria-haspopup="menu" className="flex items-center space-x-1.5 sm:space-x-2 bg-[#F5F6F8] px-2 sm:px-3 py-1.5 rounded-lg border border-[#E2E5E9] max-w-[170px] sm:max-w-none hover:bg-[#E9EDF2] transition">
-                <ShieldCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#243B5A] shrink-0" />
+                <ShieldCheck className="hidden sm:block h-4 w-4 text-[#243B5A] shrink-0" />
                 <span className="text-xs font-semibold text-[#1F2937] truncate">{currentUser.name}</span>
                 <span className={`text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full font-bold shrink-0 ${currentUser.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{currentUser.work_status === '휴무' ? '휴무' : '근무중'}</span>
                 <ChevronDown className={`h-3.5 w-3.5 text-[#64748B] transition-transform ${accountMenuOpen ? 'rotate-180' : ''}`} />
