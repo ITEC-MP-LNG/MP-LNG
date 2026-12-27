@@ -3582,9 +3582,10 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         
         {/* Header */}
         <div className="flex flex-col gap-1.5 pb-1.5 border-b border-[#E2E5E9]">
-          <div className="flex items-center justify-between gap-2">
+          {/* 모바일: 첫 줄 제목·등록, 둘째 줄 나머지 버튼 / PC: 한 줄 */}
+          <div className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
             <h2 className="shrink-0 text-base font-bold">업무</h2>
-            <div className="flex flex-wrap items-center justify-end gap-1.5 whitespace-nowrap">
+            <div className={`ml-auto flex flex-wrap items-center justify-end gap-1.5 ${isAdmin ? 'order-last w-full sm:order-none sm:w-auto' : ''}`}>
               {(() => {
                 const pendingCount = getMyPendingTasks().length;
                 return (
@@ -3592,7 +3593,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                     type="button"
                     aria-label="미완료 알림"
                     onClick={() => { setMyAssignedTasks(getMyPendingTasks()); setIsAlertOpen(true); }}
-                    className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8]"
+                    className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8]"
                   >
                     <Bell className="h-4 w-4" />
                     {pendingCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-white">{pendingCount}</span>}
@@ -3600,7 +3601,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 );
               })()}
               <button type="button" aria-label="새로고침" onClick={() => { setConsentRefreshKey(key => key + 1); void fetchTasks(); }} disabled={isLoading}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
                 <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
               </button>
               {isAdmin && (
@@ -3608,7 +3609,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   type="button"
                   onClick={() => setIsTrashOpen(true)}
                   title="삭제한 업무 복원"
-                  className="flex h-9 items-center gap-1 rounded-lg border border-[#E2E5E9] bg-white px-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition"
+                  className="flex h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-[#E2E5E9] bg-white px-2 text-xs sm:flex-none sm:px-2.5 font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>휴지통</span>
@@ -3619,7 +3620,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   type="button"
                   onClick={() => setIsPendingTransferOpen(true)}
                   title="받을 업무를 찾지 못한 전달 비고"
-                  className="flex h-9 items-center rounded-lg border border-[#E2E5E9] bg-white px-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition"
+                  className="flex h-9 flex-1 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white px-2 text-xs sm:flex-none sm:px-2.5 font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition"
                 >
                   전달 대기
                 </button>
@@ -3630,22 +3631,22 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                     setImportTargetDate(formatDateToYYYYMMDD(new Date()));
                     setIsWeeklyImportModalOpen(true);
                   }}
-                  className="flex h-9 items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100 transition"
+                  className="flex h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 text-xs sm:flex-none sm:px-2.5 font-semibold text-[#2563EB] hover:bg-blue-100 transition"
                 >
                   <FileText className="h-3.5 w-3.5" />
                   <span>주간 불러오기</span>
                 </button>
               )}
-              {(isAdmin || (taskTab === 'DAILY' && dailySubTab === 'OTHER')) && (
-                <button
-                  onClick={() => handleOpenCreateModal(undefined, taskTab === 'DAILY' && dailySubTab === 'OTHER' ? 'DAILY_OTHER' : undefined)}
-                  className="flex h-9 items-center gap-1 rounded-lg bg-[#243B5A] px-3.5 text-xs font-bold text-white shadow-xs hover:bg-[#1B2F49] transition-colors"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>{taskTab === 'DAILY' && dailySubTab === 'OTHER' ? '야간등록' : '등록'}</span>
-                </button>
-              )}
             </div>
+            {(isAdmin || (taskTab === 'DAILY' && dailySubTab === 'OTHER')) && (
+              <button
+                onClick={() => handleOpenCreateModal(undefined, taskTab === 'DAILY' && dailySubTab === 'OTHER' ? 'DAILY_OTHER' : undefined)}
+                className="ml-auto flex h-9 items-center sm:ml-0 gap-1 rounded-lg bg-[#243B5A] px-3.5 text-xs font-bold text-white shadow-xs hover:bg-[#1B2F49] transition-colors"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{taskTab === 'DAILY' && dailySubTab === 'OTHER' ? '야간등록' : '등록'}</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-1">
