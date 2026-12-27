@@ -6,26 +6,30 @@ export const runtime = 'nodejs';
 
 // 근무표 조회와 저장은 모두 이 API를 거칩니다.
 // 로그인 세션으로 본인을 확인하고, 권한 확인과 처리는 DB 함수 schedule_api가 한 번의 호출로 끝냅니다.
-//  전 직원   : me(본인 근무표), today(오늘 근무/휴무 아이디), leave(연차·반차·대휴)
+//  전 직원   : me(본인 근무표), today(오늘 근무/휴무 아이디), leave·leave-many(연차·반차·대휴), offdays(근무표 휴무 날짜)
 //  관리자    : manage(전체 근무표 보기·다운로드), cabin(업무 화면의 CABIN 편성)
 //  권한자만  : upload, set-days, link, decide(대휴 승인), history-delete(휴가 내역 지우기), set-cabin(CABIN 인원 수정), set-managers(권한 부여, 최초 담당자만)
-const ACTIONS = new Set(['me', 'today', 'cabin', 'leave', 'manage', 'upload', 'set-days', 'link', 'decide', 'set-managers', 'set-cabin', 'history-delete']);
+const ACTIONS = new Set(['me', 'today', 'cabin', 'leave', 'manage', 'upload', 'set-days', 'link', 'decide', 'set-managers', 'set-cabin', 'history-delete', 'leave-many', 'offdays']);
 
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
 
-type LeaveNotice = { ids: string[]; name: string; date: string; kind: string; action: 'add' | 'cancel' };
+type LeaveNotice = { ids: string[]; name: string; date: string; dates?: string[]; kind: string; action: 'add' | 'cancel' };
 
 /** 직원이 휴가를 등록·취소하면 근무표 권한자에게 알립니다. (응답을 보낸 뒤 발송하므로 직원은 기다리지 않음) */
 function notifyManagers(notice: LeaveNotice) {
-  const day = new Date(`${notice.date}T00:00:00Z`);
-  const when = `${day.getUTCMonth() + 1}/${day.getUTCDate()}(${'일월화수목금토'[day.getUTCDay()]})`;
+  const label = (date: string) => {
+    const day = new Date(`${date}T00:00:00Z`);
+    return `${day.getUTCMonth() + 1}/${day.getUTCDate()}(${'일월화수목금토'[day.getUTCDay()]})`;
+  };
+  const dates = notice.dates?.length ? notice.dates : [notice.date];
+  const when = dates.length > 1 ? `${label(dates[0])} 외 ${dates.length - 1}일` : label(dates[0]);
   const what = notice.action === 'cancel' ? '취소' : notice.kind === '대휴' ? '신청' : '등록';
   after(async () => {
     try {
       await sendPushToUsers(getSupabaseAdmin(), notice.ids, {
         title: `[${notice.kind} ${what}] ${notice.name} ${when}`,
-        body: notice.kind === '대휴' && notice.action === 'add' ? '근무표에서 승인 또는 반려해 주세요.' : `${notice.name}님이 ${when} ${notice.kind}를 ${what}했습니다.`,
-        tag: `leave-${notice.name}-${notice.date}-${Date.now()}`,
+        body: notice.kind === '대휴' && notice.action === 'add' ? '근무표에서 승인 또는 반려해 주세요.' : `${notice.name}님이 ${dates.map(label).join(', ')} ${notice.kind}를 ${what}했습니다.`,
+        tag: `leave-${notice.name}-${dates[0]}-${Date.now()}`,
       });
     } catch (error) {
       console.error('휴가 알림 발송 실패:', error instanceof Error ? error.message : 'unknown');
@@ -43,9 +47,10 @@ export async function POST(request: NextRequest) {
     const action = String(body?.action || '');
     if (!ACTIONS.has(action)) return fail('지원하지 않는 요청입니다.', 400);
 
-    const { data, error } = await getSupabaseAdmin().rpc('schedule_api', {
-      p_actor: session.sub, p_action: action, p: body?.payload ?? {},
-    });
+    const db = getSupabaseAdmin();
+    const { data, error } = action === 'leave-many'
+      ? await db.rpc('schedule_leave_many', { p_actor: session.sub, p: body?.payload ?? {} })
+      : await db.rpc('schedule_api', { p_actor: session.sub, p_action: action, p: body?.payload ?? {} });
     if (error) {
       console.error('근무표 처리 오류:', action, error.code, error.message);
       return fail('근무표를 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.', 500);

@@ -35,7 +35,7 @@ import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopL
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
 import CertManagement from './cert';
 import ScheduleManager from './schedule/ScheduleManager';
-import { callScheduleApi } from '@/lib/workSchedule';
+import { callScheduleApi, codeStyle, displayCode, type OffDays } from '@/lib/workSchedule';
 import { useAppDialog } from '@/components/AppDialog';
 
 type YardCertDetail = {
@@ -568,8 +568,17 @@ function StyledDropdown({ value, onChange, children, className = '', disabled = 
   );
 }
 
-function MultiDateCalendar({ value, onChange }: { value: string[]; onChange: (dates: string[]) => void }) {
+function MultiDateCalendar({ value, onChange, userId }: { value: string[]; onChange: (dates: string[]) => void; userId?: string }) {
   const [isOpen, setIsOpen] = useState(false);
+  // 근무표가 있는 달은 근무표 내용을 보여주기만 합니다. (달력을 열 때 한 번만 조회)
+  const [roster, setRoster] = useState<OffDays | null>(null);
+  const [rosterError, setRosterError] = useState(false);
+  const openCalendar = () => {
+    setIsOpen(true);
+    if (!userId) return;
+    setRosterError(false);
+    callScheduleApi<OffDays>('offdays', { userId }).then(setRoster).catch(() => setRosterError(true));
+  };
   const [viewDate, setViewDate] = useState(() => {
     const first = value?.[0];
     return first && /^\d{4}-\d{2}-\d{2}$/.test(first) ? new Date(`${first}T12:00:00`) : new Date();
@@ -582,13 +591,16 @@ function MultiDateCalendar({ value, onChange }: { value: string[]; onChange: (da
   const todayDate = new Date();
   const today = `${todayDate.getFullYear()}-${String(todayDate.getMonth()+1).padStart(2,'0')}-${String(todayDate.getDate()).padStart(2,'0')}`;
   const dateKey = (day: number) => `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+  const locked = !!roster?.months.includes(`${year}-${String(month+1).padStart(2,'0')}`);
+  const waiting = !!userId && !roster && !rosterError;
   const toggleDate = (date: string) => {
     const next = new Set(selected);
-    if (next.has(date)) next.delete(date); else next.add(date);
+    // 근무표가 있는 달에는 새로 고를 수 없고, 전에 골라 둔 표시만 지울 수 있습니다.
+    if (next.has(date)) next.delete(date); else if (waiting || roster?.months.includes(date.slice(0, 7))) return; else next.add(date);
     onChange(Array.from(next).sort());
   };
   return <div className="space-y-2">
-    <button type="button" onClick={() => setIsOpen(true)} className="w-full rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-left text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8]">
+    <button type="button" onClick={openCalendar} className="w-full rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-left text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8]">
       <span className="inline-flex items-center gap-2"><CalendarDays size={15}/> 휴무 날짜 선택</span>
       <span className="float-right rounded-full bg-blue-50 px-2 py-0.5 text-[10px] text-blue-700">{selected.size}일 선택</span>
     </button>
@@ -601,7 +613,10 @@ function MultiDateCalendar({ value, onChange }: { value: string[]; onChange: (da
           <button type="button" onClick={() => setViewDate(new Date(year, month+1, 1))} className="rounded-lg p-2 hover:bg-[#F5F6F8]" aria-label="다음 달"><ChevronRight size={18}/></button>
         </div>
         <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-[#64748B]">{['일','월','화','수','목','금','토'].map(d => <div key={d} className="py-1">{d}</div>)}</div>
-        <div className="grid grid-cols-7 gap-1">{Array.from({length:firstDay}, (_,i) => <div key={`blank-${i}`} />)}{Array.from({length:days}, (_,i) => { const date=dateKey(i+1); const isSelected=selected.has(date); return <button key={date} type="button" onClick={() => toggleDate(date)} className={`aspect-square rounded-lg text-xs font-semibold transition ${isSelected ? 'bg-blue-600 text-white' : date===today ? 'border border-[#243B5A] bg-white text-[#243B5A]' : 'bg-[#F5F6F8] text-[#1F2937] hover:bg-blue-50'}`}>{i+1}</button>; })}</div>
+        <div className="grid grid-cols-7 gap-1">{Array.from({length:firstDay}, (_,i) => <div key={`blank-${i}`} />)}{Array.from({length:days}, (_,i) => { const date=dateKey(i+1); const isSelected=selected.has(date); const code=locked ? roster?.days[date] : undefined; return <button key={date} type="button" disabled={waiting || (locked && !isSelected)} onClick={() => toggleDate(date)} aria-label={`${i+1}일${code ? ` ${displayCode(code)}` : ''}${isSelected ? ' 선택됨' : ''}`} className={`aspect-square rounded-lg text-xs font-semibold transition ${isSelected ? 'bg-blue-600 text-white' : code ? codeStyle(code) : locked ? 'bg-white text-[#94A3B8]' : date===today ? 'border border-[#243B5A] bg-white text-[#243B5A]' : 'bg-[#F5F6F8] text-[#1F2937] hover:bg-blue-50'}`}>{i+1}{code && <span className="block text-[9px] font-bold leading-tight">{displayCode(code).replace('오전반차','오전').replace('오후반차','오후')}</span>}</button>; })}</div>
+        {waiting && <p className="mt-2 text-[11px] text-[#64748B]">근무표를 확인하는 중...</p>}
+        {rosterError && <p className="mt-2 text-[11px] text-rose-700">근무표를 불러오지 못했습니다. 근무표 휴무는 표시되지 않습니다.</p>}
+        {locked && <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900">근무표가 있는 달이라 보기만 됩니다. 연차·반차·대휴는 본인이 &lsquo;근무표 보기&rsquo;에서, 그 밖의 변경은 근무표 담당자가 근무표에서 합니다.</p>}
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E2E5E9] pt-3">
           <button type="button" onClick={() => onChange([])} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8]">전체 해제</button>
           <button type="button" onClick={() => setIsOpen(false)} className="rounded-lg bg-[#243B5A] px-4 py-2 text-xs font-bold text-white">선택 완료 ({selected.size}일)</button>
@@ -2851,7 +2866,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                   {detailAbsenceDatesLoading ? (
                     <div className="text-[11px] text-blue-700">등록된 휴무 날짜를 불러오는 중...</div>
                   ) : (
-                    <MultiDateCalendar value={detailAbsenceDates} onChange={setDetailAbsenceDates} />
+                    <MultiDateCalendar key={detailUser.id} userId={String(detailUser.id)} value={detailAbsenceDates} onChange={setDetailAbsenceDates} />
                   )}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] text-[#64748B]">저장 전까지 변경 내용은 반영되지 않습니다.</span>
@@ -3126,7 +3141,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                   <div className="text-[11px] font-bold text-blue-800">날짜별 휴무 (여러 날짜 선택 가능)</div>
                   {formData.is_suspended
                     ? <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-3 text-[11px] font-semibold text-rose-700">계정 정지 상태에서는 근무 상태와 날짜별 휴무를 변경할 수 없습니다.</div>
-                    : absenceDatesLoading ? <div className="text-[11px] text-blue-700">등록된 휴무 날짜를 불러오는 중...</div> : <MultiDateCalendar value={formData.absence_dates} onChange={(dates) => setFormData(prev => ({ ...prev, absence_dates: dates }))} />}
+                    : absenceDatesLoading ? <div className="text-[11px] text-blue-700">등록된 휴무 날짜를 불러오는 중...</div> : <MultiDateCalendar key={formData.inputId} userId={formData.inputId.trim() && users.some(user => String(user.id) === formData.inputId.trim()) ? formData.inputId.trim() : undefined} value={formData.absence_dates} onChange={(dates) => setFormData(prev => ({ ...prev, absence_dates: dates }))} />}
                   {!formData.is_suspended && <p className="text-[10px] text-blue-700">근무 상태가 ‘근무중’이어도 특정 날짜만 휴무로 등록할 수 있습니다. 선택한 날짜는 업무현황에서 해당 날짜의 휴무자로 처리됩니다.</p>}
                 </div>
               </div>

@@ -10,7 +10,7 @@ import {
   Camera, MapPin, RefreshCw
 } from 'lucide-react';
 import CabinSchedule from '@/components/schedule/CabinSchedule';
-import { cabinDayOf, callScheduleApi, todayKey, type CabinMonth } from '@/lib/workSchedule';
+import { cabinDayOf, callScheduleApi, displayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
 import { supabase } from '@/lib/supabase';
 import { removeTaskPhotos, uploadTaskPhotos } from '@/lib/photosApi';
 import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
@@ -378,7 +378,7 @@ function isFormerEmployee(user: AppUser): boolean {
   return values.some(value => /퇴사|퇴직|퇴사자|퇴직자/.test(value));
 }
 
-function isUserOffOnDate(user: AppUser | undefined, date: string): boolean {
+function isMarkedOff(user: AppUser | undefined, date: string): boolean {
   if (!user || !date) return false;
   // 날짜별 user_day_status 기록만 기준으로 판정합니다.
   // app_users.work_status는 이전 날짜의 값이 남을 수 있으므로 휴무 판정에 사용하지 않습니다.
@@ -981,6 +981,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     const ship = /\d{4}/.exec(task.category || '')?.[0];
     return !!ship && cabinDayOf(cabinMonths[date.slice(0, 7)], date).some((item) => item.ship === ship);
   }, [cabinMonths]);
+  // 그날의 휴무 구분: 근무표(휴무·연차·대휴·반차)를 먼저 보고, 없으면 인사관리의 날짜별 휴무를 봅니다.
+  const restCodeOf = useCallback((user: AppUser | undefined, date: string): string => {
+    if (!user || !date) return '';
+    const code = cabinMonths[date.slice(0, 7)]?.rest?.[String(user.id || '')]?.[String(Number(date.slice(8, 10)))];
+    if (code === '근무') return '';
+    return code && isOffCode(code) ? displayCode(code) : isMarkedOff(user, date) ? '휴무' : code || '';
+  }, [cabinMonths]);
+  const isUserOffOnDate = useCallback((user: AppUser | undefined, date: string) => isOffCode(restCodeOf(user, date)), [restCodeOf]);
+  const restCodeByName = (name: string, date: string) => restCodeOf(appUsers.find(user => user.name?.trim().toLowerCase() === name.trim().toLowerCase()), date);
   const [cabinStatusSubTab, setCabinStatusSubTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
 
@@ -1574,8 +1583,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   const activeUsers = useMemo(() => appUsers.filter(u => !isFormerEmployee(u)), [appUsers]);
   const todayForUserStatus = formatDateToYYYYMMDD(new Date());
-  const workingUsers = useMemo(() => activeUsers.filter(u => !isUserOffOnDate(u, todayForUserStatus)), [activeUsers, todayForUserStatus]);
-  const offUsers = useMemo(() => activeUsers.filter(u => isUserOffOnDate(u, todayForUserStatus)), [activeUsers, todayForUserStatus]);
+  const workingUsers = useMemo(() => activeUsers.filter(u => !isUserOffOnDate(u, todayForUserStatus)), [activeUsers, todayForUserStatus, isUserOffOnDate]);
+  const offUsers = useMemo(() => activeUsers.filter(u => isUserOffOnDate(u, todayForUserStatus)), [activeUsers, todayForUserStatus, isUserOffOnDate]);
   const activeCabinTasks = useMemo(
     () => tasks.filter(t => t.task_type === 'CABIN' && t.status !== 'COMPLETED' && !coveredByRoster(t, todayForUserStatus)),
     [tasks, coveredByRoster, todayForUserStatus]
@@ -1616,11 +1625,17 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       if (!(slot === '종일' || existingSlot === '종일' || slot === existingSlot)) return;
       (task.assigned_names || []).forEach(name => occupied.add(name.trim().toLowerCase()));
     });
-    return processWorkers.map(user => user.name.trim()).filter(name =>
+    // 고른 날짜의 휴무와 CABIN 근무를 기준으로 합니다. (오늘 쉬는 사람도 그날 근무하면 나옵니다)
+    const cabin = new Set([
+      ...tasks.filter(t => t.task_type === 'CABIN' && t.status !== 'COMPLETED' && t.start_date <= date && (t.end_date || t.start_date) >= date && !coveredByRoster(t, date))
+        .flatMap(t => [...(t.day_workers || []), ...(t.evening_workers || []), ...(t.night_workers || [])]),
+      ...cabinDayOf(cabinMonths[date.slice(0, 7)], date).flatMap(ship => [...ship.day, ...ship.night].map(person => person.name)),
+    ].map(name => name.trim().toLowerCase()));
+    return activeUsers.filter(user => !isOperationsOrManagement(user) && !isUserOffOnDate(user, date) && !cabin.has((user.name || '').trim().toLowerCase())).map(user => user.name.trim()).filter(name =>
       name && !occupied.has(name.toLowerCase()) &&
       !assignedList.some(assigned => assigned.trim().toLowerCase() === name.toLowerCase())
     );
-  }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask, processWorkers, assignedList]);
+  }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask, activeUsers, isUserOffOnDate, coveredByRoster, cabinMonths, assignedList]);
 
   // 더 오래된 업무를 필요할 때만 추가로 불러옵니다 (이미 불러온 범위는 다시 조회하지 않음).
   const loadOlderTasks = useCallback(async (fromDate: string): Promise<Task[]> => {
@@ -1766,6 +1781,16 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     };
   }, []);
 
+  // 예정 업무가 있는 달의 근무표를 받아 휴무자를 확인합니다. (올라온 근무표가 있는 달만, 10분에 한 번까지)
+  const uploadedMonths = Object.values(cabinMonths)[0]?.months;
+  const upcomingMonths = Array.from(new Set(tasks.filter(task => task.task_type === 'DAILY' && task.status !== 'COMPLETED' && task.start_date >= todayForUserStatus).map(task => task.start_date.slice(0, 7))))
+    .filter(month => uploadedMonths?.includes(month)).join(',');
+  useEffect(() => { if (upcomingMonths) upcomingMonths.split(',').forEach(month => { void loadCabinMonth(month); }); }, [upcomingMonths, loadCabinMonth]);
+  // 휴무자 조회 창에서 보는 날짜의 근무표
+  const offModalRange = offUserViewMode === 'RANGE' ? [offUserRangeStartDate, offUserRangeEndDate] : offUserViewMode === 'CUSTOM' ? [offUserSelectedDate, offUserSelectedDate] : [todayForUserStatus, shiftDate(todayForUserStatus, 2)];
+  const offModalMonths = isOffUserModalOpen ? (uploadedMonths || []).filter(month => month >= offModalRange[0].slice(0, 7) && month <= offModalRange[1].slice(0, 7)).join(',') : '';
+  useEffect(() => { if (offModalMonths) offModalMonths.split(',').forEach(month => { void loadCabinMonth(month); }); }, [offModalMonths, loadCabinMonth]);
+
   useEffect(() => {
     if (!absenceStatusLoaded || isLoading || absenceReconcileInFlightRef.current) return;
     const today = formatDateToYYYYMMDD(new Date());
@@ -1805,7 +1830,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         const savedIdSet = new Set(savedIds.map(row => row.id));
         for (const { task, removedNames } of pending) {
           if (!savedIdSet.has(task.id)) continue;
-          removedNames.forEach(name => excludedNames.add(name));
+          removedNames.forEach(name => excludedNames.add(`${name}(${task.start_date.slice(5).replace('-', '/')} ${restCodeOf(appUsers.find(item => item.name?.trim().toLowerCase() === name.trim().toLowerCase()), task.start_date)})`));
           changedTasks.push(task);
         }
         if (changedTasks.length) {
@@ -1816,7 +1841,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         absenceReconcileInFlightRef.current = false;
       }
     })();
-  }, [absenceStatusLoaded, isLoading, tasks, appUsers, showCustomAlert]);
+  }, [absenceStatusLoaded, isLoading, tasks, appUsers, showCustomAlert, isUserOffOnDate, restCodeOf]);
 
   const canModifyTaskStatus = useCallback((task: Task) => {
     if (isAdmin) return true;
@@ -2529,7 +2554,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
       const foundUser = appUsers.find(u => u.name?.trim().toLowerCase() === name.toLowerCase());
       if (isUserOffOnDate(foundUser, formData.start_date)) {
-        rejected.push(`${name}(휴무)`);
+        rejected.push(`${name}(${restCodeOf(foundUser, formData.start_date)})`);
         continue;
       }
 
@@ -2565,7 +2590,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
   }, [
     singleWorkerInput, assignedList, dayWorkerList, eveningWorkerList, nightWorkerList,
-    appUsers, formData.task_type, formData.start_date, findDailyAssignmentConflict,
+    appUsers, formData.task_type, formData.start_date, findDailyAssignmentConflict, isUserOffOnDate, restCodeOf,
     showCustomAlert, showCustomConfirm,
   ]);
 
@@ -2594,7 +2619,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
       const foundUser = appUsers.find(user => user.name?.trim().toLowerCase() === name.toLowerCase());
       if (isUserOffOnDate(foundUser, formData.start_date)) {
-        rejected.push(`${name}(휴무)`);
+        rejected.push(`${name}(${restCodeOf(foundUser, formData.start_date)})`);
         continue;
       }
 
@@ -2633,7 +2658,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [
     presetTeams, selectedPresetTeamId, assignedList, appUsers,
     formData.start_date, findDailyAssignmentConflict, showCustomAlert,
-    showCustomConfirm, getCurrentTeamMembers,
+    showCustomConfirm, getCurrentTeamMembers, isUserOffOnDate, restCodeOf,
   ]);
 
   const handleRemoveWorker = useCallback((name: string, target: 'ASSIGNED' | 'DAY' | 'EVENING' | 'NIGHT') => {
@@ -2677,7 +2702,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     for (const wName of workersToCheck) {
       const user = appUsers.find(item => item.name?.trim().toLowerCase() === wName.trim().toLowerCase());
       if (user && isUserOffOnDate(user, formData.start_date)) {
-        showCustomAlert('업무 등록 제한', `${user.name || wName} 휴무입니다.`);
+        showCustomAlert('업무 등록 제한', `${user.name || wName}님은 ${restCodeOf(user, formData.start_date)}입니다. 인원에서 빼거나 날짜를 바꿔 주세요.`);
         return;
       }
     }
@@ -2853,7 +2878,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
     await saveTask();
   }, [
-    isAdmin, canManageTask, currentUser, formData, editingTask,
+    isAdmin, canManageTask, currentUser, formData, editingTask, isUserOffOnDate, restCodeOf,
     dayWorkerList, eveningWorkerList, nightWorkerList, cabinShiftType,
     assignedList, appUsers, tasks, applySavedTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent, qrScanEnabled,
   ]);
@@ -3640,7 +3665,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   </button>
                 );
               })()}
-              <button type="button" aria-label="새로고침" onClick={() => { setConsentRefreshKey(key => key + 1); void fetchTasks(); }} disabled={isLoading}
+              <button type="button" aria-label="새로고침" onClick={() => { setConsentRefreshKey(key => key + 1); void fetchTasks(); [...new Set([todayForUserStatus.slice(0, 7), ...Object.keys(cabinMonths)])].forEach(month => { void loadCabinMonth(month, true); }); }} disabled={isLoading}
                 className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
                 <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
               </button>
@@ -3851,7 +3876,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                         <div className="p-3">
                           {people.length > 0 ? (
                             <div className="flex flex-wrap gap-1.5">
-                              {people.map(user => <span key={user.id || user.name} className="rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-800">{user.name}</span>)}
+                              {people.map(user => <span key={user.id || user.name} className="rounded-lg border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-800">{user.name}{restCodeOf(user, date) !== '휴무' && <b className="ml-1">{restCodeOf(user, date)}</b>}</span>)}
                             </div>
                           ) : <p className="text-xs text-[#64748B]">등록된 휴무자가 없습니다.</p>}
                         </div>
@@ -5567,7 +5592,7 @@ const canChangeStatus =
                           ) : (
                             assignedList.map(name => (
                               <span key={name} className="bg-slate-100 text-[#1F2937] border border-[#E2E5E9] text-[11px] px-2 py-0.5 rounded-full flex items-center gap-1">
-                                {name}
+                                {name}{formData.task_type === 'DAILY' && restCodeByName(name, formData.start_date) && <b className={isOffCode(restCodeByName(name, formData.start_date)) ? 'text-rose-700' : 'text-amber-700'}>{restCodeByName(name, formData.start_date)}</b>}
                                 <button type="button" onClick={() => handleRemoveWorker(name, 'ASSIGNED')} aria-label={`${name} 인원 삭제`}><X className="h-3 w-3" /></button>
                               </span>
                             ))

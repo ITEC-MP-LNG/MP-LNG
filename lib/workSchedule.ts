@@ -82,6 +82,9 @@ export function resolveDay(base: string | undefined, leave?: Leave, markedOff = 
   return { code: markedOff ? '휴무' : code, base: code };
 }
 
+/** 한 사람의 근무표 휴무 날짜 (근무표가 있는 달과, 날짜별 휴무·연차·대휴·반차) */
+export type OffDays = { months: string[]; days: Record<string, string> };
+
 /** 달력에 붙이는 승인 상태 */
 export const leaveMark = (leave?: Leave) =>
   leave && leave.status !== 'approved' ? `${leave.kind.endsWith('반차') ? '반차' : leave.kind} ${leave.status === 'pending' ? '신청' : '반려'}` : undefined;
@@ -118,6 +121,8 @@ export type CabinMonth = {
   months: string[];
   chart: ChartRow[];
   crew: { day: number; code: string; name: string; half: string | null }[];
+  /** 직원 아이디별 휴무·연차·대휴·반차 날짜. '근무'는 휴무일이지만 근무하기로 한 날 */
+  rest?: Record<string, Record<string, string>>;
 };
 export type CabinShip = { ship: string; jobs: string[]; day: { name: string; half: string | null }[]; night: { name: string; half: string | null }[] };
 export const shiftDate = (date: string, amount: number) => new Date(Date.parse(`${date}T00:00:00Z`) + amount * 86400_000).toISOString().slice(0, 10);

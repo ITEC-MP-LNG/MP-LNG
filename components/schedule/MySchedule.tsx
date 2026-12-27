@@ -21,11 +21,13 @@ const FRESH_MS = 10 * 60 * 1000;
 export default function MySchedule({ userId, onClose, onLoaded }: { userId: string; onClose: () => void; onLoaded: (data: MyMonth) => void }) {
   const [data, setData] = useState<MyMonth | null>(null);
   const [day, setDay] = useState(1);
+  // 여러 날 선택: null이면 하루씩 보는 상태
+  const [multi, setMulti] = useState<Set<number> | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   // 연차·반차를 등록한 직후에 보여주는 ERP 안내
-  const [erpGuide, setErpGuide] = useState<{ day: number; kind: LeaveKind } | null>(null);
+  const [erpGuide, setErpGuide] = useState<{ days: number[]; kind: LeaveKind } | null>(null);
 
   const load = useCallback(async (month?: string, maxAge = FRESH_MS) => {
     setBusy(true);
@@ -34,6 +36,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
       const next = await loadMyMonth(userId, month, maxAge);
       const today = todayKey();
       setData(next);
+      setMulti(null);
       setDay(next.month === today.slice(0, 7) ? Number(today.slice(8)) : 1);
       onLoaded(next);
     } catch (e) {
@@ -53,19 +56,39 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
   const leaveOf = (target: number): Leave | undefined => data?.leaves.find((item) => item.date === dateKey(data.month, target));
   const dayOf = (target: number) => resolveDay(data?.row?.days[target], leaveOf(target), data?.off.includes(dateKey(data.month, target)));
 
-  const setLeave = async (kind: LeaveKind | null) => {
-    if (!data) return;
-    const date = dateKey(data.month, day);
+  // 토·일·공휴일에는 신청할 수 없고, 이미 정해 둔 것은 취소만 됩니다.
+  const holidayOn = (target: number) => !!data && ([0, 6].includes(weekdayOf(dateKey(data.month, target))) || !!data.holidays?.includes(dateKey(data.month, target)));
+  const editableOn = (target: number) => {
+    const cell = dayOf(target);
+    return !!data?.row && dateKey(data.month, target) >= todayKey() && (!!leaveOf(target) || (!holidayOn(target) && !!cell.base && !isOffCode(cell.code)));
+  };
+  const pickDay = (target: number) => {
+    if (!multi) { setDay(target); return; }
+    if (!editableOn(target)) { setNotice(`${target}일은 휴무이거나 지난 날이라 선택할 수 없습니다.`); return; }
+    const next = new Set(multi);
+    if (next.has(target)) next.delete(target); else next.add(target);
+    setMulti(next);
+  };
+
+  const setLeave = async (kind: LeaveKind | null, targets: number[]) => {
+    if (!data || !targets.length) return;
+    // 이미 같은 휴가로 등록된 날은 빼고 저장합니다. (ERP 안내에도 새로 등록한 날만 나옴)
+    const days = targets.filter((target) => { const now = leaveOf(target); return !kind || now?.kind !== kind || now.status === 'rejected'; });
+    if (!days.length) { setNotice(`이미 ${kind}로 등록된 날입니다.`); return; }
+    const dates = days.map((target) => dateKey(data.month, target));
+    const hadErp = days.some((target) => isErpLeave(leaveOf(target)?.kind));
+    const label = days.length > 1 ? `${days.length}일` : `${days[0]}일`;
     setBusy(true);
     try {
-      const { leave } = await callScheduleApi<{ leave: Leave | null }>('leave', { date, kind });
-      const next = { ...data, leaves: [...data.leaves.filter((item) => item.date !== date), ...(leave ? [leave] : [])] };
+      const { leaves } = await callScheduleApi<{ leaves: Leave[] }>('leave-many', { dates, kind });
+      const next = { ...data, leaves: [...data.leaves.filter((item) => !dates.includes(item.date)), ...leaves] };
       setData(next);
       saveMyMonth(userId, next);
       onLoaded(next);
-      if (isErpLeave(kind)) setErpGuide({ day, kind: kind! });
-      else if (kind) setNotice(`${day}일 ${kind}를 신청했습니다. 담당자가 승인하면 확정됩니다.`);
-      else setNotice(isErpLeave(leaveOf(day)?.kind) ? '취소했습니다. ERP에 올렸다면 ERP에서도 취소해 주세요.' : '취소했습니다.');
+      setMulti(null);
+      if (isErpLeave(kind)) setErpGuide({ days, kind: kind! });
+      else if (kind) setNotice(`${label} ${kind}를 신청했습니다. 담당자가 승인하면 확정됩니다.`);
+      else setNotice(hadErp ? '취소했습니다. ERP에 올렸다면 ERP에서도 취소해 주세요.' : '취소했습니다.');
     } catch (e) {
       setNotice(e instanceof Error ? e.message : '저장에 실패했습니다.');
     } finally {
@@ -95,9 +118,12 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
   const cabin = cabinOf(current.code) || (current.code.endsWith('반차') ? cabinOf(current.base) : null);
   const jobs = data && cabin ? jobsOf(data.chart, cabin.ship, day) : [];
   const date = data ? dateKey(data.month, day) : '';
-  // 토·일·공휴일에는 신청 항목을 보여주지 않습니다. (이미 정해 둔 것은 취소만 가능)
-  const isHoliday = !!date && ([0, 6].includes(weekdayOf(date)) || !!data?.holidays?.includes(date));
-  const canEdit = !!data?.row && date >= todayKey() && (!!leave || (!isHoliday && !!current.base && !isOffCode(current.code)));
+  const isHoliday = holidayOn(day);
+  const canEdit = editableOn(day);
+  const picked = Array.from(multi || []).sort((a, b) => a - b);
+  const pickedNew = picked.filter((target) => !holidayOn(target));
+  const pickedLeaves = picked.filter((target) => leaveOf(target));
+  const dayLabel = (target: number) => `${Number(date.slice(5, 7))}/${target}(${WEEKDAYS[weekdayOf(dateKey(date.slice(0, 7), target))]})`;
 
   return (
     <TopLayer>
@@ -130,8 +156,19 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
               </div>
             )}
             {data?.row && <>
-              <MonthGrid month={data.month} cells={cells} selected={new Set([day])} onSelect={setDay} holidays={data.holidays} />
-              <section className="space-y-2.5 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-3">
+              <button type="button" aria-pressed={!!multi} disabled={busy} onClick={() => setMulti(multi ? null : new Set(canEdit ? [day] : []))}
+                className={`min-h-11 w-full rounded-lg border text-xs font-bold ${multi ? 'border-[#243B5A] bg-white text-[#243B5A]' : 'border-[#243B5A] bg-[#243B5A] text-white'}`}>{multi ? '여러 날 선택 그만하기' : '연차·반차·대휴 여러 날 선택'}</button>
+              <MonthGrid month={data.month} cells={cells} selected={multi || new Set([day])} onSelect={pickDay} holidays={data.holidays} />
+              {multi && <section aria-label="여러 날 등록" className="space-y-2.5 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-3">
+                <div className="text-sm font-bold text-[#1F2937]">{picked.length ? `${picked.length}일 선택됨` : '달력에서 날짜를 여러 개 누르세요.'}</div>
+                {picked.length > 0 && <p className="text-xs leading-relaxed text-[#64748B]">{picked.map(dayLabel).join(', ')}</p>}
+                <div className="grid grid-cols-2 gap-1.5">
+                  {LEAVES.map(({ kind, label }) => <button key={kind} type="button" disabled={busy || !pickedNew.length} onClick={() => setLeave(kind, pickedNew)} className="min-h-11 rounded-lg border border-[#E2E5E9] bg-white text-xs font-bold text-[#1F2937] disabled:opacity-50">{label}{pickedNew.length > 0 && ` (${pickedNew.length}일)`}</button>)}
+                </div>
+                {pickedLeaves.length > 0 && <button type="button" disabled={busy} onClick={() => setLeave(null, pickedLeaves)} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">등록한 휴가 {pickedLeaves.length}일 취소</button>}
+                <p className="text-[11px] text-[#64748B]">휴무와 토·일·공휴일은 선택되지 않습니다. 달이 바뀌면 달마다 따로 등록해 주세요.</p>
+              </section>}
+              {!multi && <section className="space-y-2.5 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-[#1F2937]">{Number(data.month.slice(5))}월 {day}일 ({WEEKDAYS[weekdayOf(date)]})</span>
                   <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(current.code)}`}>{displayCode(current.code) || '근무 없음'}</span>
@@ -150,12 +187,12 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                   {!isHoliday && <div className="grid grid-cols-2 gap-1.5">
                     {LEAVES.map(({ kind, label }) => {
                       const on = leave?.kind === kind && leave.status !== 'rejected';
-                      return <button key={kind} type="button" disabled={busy || on} onClick={() => setLeave(kind)} className={`min-h-11 rounded-lg border text-xs font-bold transition ${on ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#1F2937] disabled:opacity-50'}`}>{label}</button>;
+                      return <button key={kind} type="button" disabled={busy || on} onClick={() => setLeave(kind, [day])} className={`min-h-11 rounded-lg border text-xs font-bold transition ${on ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#1F2937] disabled:opacity-50'}`}>{label}</button>;
                     })}
                   </div>}
-                  {leave && <button type="button" disabled={busy} onClick={() => setLeave(null)} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">{leave.status === 'approved' ? `${leave.kind} 취소 (근무표대로)` : '신청 취소'}</button>}
+                  {leave && <button type="button" disabled={busy} onClick={() => setLeave(null, [day])} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">{leave.status === 'approved' ? `${leave.kind} 취소 (근무표대로)` : '신청 취소'}</button>}
                 </div>}
-              </section>
+              </section>}
             </>}
           </div>
         </div>
@@ -165,8 +202,8 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
           <h3 className="text-base font-extrabold text-[#243B5A]">근무표에 등록했습니다</h3>
           <p className="text-sm leading-relaxed text-[#1F2937]">이제 <b>회사 ERP에도 결재를 올려 주세요.</b> 정식 처리는 ERP 결재 기준입니다.</p>
           <dl className="space-y-1.5 rounded-lg bg-[#F5F6F8] p-3 text-sm">
-            <div className="flex justify-between"><dt className="text-[#64748B]">날짜</dt><dd className="font-bold">{dateKey(data.month, erpGuide.day)} ({WEEKDAYS[weekdayOf(dateKey(data.month, erpGuide.day))]})</dd></div>
-            <div className="flex justify-between"><dt className="text-[#64748B]">구분</dt><dd className="font-bold">{erpGuide.kind === '연차' ? '연차 (1일)' : `연차, 반일(${erpGuide.kind.slice(0, 2)})`}</dd></div>
+            <div className="flex justify-between"><dt className="shrink-0 pr-3 text-[#64748B]">날짜</dt><dd className="text-right font-bold">{erpGuide.days.map(dayLabel).join(', ')}</dd></div>
+            <div className="flex justify-between"><dt className="text-[#64748B]">구분</dt><dd className="font-bold">{erpGuide.kind === '연차' ? `연차 (${erpGuide.days.length}일)` : `연차, 반일(${erpGuide.kind.slice(0, 2)})${erpGuide.days.length > 1 ? ` ${erpGuide.days.length}일` : ''}`}</dd></div>
           </dl>
           {data.erpUrl && <a href={data.erpUrl} target="_blank" rel="noopener noreferrer" onClick={() => setErpGuide(null)} className="flex min-h-12 items-center justify-center gap-1.5 rounded-lg bg-[#243B5A] text-sm font-bold text-white"><ExternalLink className="h-4 w-4" /> ERP 신청서 열기</a>}
           <button type="button" onClick={() => setErpGuide(null)} className="min-h-11 w-full rounded-lg border border-[#E2E5E9] text-sm font-bold text-[#243B5A]">나중에 하기</button>
