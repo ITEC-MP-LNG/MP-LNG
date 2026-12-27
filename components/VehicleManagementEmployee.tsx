@@ -312,7 +312,7 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
   const noticeClass = notice?.type === 'error' ? 'border-red-200 bg-red-50 text-red-700' : notice?.type === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700';
 
   return (
-    <div className="w-full space-y-3 bg-[#F5F6F8] p-2 pb-24 text-[#1F2937] sm:p-3">
+    <div className="w-full space-y-1.5 bg-[#F5F6F8] px-1 pb-24 pt-1.5 text-[#1F2937] sm:px-2 sm:pt-2">
       <div className="flex items-center justify-between gap-2 px-1">
         <h2 className="flex items-center gap-2 text-base font-bold text-[#243B5A]"><CarFront className="h-5 w-5" /> 차량</h2>
         <div className="flex gap-1.5">
@@ -348,11 +348,11 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">작업용차량운전자교육 자격이 확인된 직원만 차량을 사용할 수 있습니다. (조회는 가능)</div>
       )}
 
-      <section className="space-y-2">
+      <section className="space-y-1.5">
         {loading && vehicles.length === 0 ? (
-          <div className="rounded-xl border border-[#E2E5E9] bg-white py-10 text-center text-xs text-[#64748B]">차량 정보를 불러오는 중입니다.</div>
+          <div className="rounded-xl border border-[#E2E5E9] bg-white py-6 text-center text-xs text-[#64748B]">차량 정보를 불러오는 중입니다.</div>
         ) : vehicles.length === 0 ? (
-          <div className="rounded-xl border border-[#E2E5E9] bg-white py-10 text-center text-xs text-[#64748B]">등록된 차량이 없습니다. 관리자에게 문의해주세요.</div>
+          <div className="rounded-xl border border-[#E2E5E9] bg-white py-6 text-center text-xs text-[#64748B]">등록된 차량이 없습니다. 관리자에게 문의해주세요.</div>
         ) : vehicles.map((vehicle) => {
           const entry = byVehicle.get(vehicle.id);
           const latest = entry?.latest;
@@ -360,7 +360,7 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
           const mine = Boolean(latest && inUse && (isAdmin || isMine(latest)));
           return (
             <article key={vehicle.id} className="overflow-hidden rounded-xl border border-[#E2E5E9] bg-white shadow-sm">
-              <div className="flex items-start justify-between gap-2 p-3">
+              <div className="flex items-start justify-between gap-2 p-2.5">
                 <div className="min-w-0">
                   <h3 className="truncate text-base font-bold">{vehicle.vehicle_number}</h3>
                   {inUse ? (
@@ -388,14 +388,14 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
 
               {inUse ? (
                 mine ? (
-                  <button type="button" onClick={() => setParkFor(latest!)} className="flex h-12 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47]">
+                  <button type="button" onClick={() => setParkFor(latest!)} className="flex h-11 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47]">
                     <ParkingSquare className="h-5 w-5" /> {latest && !isMine(latest) ? '대리 주차하기' : '주차하기'}
                   </button>
                 ) : (
                   <div className="border-t border-[#E2E5E9] px-3 py-2 text-[11px] text-[#64748B]">운전자(또는 관리자)만 주차 처리할 수 있습니다.</div>
                 )
               ) : (
-                <button type="button" disabled={!eligible} onClick={() => setStartFor(vehicle)} className="flex h-12 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47] disabled:bg-slate-300">
+                <button type="button" disabled={!eligible} onClick={() => setStartFor(vehicle)} className="flex h-11 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47] disabled:bg-slate-300">
                   <CarFront className="h-5 w-5" /> 사용 시작
                 </button>
               )}
@@ -405,7 +405,7 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
       </section>
 
       <section className="overflow-hidden rounded-xl border border-[#E2E5E9] bg-white">
-        <button type="button" onClick={() => setShowHistory((v) => !v)} className="flex w-full items-center justify-between px-3 py-3 text-xs font-bold text-[#243B5A]">
+        <button type="button" onClick={() => setShowHistory((v) => !v)} className="flex w-full items-center justify-between px-3 py-2.5 text-xs font-bold text-[#243B5A]">
           <span className="flex items-center gap-1.5"><History className="h-4 w-4" /> 사용이력 <span className="font-normal text-[#94A3B8]">(차량별 최근 {HISTORY_KEEP}건)</span></span>
           <ChevronDown className={`h-4 w-4 transition-transform ${showHistory ? 'rotate-180' : ''}`} />
         </button>

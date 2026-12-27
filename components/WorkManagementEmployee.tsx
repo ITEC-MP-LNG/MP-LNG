@@ -479,7 +479,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       tabIndex={0}
       onClick={() => setSelectedTask(task)}
       onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedTask(task); } }}
-      className="w-full rounded-xl border bg-white p-3 text-left shadow-sm transition-colors hover:bg-slate-50"
+      className="w-full rounded-xl border bg-white p-2.5 text-left shadow-sm transition-colors hover:bg-slate-50"
       style={{ borderColor: BORDER }}
     >
       <div className="flex items-start justify-between gap-3">
@@ -536,18 +536,18 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
   );
 
   const renderSection = (title: string, list: EmployeeTask[], emptyText: string) => (
-    <section className="space-y-2">
+    <section className="space-y-1.5">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-bold text-slate-800">{title}</h3>
         <span className="text-[11px] text-slate-400">{list.length}건</span>
       </div>
-      {list.length ? <div className="space-y-2">{list.map(task => renderTask(task))}</div> : <p className="rounded-xl border border-dashed bg-white px-3 py-4 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>{emptyText}</p>}
+      {list.length ? <div className="space-y-2">{list.map(task => renderTask(task))}</div> : <p className="rounded-xl border border-dashed bg-white px-3 py-2.5 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>{emptyText}</p>}
     </section>
   );
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 p-3 sm:p-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className="w-full space-y-2 px-1 py-1.5 sm:p-2">
+      <div className="flex flex-col gap-1.5 px-1 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '전체 업무' : taskView === 'PAST' ? '지난 업무' : '내 업무'}</h2>
           <p className="mt-0.5 text-xs" style={{ color: MUTED }}>{userName ? `${userName}님 업무 현황` : '로그인 사용자 확인 필요'}</p>
@@ -580,7 +580,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
           {pastTasks.length === 0 ? (
             <p className="rounded-xl border border-dashed bg-white px-3 py-8 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>최근 3일 이내에 완료한 업무가 없습니다.</p>
           ) : pastTasks.map(task => (
-            <div key={task.id} className="rounded-xl border bg-white p-3 shadow-sm" style={{ borderColor: BORDER }}>
+            <div key={task.id} className="rounded-xl border bg-white p-2.5 shadow-sm" style={{ borderColor: BORDER }}>
               <div className="mb-1 flex flex-wrap items-center gap-1.5">
                 {task.category && <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-[10px] font-bold text-[#243B5A]">{task.category}</span>}
                 {task.cargo_hold && <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{task.cargo_hold}</span>}
@@ -601,16 +601,16 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
 
       {!isLoading && safetyConfirmed && taskView !== 'PAST' && (
         <>
-          <div className="space-y-5">
-            <div className="rounded-2xl border bg-white p-3 sm:p-4" style={{ borderColor: BORDER }}>
-              <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="space-y-1.5">
+            <div className="rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '오늘 전체 업무' : '오늘 업무'}</h3>
                   <p className="mt-0.5 text-[11px] text-slate-400">{today}</p>
                 </div>
                 <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{todayTasks.length}건</span>
               </div>
-              <div className="space-y-4">
+              <div className="space-y-2.5">
                 {renderSection('오전 업무', groupedToday.morning, '등록된 오전 업무가 없습니다.')}
                 {renderSection('오후 업무', groupedToday.afternoon, '등록된 오후 업무가 없습니다.')}
                 {renderSection('종일 업무', groupedToday.allDay, '등록된 종일 업무가 없습니다.')}
@@ -618,19 +618,19 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
               </div>
             </div>
 
-            <div className="rounded-2xl border bg-white p-3 sm:p-4" style={{ borderColor: BORDER }}>
-              <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '내일 전체 업무' : '내일 업무'}</h3>
                   <p className="mt-0.5 text-[11px] text-slate-400">{tomorrow}</p>
                 </div>
                 <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{tomorrowTasks.length}건</span>
               </div>
-              {tomorrowTasks.length ? <div className="space-y-2">{tomorrowTasks.map(task => renderTask(task))}</div> : <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>등록된 내일 업무가 없습니다.</p>}
+              {tomorrowTasks.length ? <div className="space-y-2">{tomorrowTasks.map(task => renderTask(task))}</div> : <p className="rounded-xl border border-dashed px-3 py-2.5 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>등록된 내일 업무가 없습니다.</p>}
             </div>
 
-            <div className="rounded-2xl border bg-white p-3 sm:p-4" style={{ borderColor: BORDER }}>
-              <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-extrabold" style={{ color: NAVY }}>야간 자율업무</h3>
                   <p className="mt-0.5 text-[11px] text-slate-400">본인이 작성한 야간업무만 표시됩니다.</p>
@@ -642,7 +642,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
                   <div className="min-w-0 flex-1">{renderTask(task, true)}</div>
                   {canEditNightTask(task) && <button type="button" onClick={() => setNightEditor({ task, title: task.title, description: task.description || '', date: task.start_date })} className="shrink-0 rounded-lg border bg-white px-3 py-2 text-xs font-semibold text-slate-600" style={{ borderColor: BORDER }}>수정</button>}
                 </div>
-              ))}</div> : <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>작성한 야간업무가 없습니다.</p>}
+              ))}</div> : <p className="rounded-xl border border-dashed px-3 py-2.5 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>작성한 야간업무가 없습니다.</p>}
             </div>
           </div>
         </>

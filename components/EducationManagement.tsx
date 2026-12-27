@@ -477,10 +477,10 @@ export default function EducationManagement({
   }
 
   return (
-    <div className="w-full text-[#1F2937] p-4 sm:p-6 space-y-4 font-sans border-box">
+    <div className="w-full text-[#1F2937] px-1 py-1.5 sm:p-2 space-y-1.5 font-sans border-box">
       
       {/* 🚀 상단 타이틀 영역 */}
-      <div className="bg-white p-4 rounded-xl border border-[#E2E5E9] shadow-xs flex items-center justify-between gap-3">
+      <div className="bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-xs flex items-center justify-between gap-2">
         <div className="flex items-center space-x-3">
           <div className="p-2.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-xl text-[#243B5A]">
             <GraduationCap className="h-6 w-6" />
@@ -493,7 +493,7 @@ export default function EducationManagement({
       </div>
 
       {/* 캘린더 컨트롤 및 신규 일정 등록 버튼 */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-white p-4 rounded-xl border border-[#E2E5E9] shadow-xs gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-xs gap-2">
         <div className="flex items-center space-x-2">
           <button
             onClick={() => setCurrentDate(new Date(year, month - 1, 1))}
@@ -550,7 +550,7 @@ export default function EducationManagement({
             <div className="grid grid-cols-7 auto-rows-fr gap-px bg-[#E2E5E9]">
               {calendarDays.map((day, idx) => {
                 if (day === null) {
-                  return <div key={idx} className="bg-[#F5F6F8]/50 min-h-[110px]" />;
+                  return <div key={idx} className="bg-[#F5F6F8]/50 min-h-[92px]" />;
                 }
 
                 const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -561,7 +561,7 @@ export default function EducationManagement({
                 return (
                   <div
                     key={idx}
-                    className={`bg-white p-1.5 min-h-[110px] flex flex-col justify-between hover:bg-[#F5F6F8]/50 transition relative ${
+                    className={`bg-white p-1.5 min-h-[92px] flex flex-col justify-between hover:bg-[#F5F6F8]/50 transition relative ${
                       isToday ? 'bg-blue-50/30' : ''
                     }`}
                   >

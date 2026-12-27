@@ -3454,12 +3454,12 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   return (
     <div className="bg-transparent min-h-screen w-full text-[#1F2937] p-0 m-0">
-      <div className="relative w-full border-b border-white/70 p-2.5 sm:p-4 space-y-3">
+      <div className="relative w-full border-b border-white/70 px-1 py-1.5 sm:p-2 space-y-1.5">
         {/* 유리 효과는 뒤쪽 층에만 줍니다. 이 div에 직접 backdrop-blur를 주면 업무 등록·상세 팝업이 화면이 아니라 이 영역 안에 갇힙니다. */}
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/70 backdrop-blur-md" />
         
         {/* Header */}
-        <div className="flex flex-col gap-2.5 pb-2.5 border-b border-[#E2E5E9]">
+        <div className="flex flex-col gap-1.5 pb-1.5 border-b border-[#E2E5E9]">
           <div className="flex items-center justify-between gap-2">
             <h2 className="shrink-0 text-base font-bold">업무</h2>
             <div className="flex flex-wrap items-center justify-end gap-1.5 whitespace-nowrap">
@@ -3544,7 +3544,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         ) : (
           <>
         <details className="group rounded-xl border border-[#E2E5E9] bg-[#F8FAFC] text-xs shadow-2xs">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 [&::-webkit-details-marker]:hidden">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 [&::-webkit-details-marker]:hidden">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
               <span className="flex items-center gap-1 font-bold text-[#243B5A]"><Users className="h-3.5 w-3.5" /> 인원 현황</span>
               <span>근무 <strong className="text-emerald-600">{workingUsers.length}</strong></span>
@@ -3831,7 +3831,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             {myPastTasks.length === 0 ? (
               <div className="rounded-xl border bg-white py-10 text-center text-xs text-[#64748B]">최근 3일 이내에 완료한 내 업무가 없습니다.</div>
             ) : myPastTasks.map(t => (
-              <div key={`mine-${t.id}`} className="rounded-xl border bg-white p-3 shadow-2xs">
+              <div key={`mine-${t.id}`} className="rounded-xl border bg-white p-2.5 shadow-2xs">
                 <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">
                   <span className="font-bold text-[#243B5A]">{t.category || '호선 미지정'}</span>
                   {t.cargo_hold && <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">{t.cargo_hold}</span>}
@@ -3856,8 +3856,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           </div>
         ) : taskTab === 'DAILY' ? (
           <>
-          <div className="md:hidden space-y-2">
-            <div className="relative grid grid-cols-2 gap-2 rounded-xl border border-[#E2E5E9] bg-white p-2">
+          <div className="md:hidden space-y-1.5">
+            <div className="relative grid grid-cols-2 gap-1.5 rounded-xl border border-[#E2E5E9] bg-white p-1.5">
               <button
                 type="button"
                 onClick={() => setActiveFilterDropdown(activeFilterDropdown === 'mobile-vessel' ? null : 'mobile-vessel')}
@@ -3895,7 +3895,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 {dailySubTab === 'ACTIVE' ? '등록된 진행중/대기 일일 업무가 없습니다.' : dailySubTab === 'OTHER' ? '등록된 야간업무진행가 없습니다.' : '완료 이력이 없습니다.'}
               </div>
             ) : filteredTasks.map((t) => (
-              <div key={`mobile-${t.id}`} className={`rounded-xl border bg-white p-3 shadow-2xs transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'border-[#E2E5E9] hover:border-[#243B5A]'}`} onClick={() => handleOpenTaskDetail(t)}>
+              <div key={`mobile-${t.id}`} className={`rounded-xl border bg-white p-2.5 shadow-2xs transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'border-[#E2E5E9] hover:border-[#243B5A]'}`} onClick={() => handleOpenTaskDetail(t)}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">
@@ -4263,12 +4263,12 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           </div>
         ) : (
           <>
-          <div className="md:hidden space-y-2">
+          <div className="md:hidden space-y-1.5">
             {filteredTasks.length === 0 ? (
               <div className="rounded-xl border bg-white py-10 text-center text-xs text-[#64748B]">등록된 CABIN 편성이 없습니다.</div>
             ) : filteredTasks.map((t) => {
               return (
-                <div key={`cabin-mobile-${t.id}`} className={`rounded-xl border bg-white p-3 shadow-2xs transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'border-[#E2E5E9] hover:border-[#243B5A]'}`} onClick={() => handleOpenTaskDetail(t)}>
+                <div key={`cabin-mobile-${t.id}`} className={`rounded-xl border bg-white p-2.5 shadow-2xs transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'border-[#E2E5E9] hover:border-[#243B5A]'}`} onClick={() => handleOpenTaskDetail(t)}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">

@@ -611,10 +611,10 @@ useEffect(() => {
   const selectedPeople = admin ? people : people.filter(p => selfPerson && String(p.id) === String(selfPerson.id));
   const changeCategory = (next: Category) => { setCategory(next); setSubTab('ALL'); };
 
-  return <div className="space-y-3 text-[#1F2937]">
+  return <div className="space-y-1.5 text-[#1F2937]">
     {appDialog.dialog}
     {notice && <div className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${notice.type === 'error' ? 'border-red-200 bg-red-50 text-red-700' : notice.type === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`} role="status"><span>{notice.message}</span><button type="button" onClick={() => setNotice(null)} aria-label="알림 닫기"><X className="h-3.5 w-3.5" /></button></div>}
-    <div className="rounded-xl border border-[#E2E5E9] bg-white p-3 space-y-3">
+    <div className="rounded-xl border border-[#E2E5E9] bg-white p-2.5 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2"><Award className="h-5 w-5 text-[#243B5A]"/><div><h2 className="text-sm font-bold text-[#243B5A]">자격현황 관리</h2><p className="mt-0.5 text-[10px] text-[#64748B]">HRManagement에서 자격을 가져옵니다. Cert에서 변경한 내용은 HRManagement 원본에 반영되지 않습니다.</p></div></div>
       </div>
@@ -660,7 +660,7 @@ useEffect(() => {
       {categories.map(item => <button key={item.key} type="button" onClick={() => changeCategory(item.key)} className={`rounded-lg border px-3 py-2 text-xs font-bold ${category === item.key ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-[#F5F6F8] text-[#64748B] hover:text-[#243B5A]'}`}>{item.label}</button>)}
     </div>
 
-    <div className="rounded-xl border border-[#E2E5E9] bg-white p-3 space-y-3">
+    <div className="rounded-xl border border-[#E2E5E9] bg-white p-2.5 space-y-2">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(180px,1fr)_minmax(180px,2fr)]">
         <label className="block text-[10px] font-bold text-[#64748B]">교육명 / 종목 서브탭<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="교육명 / 종목 선택" value={subTab} onChange={setSubTab} options={[{ value: 'ALL', label: '전체 자격' }, ...subTabs.map(name => ({ value: name, label: name }))]} /><span className="mt-1 block text-[11px] font-bold text-[#243B5A]">{subTab === 'ALL' ? '전체' : subTab} 인원: {selectedSubtabPeopleCount}명</span></label>
         <label className="text-[10px] font-bold text-[#64748B]">이름 · 사번 · 자격명 검색<div className="relative mt-1"><Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]"/><input className={`${inputClass} pl-8`} value={search} onChange={e => setSearch(e.target.value)} placeholder="이름, 로그인 아이디(사번), 교육명 또는 종목" /></div></label>

@@ -1592,7 +1592,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
   };
 
   return (
-    <div className="space-y-4 font-sans text-[#1F2937]">
+    <div className="space-y-1.5 font-sans text-[#1F2937]">
       <DialogCard
         open={alertInfo.isOpen}
         title={alertInfo.title}
@@ -1602,7 +1602,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
       />
 
       {/* 0. 대분류 메인 탭 네비게이션 (순서: 1.조선소 배치도 -> 2.호선 제원 정보 -> 3.Status) */}
-<div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-white p-2 rounded-xl border border-[#E2E5E9] shadow-2xs">
+<div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-1.5 bg-white p-1 rounded-xl border border-[#E2E5E9] shadow-2xs">
   
   {/* 3등분 그리드 탭 (가로 스크롤 제거 및 균등 분할) */}
   <div className="grid grid-cols-3 w-full gap-1">
@@ -1678,9 +1678,9 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
       {/* 탭 1: 조선소 배치도 (MAP) */}
       {/* ============================================================== */}
       {activeMainTab === 'MAP' && (
-        <div className="space-y-3">
+        <div className="space-y-1.5">
           {/* 상단 컨트롤 바 */}
-          <div className="bg-white p-3.5 rounded-xl border border-[#E2E5E9] shadow-2xs flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
+          <div className="bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-2xs flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
             <div className="flex items-center space-x-2">
               <div className="bg-[#243B5A]/10 p-2 rounded-lg text-[#243B5A]">
                 <Compass className="h-5 w-5" />
@@ -1966,7 +1966,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
             </div>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-3">
+          <div className="bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-3">
             <div className="flex items-center justify-between gap-3 bg-slate-50 border border-[#E2E5E9] rounded-lg px-3 py-2.5">
               <div className="min-w-0">
                 <div className="text-[10px] text-[#64748B] font-semibold mb-0.5">현재 선택된 선주사</div>
@@ -1993,7 +1993,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
             </div>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-[#E2E5E9] shadow-2xs flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
+          <div className="bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-2xs flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
             <div className="flex items-center space-x-2">
               <div className="bg-[#243B5A]/10 p-2 rounded-lg text-[#243B5A]">
                 <Ship className="h-5 w-5" />
@@ -2180,7 +2180,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                 <div
                   key={ship.id}
                   onClick={() => setSelectedShip(ship)}
-                  className="bg-white rounded-xl border border-[#E2E5E9] p-3.5 shadow-2xs space-y-2.5 active:bg-slate-50 transition cursor-pointer"
+                  className="bg-white rounded-xl border border-[#E2E5E9] p-2.5 shadow-2xs space-y-2 active:bg-slate-50 transition cursor-pointer"
                 >
                   <div className="flex justify-between items-start">
                     <div>
@@ -2255,7 +2255,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
       {/* ============================================================== */}
       {activeMainTab === 'STATUS' && (
         <div className="space-y-4">
-          <div className="bg-white p-3.5 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-3">
+          <div className="bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-3">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
               <div className="flex items-center space-x-2">
                 <div className="bg-[#243B5A]/10 p-1.5 rounded-lg text-[#243B5A]">
@@ -2387,7 +2387,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
           {statusSelectorTab === 'LEAK' ? null : currentStatusShip ? (
             <div className="space-y-4">
-              <div className="bg-white p-4 rounded-xl border border-[#E2E5E9] shadow-2xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+              <div className="bg-white p-3 rounded-xl border border-[#E2E5E9] shadow-2xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="bg-[#243B5A] text-white text-xs font-mono font-bold px-2 py-0.5 rounded">

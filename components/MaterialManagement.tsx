@@ -2679,7 +2679,7 @@ if (cat !== 'VBT') return false;
     return String(matched?.category || matched?.sheet_name || '기타') === returnHistoryCategoryFilter;
   }), [returnHistories, inventoryList, inventoryLogs, returnHistoryCategoryFilter]);
   return (
-    <div className="w-full max-w-full overflow-x-hidden text-[#1F2937] space-y-3 font-sans box-border relative pb-28">
+    <div className="w-full max-w-full overflow-x-hidden text-[#1F2937] space-y-1.5 font-sans box-border relative pb-28">
       
       <DialogCard
         open={confirmModal.isOpen}
@@ -3321,18 +3321,18 @@ if (cat !== 'VBT') return false;
         </div>
       )}
 
-      <div className="space-y-2">
+      <div className="space-y-1.5">
         <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#E9ECF1] p-1">
           {([['고정', '기자재'], ['소모성', '소모품'], ['CABIN', 'CABIN']] as [MainTab, string][]).map(([value, label]) => (
             <button key={value} type="button" aria-pressed={inventoryTab === value} onClick={() => switchTab(value)}
-              className={`min-h-12 rounded-xl text-sm font-bold ${inventoryTab === value ? 'bg-[#243B5A] text-white' : 'text-[#374151]'}`}>
+              className={`min-h-10 rounded-xl text-sm font-bold ${inventoryTab === value ? 'bg-[#243B5A] text-white' : 'text-[#374151]'}`}>
               {label}
             </button>
           ))}
         </div>
         <input type="search" value={searchQuery} onChange={e => { setSearchQuery(e.target.value); setSelectedItemSubCategory('전체 보기'); }}
           aria-label="품명 또는 번호 검색" placeholder="품명·번호·S/N으로 바로 찾기"
-          className="h-12 w-full rounded-xl border border-[#CBD5E1] bg-white px-4 text-base" />
+          className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-4 text-base" />
         {inventoryTab === '소모성' && (() => {
           const consumables = inventoryList.filter(item => item.type === '소모성');
           const counts: Record<StockStatus, number> = { 정상: 0, 주의: 0, 부족: 0 };
@@ -3418,10 +3418,10 @@ if (cat !== 'VBT') return false;
 
       {isHome && (
         <>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
             {categoryTiles.map(tile => (
               <button key={tile.name} type="button" onClick={() => openCategory(tile.name)}
-                className="flex min-h-[84px] flex-col justify-between rounded-2xl border border-[#E2E5E9] bg-white p-3.5 text-left hover:border-[#243B5A]">
+                className="flex min-h-[64px] flex-col justify-between rounded-xl border border-[#E2E5E9] bg-white px-3 py-2 text-left hover:border-[#243B5A]">
                 <span className="break-words text-base font-bold">{tile.name === '교정' ? '교정 대상' : tile.name}</span>
                 <span className="text-[13px] text-[#56616F]">{loadingCabin && inventoryTab === 'CABIN' ? '불러오는 중' : `${tile.count}건`}</span>
               </button>
