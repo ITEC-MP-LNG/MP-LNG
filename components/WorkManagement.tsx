@@ -20,10 +20,15 @@ import QrScanModal from '@/components/QrScanModal';
 import VehicleManagementEmployee from '@/components/VehicleManagementEmployee';
 import {
   DEFAULT_TASK_TITLES, DEFAULT_CABIN_TITLES, DEFAULT_CARGO_HOLDS, TRASH_KEEP_DAYS,
-  EMPTY_TRANSFER_DRAFT, RemarkTransferPicker, TransferIncludeDialog, TaskTrashModal,
+  EMPTY_TRANSFER_DRAFT, RemarkTransferPicker, TransferIncludeDialog, TransferPendingModal, TaskTrashModal, hasTransferTarget,
   saveRemarkTransfer, fetchPendingTransfers, matchTransfers, formatTransferBlock,
 } from '@/components/RemarkTransfer';
 import type { TransferDraft, RemarkTransfer } from '@/components/RemarkTransfer';
+
+/** 전달 비고를 받을 수 있는 업무: 오늘 이후의 완료되지 않은 일일업무 */
+const canReceiveTransfer = (task: Task) =>
+  task.task_type === 'DAILY' && task.status !== 'COMPLETED' &&
+  task.start_date >= new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 
 export interface Task {
   id: string;
@@ -1219,6 +1224,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const answeredTransferIdsRef = useRef<Set<string>>(new Set());
   const includedDeleteIdsRef = useRef<string[]>([]);
   const [isTrashOpen, setIsTrashOpen] = useState(false);
+  const [isPendingTransferOpen, setIsPendingTransferOpen] = useState(false);
+  const applySavedTasksRef = useRef<(rows: any[]) => void>(() => {});
 
   // 비고 저장에 성공한 뒤 호출합니다. 전달할 업무를 고르지 않았으면 아무것도 저장하지 않습니다(비고에만 남음).
   const flushRemarkTransfer = useCallback(async (task: Task, remarks: string) => {
@@ -1230,6 +1237,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       { id: task.id, title: task.title, category: task.category, cargo_hold: task.cargo_hold },
       { id: currentUser?.id, name: currentUser?.name },
     );
+    if (result.rows.length > 0) applySavedTasksRef.current(result.rows);
+    if (!result.error && result.forwarded > 0) showCustomAlert('전달 완료', `비고를 저장하고 예정 업무 ${result.forwarded}건의 업무 내용에 넣었습니다.`);
     if (result.error) {
       showCustomAlert('전달 저장 실패', `비고는 저장되었지만 다음 업무로 전달하지 못했습니다.\n${result.error}`);
     }
@@ -1244,15 +1253,16 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       answeredTransferIdsRef.current = new Set();
       return;
     }
-    if (editingTask || !isAdmin) return;
+    // 미리 등록해 둔 예정 업무를 수정할 때도 확인합니다.
+    if (!isAdmin || (editingTask && !canReceiveTransfer(editingTask))) return;
     let cancelled = false;
-    void fetchPendingTransfers().then(list => { if (!cancelled) setPendingTransfers(list); });
+    void fetchPendingTransfers().then(list => { if (!cancelled) setPendingTransfers(list.filter(item => !editingTask || item.source_task_id !== editingTask.id)); });
     return () => { cancelled = true; };
   }, [isModalOpen, editingTask, isAdmin]);
 
   // 업무명(호선·화물창 포함)이 전달 대상과 맞으면 포함 여부를 묻습니다.
   useEffect(() => {
-    if (!isModalOpen || editingTask || !isAdmin || formData.task_type === 'CABIN' || transferPrompt) return;
+    if (!isModalOpen || (editingTask && !canReceiveTransfer(editingTask)) || !isAdmin || formData.task_type === 'CABIN' || transferPrompt) return;
     if (pendingTransfers.length === 0) return;
     const matched = matchTransfers(pendingTransfers, formData)
       .filter(item => !answeredTransferIdsRef.current.has(item.id));
@@ -1544,6 +1554,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         .sort((a, b) => String(a.start_date || '').localeCompare(String(b.start_date || '')));
     });
   }, [fetchTasks]);
+
+  useEffect(() => { applySavedTasksRef.current = rows => { void applySavedTasks(rows); }; }, [applySavedTasks]);
 
   // 삭제된 업무만 목록에서 제거합니다. 일부만 삭제됐으면 전체를 다시 조회합니다.
   const applyDeletedTasks = useCallback(async (rows: any[] | null | undefined, expectedCount: number) => {
@@ -2041,7 +2053,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       const nextRemarks = remarks || '';
       if (previousRemarks === nextRemarks) {
         const draft = remarkTransferRef.current;
-        if (draft.enabled && draft.titles.length > 0 && nextRemarks.trim()) {
+        if (hasTransferTarget(draft) && nextRemarks.trim()) {
           void flushRemarkTransfer(task, nextRemarks);
           setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
           showCustomAlert('전달 완료', '비고를 다음 업무로 전달했습니다.');
@@ -2732,7 +2744,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         }
 
         // 업무 내용에 포함하고 '삭제'를 선택한 전달 메모는 저장에 성공한 뒤에만 지웁니다 (용량 절약).
-        if (!editingTask && includedDeleteIdsRef.current.length > 0) {
+        if (includedDeleteIdsRef.current.length > 0) {
           const { error: transferDeleteError } = await supabase.from('remark_transfers').delete().in('id', includedDeleteIdsRef.current);
           if (transferDeleteError) console.warn('전달 메모 삭제 실패:', transferDeleteError.message);
           includedDeleteIdsRef.current = [];
@@ -3567,7 +3579,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     if ((task.remarks || '') === text) {
       // 내용은 그대로 두고 '전달'만 체크한 경우에도 전달은 저장합니다.
       const draft = remarkTransferRef.current;
-      if (draft.enabled && draft.titles.length > 0 && text.trim()) {
+      if (hasTransferTarget(draft) && text.trim()) {
         void flushRemarkTransfer(task, text);
         setPastRemarkEdit(null);
         showCustomAlert('전달 완료', '비고를 다음 업무로 전달했습니다.');
@@ -3641,6 +3653,16 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   <span>휴지통</span>
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setIsPendingTransferOpen(true)}
+                  title="받을 업무를 찾지 못한 전달 비고"
+                  className="hidden h-9 items-center sm:flex rounded-lg border border-[#E2E5E9] bg-white px-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition"
+                >
+                  전달 대기
                 </button>
               )}
               {isAdmin && taskTab === 'DAILY' && dailySubTab === 'ACTIVE' && (
@@ -4599,6 +4621,10 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           />
         )}
 
+        {isAdmin && isPendingTransferOpen && (
+          <TransferPendingModal onClose={() => setIsPendingTransferOpen(false)} onForwarded={(rows) => { void applySavedTasks(rows); }} />
+        )}
+
         {transferPrompt && isModalOpen && (
           <TransferIncludeDialog items={transferPrompt} onInclude={handleTransferInclude} onSkip={handleTransferSkip} />
         )}
@@ -4622,6 +4648,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
               <RemarkTransferPicker
                 key={pastRemarkEdit.task.id}
                 sourceTitle={pastRemarkEdit.task.title}
+                source={pastRemarkEdit.task}
                 onChange={(draft) => { remarkTransferRef.current = draft; }}
               />
               <div className="flex gap-2">
@@ -4809,6 +4836,7 @@ const canChangeStatus =
                     <RemarkTransferPicker
                       key={statusChangeModal.task.id}
                       sourceTitle={statusChangeModal.task.title}
+                      source={statusChangeModal.task}
                       onChange={(draft) => { remarkTransferRef.current = draft; }}
                     />
                   )}

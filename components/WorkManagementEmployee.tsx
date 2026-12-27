@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { saveMyNightTask, saveMyTaskRemarks, saveMyTaskStatus } from '@/lib/tasksApi';
-import { EMPTY_TRANSFER_DRAFT, RemarkTransferPicker, saveRemarkTransfer } from '@/components/RemarkTransfer';
+import { EMPTY_TRANSFER_DRAFT, hasTransferTarget, RemarkTransferPicker, saveRemarkTransfer } from '@/components/RemarkTransfer';
 import type { TransferDraft } from '@/components/RemarkTransfer';
 
  type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
@@ -338,7 +338,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
     if ((task.remarks || '') === text) {
       // 내용은 그대로 두고 '전달'만 체크한 경우에도 전달은 저장합니다.
       const draft = transferDraftRef.current;
-      if (draft.enabled && draft.titles.length > 0 && text.trim()) {
+      if (hasTransferTarget(draft) && text.trim()) {
         void flushTransfer(task, text);
         setRemarkEditor(null);
         return;
@@ -678,7 +678,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
               {(['PENDING', 'IN_PROGRESS', 'COMPLETED'] as TaskStatus[]).map(status => <button key={status} type="button" onClick={() => setStatusModal(prev => prev ? { ...prev, status } : prev)} className={`rounded-lg border py-2 text-xs font-bold ${statusModal.status === status ? 'text-white' : 'bg-white text-slate-600'}`} style={{ backgroundColor: statusModal.status === status ? NAVY : undefined, borderColor: BORDER }}>{statusText[status]}</button>)}
             </div>
             <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">비고</span><textarea value={statusModal.remarks} onChange={event => setStatusModal(prev => prev ? { ...prev, remarks: event.target.value } : prev)} rows={3} className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-slate-400" placeholder="특이사항이나 전달할 내용을 입력하세요." /></label>
-            <RemarkTransferPicker key={statusModal.task.id} sourceTitle={statusModal.task.title} onChange={draft => { transferDraftRef.current = draft; }} />
+            <RemarkTransferPicker key={statusModal.task.id} sourceTitle={statusModal.task.title} source={statusModal.task} onChange={draft => { transferDraftRef.current = draft; }} />
             <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setStatusModal(null)} className="flex-1 rounded-lg border py-2.5 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving} onClick={() => void updateStatus()} className="flex-1 rounded-lg py-2.5 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
           </div>
         </div>
@@ -728,7 +728,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
             <h3 className="text-base font-bold" style={{ color: NAVY }}>비고 수정</h3>
             <p className="text-xs text-slate-500"><span className="font-bold text-slate-700">{remarkEditor.task.title}</span> · {normalizeTaskDate(remarkEditor.task.start_date)}</p>
             <textarea autoFocus value={remarkEditor.text} onChange={event => setRemarkEditor(prev => prev ? { ...prev, text: event.target.value } : prev)} rows={5} className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-slate-400" placeholder="특이사항이나 전달할 내용을 입력하세요." />
-            <RemarkTransferPicker key={remarkEditor.task.id} sourceTitle={remarkEditor.task.title} onChange={draft => { transferDraftRef.current = draft; }} />
+            <RemarkTransferPicker key={remarkEditor.task.id} sourceTitle={remarkEditor.task.title} source={remarkEditor.task} onChange={draft => { transferDraftRef.current = draft; }} />
             <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setRemarkEditor(null)} className="flex-1 rounded-lg border py-3 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving} onClick={() => void saveRemark()} className="flex-[2] rounded-lg py-3 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
           </div>
         </div>
