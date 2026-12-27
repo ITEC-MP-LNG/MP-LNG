@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 const ACTIONS = new Set([
   'my-status', 'my-remarks', 'my-night',
   'update', 'insert', 'exclude-workers', 'delete', 'delete-weekly-month',
-  'trash-list', 'trash-restore', 'trash-purge',
+  'trash-list', 'trash-restore', 'trash-purge', 'forward-remark',
 ]);
 
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
@@ -23,9 +23,10 @@ export async function POST(request: NextRequest) {
     const action = String(body?.action || '');
     if (!ACTIONS.has(action)) return fail('지원하지 않는 요청입니다.', 400);
 
-    const { data, error } = await getSupabaseAdmin().rpc('task_api', {
-      p_actor: session.sub, p_action: action, p: body?.payload ?? {},
-    });
+    const db = getSupabaseAdmin();
+    const { data, error } = action === 'forward-remark'
+      ? await db.rpc('task_forward_remark', { p_actor: session.sub, p: body?.payload ?? {} })
+      : await db.rpc('task_api', { p_actor: session.sub, p_action: action, p: body?.payload ?? {} });
     if (error) {
       console.error('업무 저장 오류:', action, error.code, error.message);
       return fail('업무를 처리하지 못했습니다. 입력 내용을 확인한 뒤 다시 시도해 주세요.', 500);

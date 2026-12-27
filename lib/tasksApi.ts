@@ -34,6 +34,12 @@ export const saveMyTaskStatus = (id: string, status: string, remarks: string) =>
 export const saveMyTaskRemarks = (id: string, remarks: string) => oneRow('my-remarks', { id, remarks });
 export const saveMyNightTask = (task: { id?: string; title: string; description: string; date: string }) => oneRow('my-night', task);
 
+/** 저장된 비고를 이미 등록된 예정 업무의 '업무 내용'에 덧붙입니다. (transferIds는 관리자가 대기 비고를 넣을 때) */
+export const forwardRemark = async (payload: { sourceId?: string; transferIds?: string[]; taskIds: string[] }) => {
+  const { data, error } = await callTasksApi('forward-remark', payload);
+  return { data: data.rows || [], error };
+};
+
 // ── 관리자 ──
 /** 조건(ifStatus, ifPendingReview)에 맞지 않으면 저장하지 않고 data가 null입니다. weekly: 연결된 주간업무 상태도 함께 저장합니다. */
 export const updateTask = (id: string, changes: Fields, options: { ifStatus?: string; ifPendingReview?: boolean; weekly?: boolean } = {}) =>
