@@ -1918,7 +1918,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
     : [selectedSubCategory];
 
   return (
-    <div className="w-full min-h-screen bg-transparent text-[#1F2937] p-2 sm:p-3 space-y-3 font-sans box-border">
+    <div className="w-full min-h-screen bg-transparent text-[#1F2937] px-1 py-1.5 sm:p-2 space-y-1.5 font-sans box-border">
       {appDialog.dialog}
       <TopNotice
         message={notice?.message}
@@ -1926,7 +1926,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         onClose={() => setNotice(null)}
       />
 
-      <div className="bg-white p-3 rounded-xl border border-[#E2E5E9] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center space-x-3">
           <div className="p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-xl text-[#243B5A]">
             <Users className="h-5 w-5" />
@@ -2017,8 +2017,8 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         />
       ) : <>
       {activeTab === 'ORG' && (
-        <div className="bg-white border border-[#E2E5E9] rounded-xl p-3 shadow-xs space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5E9] pb-2.5">
+        <div className="bg-white border border-[#E2E5E9] rounded-xl p-2.5 shadow-xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5E9] pb-2">
             <div className="flex items-center space-x-2">
               <span className="text-xs font-bold text-[#64748B] flex items-center gap-1 mr-1">
                 <Layers className="h-3.5 w-3.5 text-[#243B5A]" /> 보기:
@@ -2502,14 +2502,14 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 </div>
 
                 {!isCollapsed && (
-                  <div className="p-3 bg-gradient-to-b from-slate-50/50 to-white space-y-3">
+                  <div className="p-2 bg-gradient-to-b from-slate-50/50 to-white space-y-2">
                     {leaders.length > 0 && (
                       <div className="space-y-2">
                         <div className="flex items-center gap-1 text-[11px] font-bold text-[#243B5A] px-1">
                           <GitCommit className="h-3.5 w-3.5 text-[#243B5A]" />
                           <span>파트 리더 (본부장/소장/팀장)</span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-1.5">
                           {leaders.map((leader) => renderMemberCard(leader, true, setDetailUser, isSelf, handleOpenEditModal, handleDeleteUser, canEditUser, isAdmin, handleCallUser))}
                         </div>
                       </div>
@@ -2527,7 +2527,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                           <Users className="h-3.5 w-3.5 text-[#64748B]" />
                           <span>소속 구성원 ({members.length}명)</span>
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-1.5">
                           {members.map((member) => renderMemberCard(member, false, setDetailUser, isSelf, handleOpenEditModal, handleDeleteUser, canEditUser, isAdmin, handleCallUser))}
                         </div>
                       </div>
@@ -2545,7 +2545,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         )
       ) : (
         <div>
-          <div className="block md:hidden space-y-2.5">
+          <div className="block md:hidden space-y-1.5">
             {listViewUsers.map((u, index) => {
               const canEdit = canEditUser(u);
               const joinCareer = calculateCareerDetails(u.join_date);
@@ -2556,7 +2556,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               return (
                 <Fragment key={u.id}>
                 {isFirstFormer && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">퇴사자</div>}
-                <div className={`bg-white p-3 border rounded-xl shadow-xs space-y-2 ${isFormerEmployee(u) ? 'border-amber-200' : 'border-[#E2E5E9]'}`}>
+                <div className={`bg-white p-2.5 border rounded-xl shadow-xs space-y-1.5 ${isFormerEmployee(u) ? 'border-amber-200' : 'border-[#E2E5E9]'}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">

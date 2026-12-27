@@ -572,9 +572,9 @@ export default function NoticeBoard({
   };
 
   return (
-    <div className="w-full text-[#1F2937] space-y-6 font-sans border-box">
+    <div className="w-full text-[#1F2937] space-y-1.5 font-sans border-box">
       {/* 상단 Header */}
-      <div className="bg-white p-4 rounded-xl border border-[#E2E5E9] shadow-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+      <div className="bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-xs flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
         <div className="flex items-center space-x-3 w-full sm:w-auto justify-between sm:justify-start">
           <div className="flex items-center space-x-3">
             <div className="p-2.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-xl text-[#243B5A]">
@@ -627,7 +627,7 @@ export default function NoticeBoard({
 
       {/* ---------------- 1. 공지사항 섹션 ---------------- */}
       <div className="bg-white rounded-xl border border-[#E2E5E9] shadow-xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#E2E5E9] bg-[#F5F6F8] flex items-center justify-between">
+        <div className="px-3 py-2 border-b border-[#E2E5E9] bg-[#F5F6F8] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-[#243B5A]" />
             <span className="text-xs font-bold text-[#1F2937]">공지사항 목록</span>
@@ -638,7 +638,7 @@ export default function NoticeBoard({
         {loading ? (
           <div className="py-8 text-center text-xs text-[#64748B]">공지사항을 불러오는 중...</div>
         ) : notices.length === 0 ? (
-          <div className="py-10 text-center">
+          <div className="py-6 text-center">
             <Bell className="h-7 w-7 mx-auto mb-2 text-[#CBD5E1]" />
             <p className="text-xs text-[#64748B]">등록된 공지사항이 없습니다.</p>
           </div>
@@ -648,7 +648,7 @@ export default function NoticeBoard({
               <div
                 key={notice.id}
                 onClick={() => handleSelectNotice(notice)}
-                className="px-4 py-3 hover:bg-[#F8FAFC] cursor-pointer transition"
+                className="px-3 py-2.5 hover:bg-[#F8FAFC] cursor-pointer transition"
               >
                 <div className="flex items-start gap-3">
                   <div
@@ -704,7 +704,7 @@ export default function NoticeBoard({
 
       {/* ---------------- 2. 개선 및 건의 목록 섹션 ---------------- */}
       <div className="bg-white rounded-xl border border-[#E2E5E9] shadow-xs overflow-hidden">
-        <div className="px-4 py-3 border-b border-[#E2E5E9] bg-[#F5F6F8] flex items-center justify-between">
+        <div className="px-3 py-2 border-b border-[#E2E5E9] bg-[#F5F6F8] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Lightbulb className="h-4 w-4 text-[#243B5A]" />
             <span className="text-xs font-bold text-[#1F2937]">개선 및 건의, 구매 요청</span>
@@ -715,7 +715,7 @@ export default function NoticeBoard({
         {loading ? (
           <div className="py-8 text-center text-xs text-[#64748B]">개선/건의사항을 불러오는 중...</div>
         ) : suggestions.length === 0 ? (
-          <div className="py-10 text-center">
+          <div className="py-6 text-center">
             <Lightbulb className="h-7 w-7 mx-auto mb-2 text-[#CBD5E1]" />
             <p className="text-xs text-[#64748B]">등록된 개선/건의사항이 없습니다.</p>
           </div>
@@ -727,7 +727,7 @@ export default function NoticeBoard({
                 <div
                   key={item.id}
                   onClick={() => handleSelectSuggestion(item)}
-                  className="px-4 py-3.5 hover:bg-[#F8FAFC] cursor-pointer transition"
+                  className="px-3 py-2.5 hover:bg-[#F8FAFC] cursor-pointer transition"
                 >
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5 shrink-0 p-2 rounded-lg bg-[#F5F6F8] text-[#243B5A]">

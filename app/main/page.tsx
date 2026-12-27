@@ -1084,7 +1084,7 @@ const bottomMenuItems = isAdmin
       </header>
 
       <div className="flex-1 max-w-full w-full mx-auto flex">
-        <aside className="hidden md:block relative isolate w-56 border-r border-white/70 p-3 space-y-1 shrink-0">
+        <aside className="hidden md:block relative isolate w-48 border-r border-white/70 p-2 space-y-1 shrink-0">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/45 backdrop-blur-md" />
           <div className="px-3 py-2 text-[10px] font-bold text-[#64748B] uppercase tracking-wider">
             통합 현장관리 Navigation
