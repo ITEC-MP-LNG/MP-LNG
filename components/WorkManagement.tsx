@@ -3583,8 +3583,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         {/* Header */}
         <div className="flex flex-col gap-2.5 pb-2.5 border-b border-[#E2E5E9]">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-bold">업무</h2>
-            <div className="flex items-center gap-1.5">
+            <h2 className="shrink-0 text-base font-bold">업무</h2>
+            <div className="flex flex-wrap items-center justify-end gap-1.5 whitespace-nowrap">
               {(() => {
                 const pendingCount = getMyPendingTasks().length;
                 return (
@@ -3619,7 +3619,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   type="button"
                   onClick={() => setIsPendingTransferOpen(true)}
                   title="받을 업무를 찾지 못한 전달 비고"
-                  className="hidden h-9 items-center sm:flex rounded-lg border border-[#E2E5E9] bg-white px-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition"
+                  className="flex h-9 items-center rounded-lg border border-[#E2E5E9] bg-white px-2.5 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition"
                 >
                   전달 대기
                 </button>
