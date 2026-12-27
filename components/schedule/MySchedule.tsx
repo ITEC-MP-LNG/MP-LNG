@@ -128,8 +128,8 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
   return (
     <TopLayer>
       <TopNotice message={notice} tone="auto" />
-      <div className="fixed inset-0 z-[2147482000] flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4" onClick={onClose}>
-        <div role="dialog" aria-modal="true" aria-label="내 근무표" onClick={(e) => e.stopPropagation()} className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+      <div className="fixed inset-0 z-[2147482000] flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+        <div role="dialog" aria-modal="true" aria-label="내 근무표" onClick={(e) => e.stopPropagation()} className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
           <div className="flex items-center justify-between border-b border-[#E2E5E9] px-4 py-2">
             <h2 className="flex items-center gap-2 text-sm font-bold text-[#243B5A]"><CalendarDays className="h-4 w-4" /> 내 근무표</h2>
             <div className="flex">

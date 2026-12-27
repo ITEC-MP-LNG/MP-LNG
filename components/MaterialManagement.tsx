@@ -358,7 +358,6 @@ export default function MaterialManagement({
   
 
 
-  const [, setSelectedDetailItem] = useState<any | null>(null);
   const [showInventorySheet, setShowInventorySheet] = useState(false);
   const [showMoreFields, setShowMoreFields] = useState(false);
   // '저장 후 계속 추가' 중에는 목록 새로고침을 미루고, 시트를 닫을 때 한 번만 불러옵니다 (호출 최소화).
@@ -537,7 +536,9 @@ export default function MaterialManagement({
       const isCurrentlyOutForCalibration = Boolean(latestCalibrationLog && String(latestCalibrationLog.type || '').includes('교정 반출'));
 
       if (calDateStr && !isCurrentlyOutForCalibration) {
-        const nextCalDate = new Date(calDateStr);
+        // '차기교정일: 2027.03.24'처럼 글자가 섞인 날짜는 아이폰에서 읽지 못하므로 숫자만 뽑아 씁니다.
+        const [, y, m, d] = /(\d{4})\D+(\d{1,2})\D+(\d{1,2})/.exec(calDateStr) || [];
+        const nextCalDate = new Date(Number(y), Number(m) - 1, Number(d));
         if (!isNaN(nextCalDate.getTime())) {
           nextCalDate.setHours(0, 0, 0, 0);
           const diffDays = Math.ceil((nextCalDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
@@ -547,7 +548,7 @@ export default function MaterialManagement({
               item,
               daysLeft: diffDays,
               calDate: inventoryTab === 'CABIN' ? (item.calibration_date || '') : '',
-              nextCalDate: calDateStr
+              nextCalDate: `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`
             });
           }
         }
@@ -965,7 +966,6 @@ export default function MaterialManagement({
 
   const handleOpenInventoryEdit = (item: any) => {
     if (!isAdmin) return showCenterToast('관리자만 자재 정보를 수정할 수 있습니다.');
-    setSelectedDetailItem(null);
     setEditingItem(item);
     setItemType(item.type as MainTab);
 
@@ -1112,7 +1112,6 @@ export default function MaterialManagement({
         const { error } = await supabase.from(targetTableName).delete().eq('id', item.id);
         if (error) throw error;
 
-        setSelectedDetailItem(null);
         setShowInventorySheet(false);
         showCenterToast('자재가 삭제되었습니다.');
         if (item.type === 'CABIN') {
@@ -1360,7 +1359,6 @@ export default function MaterialManagement({
         return;
       }
     }
-    setSelectedDetailItem(null);
     setTargetItem(item);
     setLogType(type);
     setLogQty(1);
@@ -3388,8 +3386,7 @@ if (cat !== 'VBT') return false;
               {calibrationAlertItems.map(({ item, daysLeft, nextCalDate }, idx) => (
                 <div 
                   key={item.id || idx} 
-                  onClick={() => setSelectedDetailItem(item)}
-                  className="p-2 bg-[#F5F6F8] rounded-md border border-[#E2E5E9] flex justify-between items-center cursor-pointer hover:border-amber-400 transition min-w-0"
+                  className="p-2 bg-[#F5F6F8] rounded-md border border-[#E2E5E9] flex justify-between items-center min-w-0"
                 >
                   <div className="min-w-0 pr-2 flex-1">
                     <div className="flex items-center space-x-1 mb-0.5 min-w-0">
@@ -3399,8 +3396,8 @@ if (cat !== 'VBT') return false;
                     <span className="text-[10px] text-[#64748B] block truncate">만료 예정: {nextCalDate}</span>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-white">
-                      {daysLeft <= 0 ? 'D-DAY' : `D-${daysLeft}`}
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full text-white ${daysLeft < 0 ? 'bg-rose-600' : 'bg-amber-500'}`}>
+                      {daysLeft < 0 ? `${-daysLeft}일 지남` : daysLeft === 0 ? 'D-DAY' : `D-${daysLeft}`}
                     </span>
                     {item.type !== 'CABIN' && (
                       <button
