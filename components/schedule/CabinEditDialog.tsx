@@ -1,7 +1,7 @@
 'use client';
 
 // 업무 > CABIN: 하루치 호선 인원 수정. 저장하면 근무표가 바뀌고 CABIN 화면과 본인 근무표에 함께 반영됩니다.
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { TopLayer } from '@/components/TopLayer';

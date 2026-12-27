@@ -30,7 +30,6 @@ import {
   Layers,
   Building2,
   Ship,
-  Sparkles,
   Info,
   CheckCheck,
   RotateCcw,
@@ -299,7 +298,7 @@ export type ShipStatus =
   | 'After G/T SBTT'
   | 'GAS TRIAL';
 
-export const STATUS_PROGRESS_MAP: Record<ShipStatus, number | null> = {
+const STATUS_PROGRESS_MAP: Record<ShipStatus, number | null> = {
   'Sound Test 1St': 14,
   'Sound Test 2nd': 28,
   'Nh3 Test': 42,
@@ -322,7 +321,7 @@ export const STATUS_LIST: ShipStatus[] = [
 export type CommissioningProcessStatus = '대기' | '진행중' | '완료';
 export type CommissioningStatusMap = Record<ShipStatus, CommissioningProcessStatus>;
 
-export const getDefaultCommissioningStatus = (): CommissioningStatusMap => ({
+const getDefaultCommissioningStatus = (): CommissioningStatusMap => ({
   'Sound Test 1St': '대기',
   'Sound Test 2nd': '대기',
   'Nh3 Test': '대기',
@@ -332,7 +331,7 @@ export const getDefaultCommissioningStatus = (): CommissioningStatusMap => ({
   'After G/T SBTT': '대기',
 });
 
-export const normalizeCommissioningStatus = (raw: any, legacyStatus: ShipStatus): CommissioningStatusMap => {
+const normalizeCommissioningStatus = (raw: any, legacyStatus: ShipStatus): CommissioningStatusMap => {
   const result = getDefaultCommissioningStatus();
   const legacyAliases: Record<string, ShipStatus> = {
     'B/F SBTT': 'Before G/T SBTT',
@@ -392,11 +391,11 @@ export const getTankLinkedCommissioningStatus = (tankStatus: ShipTankStatus | un
 };
 
 // Tank 항목 및 단계 정의
-export const TANKS = ['TK1', 'TK2', 'TK3', 'TK4'] as const;
+const TANKS = ['TK1', 'TK2', 'TK3', 'TK4'] as const;
 export type TankKey = typeof TANKS[number]; // 'TK1' | 'TK2' | 'TK3' | 'TK4'
 
 // Tank 공정 순서: S/T 1ST, S/T 2nd, Pre SBTT, NH3, NH3 U/F, NH3 Welding, PBGT, Before G/T SBTT, After G/T SBTT
-export const TANK_STEPS = [
+const TANK_STEPS = [
   { key: 'st_1st', label: 'S/T 1ST' },
   { key: 'st_2nd', label: 'S/T 2nd' },
   { key: 'pre_sbtt', label: 'Pre SBTT' },
@@ -411,7 +410,7 @@ export const TANK_STEPS = [
 export type TankStepKey = typeof TANK_STEPS[number]['key'];
 
 /** 날짜와 값 입력 상태를 기준으로 공정 상태를 자동 판정합니다. */
-export function getTankStepStatus(stepKey: TankStepKey, step: { date?: string; startDate?: string; endDate?: string; value?: string; finalValue?: string } | undefined): CommissioningProcessStatus {
+function getTankStepStatus(stepKey: TankStepKey, step: { date?: string; startDate?: string; endDate?: string; value?: string; finalValue?: string } | undefined): CommissioningProcessStatus {
   if (!step) return '대기';
   const valueText = String(step.value ?? '').trim();
   const hasAnyValue = !!(valueText || step.finalValue || step.date || step.startDate || step.endDate);
@@ -425,7 +424,7 @@ export function getTankStepStatus(stepKey: TankStepKey, step: { date?: string; s
   return dateComplete && valueComplete ? '완료' : '진행중';
 }
 
-export interface TankStepDetail {
+interface TankStepDetail {
   date?: string;       // YYYY-MM-DD (일반 공정용)
   startDate?: string;  // PBGT 전용 시작일
   endDate?: string;    // PBGT 전용 종료일
@@ -439,7 +438,7 @@ export type TankDetail = Record<TankStepKey, TankStepDetail> & { enabled?: boole
 
 export type ShipTankStatus = Record<TankKey, TankDetail>;
 
-export function getDefaultTankStatus(): ShipTankStatus {
+function getDefaultTankStatus(): ShipTankStatus {
   const createEmptySteps = (): TankDetail => ({
     enabled: true,
     st_1st: { date: '', status: '대기', value: '' },
@@ -537,9 +536,6 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
   const [statusModalTankTab, setStatusModalTankTab] = useState<TankKey>('TK1');
 
   // Ship No. 서브탭 제목(Ship No.) 전용 수정 모달
-  const [isShipNoTitleEditModalOpen, setIsShipNoTitleEditModalOpen] = useState(false);
-  const [shipNoTitleEditId, setShipNoTitleEditId] = useState('');
-  const [shipNoTitleEditValue, setShipNoTitleEditValue] = useState('');
 
   // Status 호선 선택 서브탭 설정 모달 상태
   const [statusSelectorTab, setStatusSelectorTab] = useState<'SHIP' | 'OWNER' | 'LEAK'>('SHIP');
@@ -915,61 +911,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
     }));
   };
 
-  const handleDirectStepChange = async (targetStatus: ShipStatus, newProcessStatus: CommissioningProcessStatus) => {
-    if (!selectedShip || !isAdmin) return;
 
-    const nextCommissioningStatus = normalizeCommissioningStatus(
-      selectedShip.commissioning_status,
-      selectedShip.status
-    );
-    nextCommissioningStatus[targetStatus] = newProcessStatus;
-
-    // 규칙 4: STATUS에서 해당 호선의 공정현황 완료 변경 시 제원정보와 연동하여 즉시 Supabase 업데이트
-    try {
-      const { error } = await supabase
-        .from(TABLE_NAME)
-        .update({ commissioning_status: nextCommissioningStatus })
-        .eq('id', selectedShip.id);
-
-      if (error) {
-        showAlert('저장 오류', '공정 상태 연동 저장 중 오류가 발생했습니다: ' + error.message, 'error');
-        return;
-      }
-
-      const updated = { ...selectedShip, commissioning_status: nextCommissioningStatus };
-      setShips(prev => prev.map(s => s.id === selectedShip.id ? updated : s));
-      setSelectedShip(updated);
-    } catch (e: any) {
-      showAlert('오류', '공정 상태 연동 저장에 실패했습니다: ' + (e?.message || '알 수 없는 오류'), 'error');
-    }
-  };
-
-  const handleSaveCommissioningStatus = async () => {
-    if (!selectedShip || !isAdmin) return;
-
-    const commissioningStatus = normalizeCommissioningStatus(
-      selectedShip.commissioning_status,
-      selectedShip.status
-    );
-    try {
-      const { error } = await supabase
-        .from(TABLE_NAME)
-        .update({ commissioning_status: commissioningStatus })
-        .eq('id', selectedShip.id);
-
-      if (error) {
-        showAlert('저장 오류', '시운전 공정 상태 저장 중 오류가 발생했습니다: ' + error.message, 'error');
-        return;
-      }
-
-      const updated = { ...selectedShip, commissioning_status: commissioningStatus };
-      setShips(prev => prev.map(s => s.id === selectedShip.id ? updated : s));
-      setSelectedShip(updated);
-      showAlert('저장 완료', '시운전 공정 상태가 저장되었습니다.', 'success');
-    } catch (e: any) {
-      showAlert('오류', '시운전 공정 상태 저장에 실패했습니다: ' + (e?.message || '알 수 없는 오류'), 'error');
-    }
-  };
 
   const filteredShips = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
@@ -1326,73 +1268,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
     setIsShipPickerOpen(false);
   };
 
-  const handleOpenShipNoTitleEdit = (ship: ShipItem) => {
-    if (!isAdmin) {
-      showAlert('권한 필요', '수정은 관리자 권한만 가능합니다.', 'warning');
-      return;
-    }
 
-    setShipNoTitleEditId(ship.id);
-    setShipNoTitleEditValue(ship.ship_no);
-    setIsShipNoTitleEditModalOpen(true);
-  };
-
-  const handleSaveShipNoTitleEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isAdmin || !shipNoTitleEditId) return;
-
-    const newShipNo = shipNoTitleEditValue.trim();
-    if (!newShipNo) {
-      showAlert('입력 확인', 'Ship No.를 입력해주세요.', 'warning');
-      return;
-    }
-
-    const duplicate = ships.some(
-      (ship) =>
-        ship.id !== shipNoTitleEditId &&
-        ship.ship_no.trim().toLowerCase() === newShipNo.toLowerCase()
-    );
-
-    if (duplicate) {
-      showAlert('중복 안내', `이미 존재하는 Ship No. [${newShipNo}] 입니다. 다른 번호를 입력하세요.`, 'warning');
-      return;
-    }
-
-    try {
-      const targetShip = ships.find((ship) => ship.id === shipNoTitleEditId);
-      if (!targetShip) {
-        showAlert('수정 실패', '수정할 호선을 찾을 수 없습니다.', 'error');
-        return;
-      }
-
-      const { error } = await supabase
-        .from(TABLE_NAME)
-        .update({ ship_no: newShipNo })
-        .eq('id', shipNoTitleEditId);
-
-      if (error) {
-        showAlert('수정 실패', 'Ship No. 수정 중 오류가 발생했습니다: ' + error.message, 'error');
-        return;
-      }
-
-      setShips((prev) =>
-        prev.map((ship) =>
-          ship.id === shipNoTitleEditId
-            ? { ...ship, ship_no: newShipNo }
-            : ship
-        )
-      );
-
-      if (selectedHullNo === targetShip.ship_no) {
-        setSelectedHullNo(newShipNo);
-      }
-
-      setIsShipNoTitleEditModalOpen(false);
-      showAlert('수정 완료', `[Ship #${targetShip.ship_no}]의 Ship No.가 [${newShipNo}]로 수정되었습니다.`, 'success');
-    } catch (e: any) {
-      showAlert('수정 실패', 'Ship No. 수정 중 오류가 발생했습니다: ' + (e?.message || '알 수 없는 오류'), 'error');
-    }
-  };
 
   const handleSaveStatusEditModal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -4421,61 +4297,6 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
       {/* ============================================================== */}
       {/* 9. Ship No. TITLE 수정 모달 */}
       {/* ============================================================== */}
-      {isShipNoTitleEditModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-[999999]">
-          <form
-            onSubmit={handleSaveShipNoTitleEdit}
-            className="bg-white border border-[#E2E5E9] rounded-xl p-5 max-w-sm w-full shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-bold text-[#1F2937]">Ship No. TITLE 수정</h3>
-                <p className="text-[11px] text-[#64748B] mt-1">
-                  서브탭에 표시되는 Ship No.만 수정합니다.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsShipNoTitleEditModalOpen(false)}
-                className="p-1 rounded-lg text-[#64748B] hover:bg-slate-100 cursor-pointer"
-                aria-label="닫기"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#475569]">
-                Ship No.
-              </label>
-              <input
-                type="text"
-                value={shipNoTitleEditValue}
-                onChange={(e) => setShipNoTitleEditValue(e.target.value)}
-                autoFocus
-                className="w-full px-3 py-2 bg-white border border-[#CBD5E1] rounded-lg text-sm text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden"
-                placeholder="Ship No. 입력"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E2E5E9]">
-              <button
-                type="button"
-                onClick={() => setIsShipNoTitleEditModalOpen(false)}
-                className="px-3 py-1.5 bg-white border border-[#E2E5E9] text-[#1F2937] rounded-lg text-xs font-semibold hover:bg-slate-50 cursor-pointer"
-              >
-                취소
-              </button>
-              <button
-                type="submit"
-                className="px-4 py-1.5 bg-[#243B5A] hover:bg-[#1d3049] text-white rounded-lg text-xs font-semibold shadow-2xs cursor-pointer"
-              >
-                수정 저장
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
 
       {/* ============================================================== */}
       {/* 10. 삭제 확인 모달 */}

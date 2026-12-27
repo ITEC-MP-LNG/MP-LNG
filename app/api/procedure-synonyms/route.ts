@@ -1,22 +1,13 @@
+import { getSupabaseAdmin } from "@/lib/authSecurity";
 import { NextRequest, NextResponse } from "next/server";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { verifyProcedureAdmin as verifyAdmin } from "@/lib/procedure-auth";
 import { invalidateProcedureCache } from "@/lib/procedure-cache";
 
 export const runtime = "nodejs";
 
-function getAdminClient(): SupabaseClient<any> {
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error("서버 Supabase 환경변수가 설정되지 않았습니다.");
-  }
-  return createClient<any>(supabaseUrl, serviceRoleKey);
-}
-
 export async function GET(request: NextRequest) {
   try {
-    const supabase = getAdminClient();
+    const supabase = getSupabaseAdmin();
     const isAdmin = await verifyAdmin(supabase, request);
     if (!isAdmin) {
       return NextResponse.json({ error: "관리자 권한이 필요합니다." }, { status: 403 });
@@ -46,7 +37,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { groupLabel, rawTerms } = body || {};
 
-    const supabase = getAdminClient();
+    const supabase = getSupabaseAdmin();
     const isAdmin = await verifyAdmin(supabase, request);
     if (!isAdmin) {
       return NextResponse.json({ error: "관리자 권한이 필요합니다." }, { status: 403 });
@@ -93,7 +84,7 @@ export async function DELETE(request: NextRequest) {
     const body = await request.json();
     const { id } = body || {};
 
-    const supabase = getAdminClient();
+    const supabase = getSupabaseAdmin();
     const isAdmin = await verifyAdmin(supabase, request);
     if (!isAdmin) {
       return NextResponse.json({ error: "관리자 권한이 필요합니다." }, { status: 403 });

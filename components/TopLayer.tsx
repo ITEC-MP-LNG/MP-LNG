@@ -14,7 +14,7 @@ export function isInTopLayer(target: EventTarget | null): boolean {
 }
 
 /** 알림·확인 팝업 전용 z-index (다른 모달·선택 메뉴보다 항상 위) */
-export const TOP_LAYER_CLASS = 'z-[2147483000]';
+const TOP_LAYER_CLASS = 'z-[2147483000]';
 
 const noopSubscribe = () => () => {};
 
@@ -145,7 +145,7 @@ export function DialogCard({
 }
 
 /** 문구로 알림 색을 고릅니다 (실패·오류 = 빨강, 안내·제한 = 주황, 완료 = 초록) */
-export function guessTone(message: unknown): Tone {
+function guessTone(message: unknown): Tone {
   const text = typeof message === 'string' ? message : '';
   if (/실패|오류|에러|error/i.test(text)) return 'danger';
   if (/없습니다|없어|없음|필요|입력해|선택해|확인해|이상이어야|만\s.*수 있습니다|권한/.test(text)) return 'warning';

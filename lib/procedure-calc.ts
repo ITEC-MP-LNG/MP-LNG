@@ -5,7 +5,7 @@
 //  V_IS: IS 내 자유 체적(m³), A_SB: 2차 방벽 면적(m²)
 //  42.18: 기준 탱크의 A_SB/V_IS 비
 //  C_gas: 건조공기 1, 질소 0.966
-export const REFERENCE_RATIO = 42.18;
+const REFERENCE_RATIO = 42.18;
 export const CGAS_DRY_AIR = 1;
 export const CGAS_NITROGEN = 0.966;
 
@@ -43,7 +43,7 @@ export function normalizeVdr(input: {
 
 // ── 게이뤼삭 법칙 (부피 일정): P1/T1 = P2/T2 ─────────────────
 // P는 절대압력, T는 켈빈(K = °C + 273.15)
-export const toKelvin = (celsius: number) => celsius + 273.15;
+const toKelvin = (celsius: number) => celsius + 273.15;
 
 export type GayLussacInput = {
   p1: number; // 초기 절대압
@@ -184,7 +184,7 @@ export function formatVdrAnswer(data: {
 // 측정 압력 변화 중 온도 영향 비율과, 온도 영향을 제외한 압력 변화를 회차끼리 비교합니다.
 
 // 문구 판단 기준 (참고용 규칙, 필요하면 여기 숫자만 바꾸세요)
-export const RUN_COMPARE_RULES = {
+const RUN_COMPARE_RULES = {
   smallShare: 10, // 온도 영향이 측정 변화의 이 % 이하면 "미미"
   largeShare: 50, // 이 % 초과면 "대부분 온도로 설명"
   similarAbs: 0.5, // 회차 간 차이가 이 값(mbar 또는 mbar/h) 이하면 "비슷"

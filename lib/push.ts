@@ -160,9 +160,9 @@ export function koreaToday() {
 // 내일 이후 일정의 변경은 바로 보내지 않고 모았다가 저녁에 한 번에 보냅니다.
 // 이 시각(한국 시간) 이후의 변경은 묶음이 이미 나갔을 수 있으므로 즉시 보냅니다.
 // vercel.json 의 crons 시각(UTC 08:00 = 한국 17:00)과 맞춰 두세요.
-export const DIGEST_HOUR_KST = 17;
+const DIGEST_HOUR_KST = 17;
 
-export function koreaHour() {
+function koreaHour() {
   return Number(
     new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: '2-digit', hourCycle: 'h23' }).format(new Date())
   );
@@ -181,7 +181,7 @@ export type ChangeKind = 'added' | 'changed' | 'removed' | 'deleted';
  * 아직 안 보낸 변경이 있는데 또 바뀐 경우 하나로 합칩니다. null = 알릴 필요 없음.
  * 예) 배정(아직 안 알림) → 제외 : 알릴 것 없음 / 배정 → 변경 : 여전히 "배정"
  */
-export function mergeChange(prev: ChangeKind | undefined, next: ChangeKind): ChangeKind | null {
+function mergeChange(prev: ChangeKind | undefined, next: ChangeKind): ChangeKind | null {
   if (!prev) return next;
   if (prev === 'added') return next === 'removed' || next === 'deleted' ? null : 'added';
   if (prev === 'changed') return next === 'removed' || next === 'deleted' ? next : 'changed';

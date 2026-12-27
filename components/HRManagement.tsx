@@ -1,7 +1,8 @@
 'use client';
 
+import CalendarDatePicker from '@/components/CalendarDatePicker';
+import { calculateCareerDetails } from '@/lib/career';
 import React, { Fragment, useState, useEffect, useCallback, useRef } from 'react';
-import { AppSelect, YEAR_OPTIONS, MONTH_OPTIONS } from '@/components/AppSelect';
 import * as XLSX from 'xlsx-js-style';
 import { 
   Users, 
@@ -109,202 +110,12 @@ function getLocalDateKey(date = new Date()): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-function calculateCareerDetails(startDateStr?: string) {
-  if (!startDateStr) return null;
-
-  const start = new Date(startDateStr);
-  const now = new Date();
-
-  if (isNaN(start.getTime())) return null;
-
-  let years = now.getFullYear() - start.getFullYear();
-
-  const isBeforeAnniversary =
-    now.getMonth() < start.getMonth() ||
-    (now.getMonth() === start.getMonth() && now.getDate() < start.getDate());
-
-  if (isBeforeAnniversary && years > 0) {
-    years -= 1;
-  }
-
-  const lastAnniversary = new Date(start);
-  lastAnniversary.setFullYear(start.getFullYear() + years);
-  const remainingDays = Math.floor(
-    (now.getTime() - lastAnniversary.getTime()) / (1000 * 60 * 60 * 24)
-  );
-
-  return `${years}년 ${remainingDays}일`;
-}
-
 function addYearsToDate(dateStr: string, years: number) {
   if (!dateStr) return '';
   const date = new Date(`${dateStr}T12:00:00`);
   if (Number.isNaN(date.getTime())) return '';
   date.setFullYear(date.getFullYear() + years);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-function CalendarDatePicker({
-  value,
-  onChange,
-  className = "w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:bg-white focus:border-[#243B5A] outline-none",
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  className?: string;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const initialDate = value && /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)))
-    : new Date();
-  const [viewYear, setViewYear] = useState(initialDate.getFullYear());
-  const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
-  const [inputText, setInputText] = useState(value || '');
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setInputText(value || '');
-  }, [value]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleOutside = (event: MouseEvent | TouchEvent) => {
-      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setIsOpen(false);
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('touchstart', handleOutside);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('touchstart', handleOutside);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [isOpen]);
-
-  const moveMonth = (amount: number) => {
-    const next = new Date(viewYear, viewMonth + amount, 1);
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
-  };
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const firstDay = new Date(viewYear, viewMonth, 1).getDay();
-  const selected = value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
-  const today = (() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  })();
-  const commitTypedDate = () => {
-    const trimmed = inputText.trim();
-    if (!trimmed) {
-      onChange('');
-      setInputText('');
-      return;
-    }
-    const normalizedInput = /^\d{8}$/.test(trimmed)
-      ? `${trimmed.slice(0, 4)}-${trimmed.slice(4, 6)}-${trimmed.slice(6, 8)}`
-      : trimmed;
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalizedInput);
-    if (match) {
-      const year = Number(match[1]);
-      const month = Number(match[2]);
-      const day = Number(match[3]);
-      const candidate = new Date(year, month - 1, day);
-      if (candidate.getFullYear() === year && candidate.getMonth() === month - 1 && candidate.getDate() === day) {
-        const normalized = `${match[1]}-${match[2]}-${match[3]}`;
-        onChange(normalized);
-        setInputText(normalized);
-        return;
-      }
-    }
-    setInputText(value || '');
-  };
-  const chooseDate = (day: number) => {
-    const nextValue = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    onChange(nextValue);
-    setInputText(nextValue);
-    setIsOpen(false);
-  };
-
-  return (
-    <div ref={rootRef} className="relative w-full min-w-0">
-      <div className="flex min-w-0 items-center gap-1">
-        <input
-          type="text"
-          inputMode="numeric"
-          value={inputText}
-          onChange={(event) => setInputText(event.target.value)}
-          onBlur={commitTypedDate}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitTypedDate(); } }}
-          placeholder="YYYY-MM-DD 직접 입력"
-          aria-label="날짜 직접 입력 (YYYY-MM-DD)"
-          className={`${className} min-w-0 flex-1`}
-        />
-        <button
-          type="button"
-          onClick={() => {
-            if (!isOpen) {
-              const current = selected ? new Date(Number(selected.slice(0, 4)), Number(selected.slice(5, 7)) - 1, Number(selected.slice(8, 10))) : new Date();
-              setViewYear(current.getFullYear());
-              setViewMonth(current.getMonth());
-            }
-            setIsOpen(open => !open);
-          }}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] text-[#64748B] hover:bg-[#EEF2F7]"
-          aria-label="달력 열기"
-          aria-haspopup="dialog"
-          aria-expanded={isOpen}
-        >
-          <CalendarDays size={16} />
-        </button>
-      </div>
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/10 p-4"
-          onClick={() => setIsOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="날짜 선택"
-            onClick={(event) => event.stopPropagation()}
-            className="relative w-[min(320px,calc(100vw-32px))] max-h-[calc(100dvh-32px))] overflow-y-auto rounded-2xl border border-[#E2E5E9] bg-white p-3 shadow-[0_12px_32px_rgba(15,23,42,0.18)] text-[#1F2937]"
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <button type="button" onClick={() => moveMonth(-1)} aria-label="이전 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronLeft size={16} /></button>
-              <div className="flex min-w-0 items-center gap-1">
-                <AppSelect ariaLabel="연도 선택" value={viewYear} onChange={(v) => setViewYear(Number(v))} options={YEAR_OPTIONS} className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
-                <AppSelect ariaLabel="월 선택" value={viewMonth} onChange={(v) => setViewMonth(Number(v))} options={MONTH_OPTIONS} className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
-              </div>
-              <button type="button" onClick={() => moveMonth(1)} aria-label="다음 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronRight size={16} /></button>
-            </div>
-            <div className="grid grid-cols-7 gap-1 text-center">
-              {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => <div key={day} className={`py-1 text-[11px] font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{day}</div>)}
-              {Array.from({ length: firstDay }, (_, index) => <div key={`empty-${index}`} />)}
-              {Array.from({ length: daysInMonth }, (_, index) => {
-                const day = index + 1;
-                const dateKey = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                const isSelected = dateKey === selected;
-                const isToday = dateKey === today;
-                const weekday = new Date(viewYear, viewMonth, day).getDay();
-                return <button key={dateKey} type="button" onClick={() => chooseDate(day)} aria-pressed={isSelected} className={`h-9 rounded-lg text-xs transition-colors ${isSelected ? 'bg-[#243B5A] font-bold text-white shadow-sm' : isToday ? 'border border-[#243B5A] font-bold text-[#243B5A]' : `hover:bg-[#EEF2F7] ${weekday === 0 ? 'text-[#DC2626]' : weekday === 6 ? 'text-[#2563EB]' : 'text-[#1F2937]'}`}`}>{day}</button>;
-              })}
-            </div>
-            <div className="mt-3 flex items-center justify-between border-t border-[#E2E5E9] pt-2">
-              <button type="button" onClick={() => { const now = new Date(); const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; setViewYear(now.getFullYear()); setViewMonth(now.getMonth()); onChange(date); setInputText(date); setIsOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8]">오늘</button>
-              <div className="flex items-center gap-1">
-                {selected && <button type="button" onClick={() => { onChange(''); setInputText(''); setIsOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8]">날짜 지우기</button>}
-                <button type="button" onClick={() => setIsOpen(false)} className="rounded-lg bg-[#243B5A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1B2F49]">닫기</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
 }
 
 const NATIONAL_KINDS = ['기능사', '산업기사', '기사', '기술사', 'RI', 'SRI'];
@@ -2415,11 +2226,11 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                   <div className="space-y-3">
                     <div>
                       <label className="block text-xs font-bold text-[#475569] mb-1">관리비 납부일</label>
-                      <CalendarDatePicker value={utilityForm.management_fee_date} onChange={(date) => setUtilityForm((f) => ({ ...f, management_fee_date: date }))} />
+                      <CalendarDatePicker soft value={utilityForm.management_fee_date} onChange={(date) => setUtilityForm((f) => ({ ...f, management_fee_date: date }))} />
                     </div>
                     <div>
                       <label className="block text-xs font-bold text-[#475569] mb-1">가스비 납부일</label>
-                      <CalendarDatePicker value={utilityForm.gas_fee_date} onChange={(date) => setUtilityForm((f) => ({ ...f, gas_fee_date: date }))} />
+                      <CalendarDatePicker soft value={utilityForm.gas_fee_date} onChange={(date) => setUtilityForm((f) => ({ ...f, gas_fee_date: date }))} />
                     </div>
                   </div>
                   <div className="flex justify-end gap-2 pt-3 border-t border-[#E2E5E9]">
@@ -2467,13 +2278,13 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                       <input value={dormitoryForm.room} onChange={(e) => setDormitoryForm((f) => ({...f,room:e.target.value}))} placeholder="예: 302호" className="mt-1 w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] p-2.5 text-xs text-[#1F2937] font-normal outline-none focus:bg-white focus:border-[#243B5A]" />
                     </label>
                     <label className="text-xs font-bold text-[#475569]">입주날짜
-                      <div className="mt-1"><CalendarDatePicker value={dormitoryForm.move_in_date} onChange={(date) => setDormitoryForm((f) => ({...f,move_in_date:date}))} /></div>
+                      <div className="mt-1"><CalendarDatePicker soft value={dormitoryForm.move_in_date} onChange={(date) => setDormitoryForm((f) => ({...f,move_in_date:date}))} /></div>
                     </label>
                     <label className="text-xs font-bold text-[#475569]">관리비 납부일
-                      <div className="mt-1"><CalendarDatePicker value={dormitoryForm.management_fee_date} onChange={(date) => setDormitoryForm((f) => ({...f,management_fee_date:date}))} /></div>
+                      <div className="mt-1"><CalendarDatePicker soft value={dormitoryForm.management_fee_date} onChange={(date) => setDormitoryForm((f) => ({...f,management_fee_date:date}))} /></div>
                     </label>
                     <label className="text-xs font-bold text-[#475569]">가스비 납부일
-                      <div className="mt-1"><CalendarDatePicker value={dormitoryForm.gas_fee_date} onChange={(date) => setDormitoryForm((f) => ({...f,gas_fee_date:date}))} /></div>
+                      <div className="mt-1"><CalendarDatePicker soft value={dormitoryForm.gas_fee_date} onChange={(date) => setDormitoryForm((f) => ({...f,gas_fee_date:date}))} /></div>
                     </label>
                     <label className="text-xs font-bold text-[#475569] sm:col-span-2">비고 / 이상유무
                       <textarea value={dormitoryForm.condition_note} onChange={(e) => setDormitoryForm((f) => ({...f,condition_note:e.target.value}))} rows={3} placeholder="기숙사 상태, 이상유무 등을 입력하세요." className="mt-1 w-full resize-y rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] p-2.5 text-xs text-[#1F2937] font-normal outline-none focus:bg-white focus:border-[#243B5A]" />
@@ -3227,11 +3038,11 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-bold text-[#64748B] mb-1">자사 근속 시작일 (입사일)</label>
-                  <CalendarDatePicker value={formData.join_date} onChange={(date) => setFormData(prev => ({ ...prev, join_date: date }))} />
+                  <CalendarDatePicker soft value={formData.join_date} onChange={(date) => setFormData(prev => ({ ...prev, join_date: date }))} />
                 </div>
                 <div>
                   <label className="block font-bold text-[#64748B] mb-1">NDT 경력 시작일</label>
-                  <CalendarDatePicker value={formData.career_start_date} onChange={(date) => setFormData(prev => ({ ...prev, career_start_date: date }))} />
+                  <CalendarDatePicker soft value={formData.career_start_date} onChange={(date) => setFormData(prev => ({ ...prev, career_start_date: date }))} />
                 </div>
               </div>
 
@@ -3266,7 +3077,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                         <label className="block text-[10px] font-bold text-[#64748B]">교육명</label>
                         <input value={yard.name} placeholder="교육명 입력" onChange={(e) => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, name: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs" />
                         <label className="block text-[10px] font-bold text-[#64748B]">교육일</label>
-                        <CalendarDatePicker value={yard.education_date} onChange={(date) => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, education_date: date, renewal_dates: Array.from({ length: item.renewal_count }, (_, j) => addYearsToDate(date, 2 * (j + 1))) } : item) }))} />
+                        <CalendarDatePicker soft value={yard.education_date} onChange={(date) => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, education_date: date, renewal_dates: Array.from({ length: item.renewal_count }, (_, j) => addYearsToDate(date, 2 * (j + 1))) } : item) }))} />
                         <details className="rounded-lg border border-[#E2E5E9] p-2">
                           <summary className="cursor-pointer font-semibold">보수교육 횟수 선택 (현재 {yard.renewal_count}회)</summary>
                           <StyledDropdown value={yard.renewal_count} onChange={(e) => { const count = Number(e.target.value); setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, renewal_count: count, renewal_dates: Array.from({ length: count }, (_, j) => addYearsToDate(item.education_date, 2 * (j + 1))) } : item) })); }} className="mt-2 w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value={0}>0회</option><option value={1}>1회</option><option value={2}>2회</option><option value={3}>3회</option><option value={4}>4회</option></StyledDropdown>
@@ -3274,7 +3085,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                         {yard.renewal_dates.map((date, renewalIndex) => (
   <div key={`yard-${index}-renewal-${renewalIndex}`} className="space-y-1">
     <label className="block text-[10px] text-[#64748B]">보수교육일 {renewalIndex + 1}회</label>
-    <CalendarDatePicker value={date} onChange={(nextDate) => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, renewal_dates: item.renewal_dates.map((d, j) => j === renewalIndex ? nextDate : d) } : item) }))} />
+    <CalendarDatePicker soft value={date} onChange={(nextDate) => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, renewal_dates: item.renewal_dates.map((d, j) => j === renewalIndex ? nextDate : d) } : item) }))} />
   </div>
 ))}
 
@@ -3327,8 +3138,8 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                         <div><label className="block text-[10px] text-[#64748B] mb-1">발행형태</label><StyledDropdown value={cert.issuer} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, issuer: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="사내">사내</option><option value="ASNT/ISO">ASNT/ISO</option></StyledDropdown></div>
                         {isLt ? <div className="sm:col-span-2 rounded-lg bg-[#F8FAFC] border border-[#E2E5E9] p-2"><div className="text-[10px] font-bold text-[#64748B] mb-2">LT 서브종목 선택 (복수 선택 가능)</div><div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{LT_SUBJECTS.map(item => <label key={item.value} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={selectedLtSubjects.includes(item.value)} onChange={(e) => { const next = e.target.checked ? [...selectedLtSubjects, item.value] : selectedLtSubjects.filter(value => value !== item.value); updateLt(next); }} />{item.label}</label>)}</div></div> : <div><label className="block text-[10px] text-[#64748B] mb-1">종목</label><StyledDropdown value={cert.subject} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, subject: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="">종목 선택</option>{Array.from(new Set([...ndtSubjectOptions.filter(subject => !isLtCertificateSubject(subject)), ...(cert.subject && !ndtSubjectOptions.includes(cert.subject) ? [cert.subject] : [])])).map(subject => <option key={subject} value={subject}>{subject}</option>)}</StyledDropdown></div>}
                         <div><label className="block text-[10px] text-[#64748B] mb-1">종류</label><StyledDropdown value={cert.level} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, level: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="Level I">Level I</option><option value="Level II">Level II</option><option value="Level III">Level III</option></StyledDropdown></div>
-                        <div><label className="block text-[10px] text-[#64748B] mb-1">발행일</label><CalendarDatePicker value={cert.issue_date} onChange={(date) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, issue_date: date, expiry_date: addYearsToDate(date, 5) } : item) }))} /></div>
-                        <div><label className="block text-[10px] text-[#64748B] mb-1">유효일 (발행일 + 5년)</label><CalendarDatePicker value={cert.expiry_date} onChange={(date) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, expiry_date: date } : item) }))} /></div>
+                        <div><label className="block text-[10px] text-[#64748B] mb-1">발행일</label><CalendarDatePicker soft value={cert.issue_date} onChange={(date) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, issue_date: date, expiry_date: addYearsToDate(date, 5) } : item) }))} /></div>
+                        <div><label className="block text-[10px] text-[#64748B] mb-1">유효일 (발행일 + 5년)</label><CalendarDatePicker soft value={cert.expiry_date} onChange={(date) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, expiry_date: date } : item) }))} /></div>
                         <button type="button" onClick={() => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.filter((_, i) => i !== index) }))} className="text-left text-red-600 font-semibold">이 NDT 자격 삭제</button>
                       </div>
                     </details>

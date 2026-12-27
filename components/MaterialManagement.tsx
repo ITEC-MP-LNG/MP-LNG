@@ -9,14 +9,10 @@ import {
   Package, 
   ArrowUpRight, 
   ArrowDownRight,
-  Lock,
-  Box,
   Bell,
   ChevronDown,
   BarChart3,
   ChevronUp,
-  Compass,
-  MapPin,
   Settings,
   History,
   AlertTriangle
@@ -185,7 +181,6 @@ export default function MaterialManagement({
   const [inventoryTab, setInventoryTab] = useState<MainTab>('고정');
   const [searchQuery, setSearchQuery] = useState('');
   const [showCategoryHome, setShowCategoryHome] = useState(true);
-  const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
   const [showExcelDownloadMenu, setShowExcelDownloadMenu] = useState(false);
   const [showUsageReport, setShowUsageReport] = useState(false);
   const [cabinInventoryList, setCabinInventoryList] = useState<any[]>([]);
@@ -245,15 +240,9 @@ export default function MaterialManagement({
 
   // 기자재 일괄 불출 상태
   const [selectedFixedIds, setSelectedFixedIds] = useState<string[]>([]);
-  const [fixedBatchQuantities, setFixedBatchQuantities] = useState<Record<string, number>>({});
-  const [showFixedBatchModal, setShowFixedBatchModal] = useState<boolean>(false);
-  const [fixedBatchMemo, setFixedBatchMemo] = useState<string>('');
 
   // 소모성 자재 일괄 사용 상태
   const [selectedConsumableIds, setSelectedConsumableIds] = useState<string[]>([]);
-  const [consumableBatchQuantities, setConsumableBatchQuantities] = useState<Record<string, number>>({});
-  const [showConsumableBatchModal, setShowConsumableBatchModal] = useState<boolean>(false);
-  const [consumableBatchMemo, setConsumableBatchMemo] = useState<string>('');
   const [cabinCalibrationOnly, setCabinCalibrationOnly] = useState<boolean>(false);
   const [showCabinBatchModal, setShowCabinBatchModal] = useState<boolean>(false);
   const [cabinBatchMemo, setCabinBatchMemo] = useState<string>('');
@@ -346,18 +335,13 @@ export default function MaterialManagement({
   const [customCabinSheets, setCustomCabinSheets] = useState<string[]>([]);
   const [selectedCabinSheet, setSelectedCabinSheet] = useState<string>('');
 
-  const [customCabinTextSubTags, setCustomCabinTextSubTags] = useState<string[]>([]);
   const [selectedCabinTextSubTag, setSelectedCabinTextSubTag] = useState<string>('');
 
   const [isCabinSheetModalOpen, setIsCabinSheetModalOpen] = useState<boolean>(false);
-  const [isCabinTagModalOpen, setIsCabinTagModalOpen] = useState<boolean>(false);
   const [newSheetInput, setNewSheetInput] = useState<string>('');
   const [editingSheetIndex, setEditingSheetIndex] = useState<number | null>(null);
   const [editSheetInputValue, setEditSheetInputValue] = useState<string>('');
 
-  const [newTagInput, setNewTagInput] = useState<string>('');
-  const [editingTagIndex, setEditingTagIndex] = useState<number | null>(null);
-  const [editTagInputValue, setEditTagInputValue] = useState<string>('');
 
   const [selectedVbtSubCategory, setSelectedVbtSubCategory] = useState<VbtSubCategory>('1L');
 
@@ -372,16 +356,9 @@ export default function MaterialManagement({
   const [expandedLogId, setExpandedLogId] = useState<string | number | null>(null);
   const [logSelectMode, setLogSelectMode] = useState(false);
   
-  const [collapsedSubTabs, setCollapsedSubTabs] = useState<{ [key: string]: boolean }>({});
 
-  const toggleSubTabContent = (subCatName: string) => {
-    setCollapsedSubTabs(prev => ({
-      ...prev,
-      [subCatName]: !prev[subCatName]
-    }));
-  };
 
-  const [selectedDetailItem, setSelectedDetailItem] = useState<any | null>(null);
+  const [, setSelectedDetailItem] = useState<any | null>(null);
   const [showInventorySheet, setShowInventorySheet] = useState(false);
   const [showMoreFields, setShowMoreFields] = useState(false);
   // '저장 후 계속 추가' 중에는 목록 새로고침을 미루고, 시트를 닫을 때 한 번만 불러옵니다 (호출 최소화).
@@ -513,8 +490,8 @@ export default function MaterialManagement({
         if (firstWord) tags.add(firstWord);
       }
     });
-    return Array.from(new Set([...Array.from(tags).sort(), ...customCabinTextSubTags]));
-  }, [cabinInventoryList, selectedCabinSheet, customCabinTextSubTags]);
+    return Array.from(tags).sort();
+  }, [cabinInventoryList, selectedCabinSheet]);
 
   const handleSelectCabinSheet = (sheetName: string) => {
     setSelectedCabinSheet(sheetName);
@@ -1749,12 +1726,6 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
     }
   };
   
-  const toggleSelectCabinItem = (id: string | number) => {
-    const strId = String(id);
-    setSelectedCabinIds(prev => 
-      prev.includes(strId) ? prev.filter(item => item !== strId) : [...prev, strId]
-    );
-  };
 
   const handleCabinBatchIssue = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1897,13 +1868,6 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
     }
   };
 
-  const toggleSelectAllReturnHistories = () => {
-    if (selectedReturnHistoryIds.length === returnHistories.length) {
-      setSelectedReturnHistoryIds([]);
-    } else {
-      setSelectedReturnHistoryIds(returnHistories.map(h => String(h.id)));
-    }
-  };
 
   const toggleSelectReturnHistory = (id: string | number) => {
     const strId = String(id);
@@ -2259,14 +2223,6 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
     }
   };
 
-  const toggleSelectAllLogs = () => {
-    const visibleLogs = inventoryLogs.filter(log => !log.type.includes('반납완료'));
-    if (visibleLogs.length > 0 && visibleLogs.every(log => selectedLogIds.includes(String(log.id)))) {
-      setSelectedLogIds([]);
-    } else {
-      setSelectedLogIds(visibleLogs.map(l => String(l.id)));
-    }
-  };
 
   const toggleSelectLog = (id: string | number) => {
     const strId = String(id);
@@ -2617,13 +2573,6 @@ if (cat !== 'VBT') return false;
   useEffect(() => { setInventoryListPage(1); }, [inventoryTab, selectedFixedSubCategory, selectedConsumableCategory, selectedCabinSheet, selectedItemSubCategory, selectedVbtSubCategory, cabinCalibrationOnly, searchQuery]);
   useEffect(() => { if (inventoryListPage > inventoryListPageCount) setInventoryListPage(inventoryListPageCount); }, [inventoryListPage, inventoryListPageCount]);
 
-  const toggleSelectAllCabin = () => {
-    if (selectedCabinIds.length === filteredInventory.length) {
-      setSelectedCabinIds([]);
-    } else {
-      setSelectedCabinIds(filteredInventory.map(item => String(item.id)));
-    }
-  };
 
   const currentActiveSubCatName = getCurrentSelectedCategory();
 
@@ -2661,7 +2610,6 @@ if (cat !== 'VBT') return false;
     setSearchQuery('');
     setStockFilter('전체');
     setShowCategoryHome(true);
-    setExpandedItemId(null);
   };
   // 반납완료 건은 별도 반납 이력 화면에서 확인합니다. 화면 필터는 이미 받아온 데이터에만 적용해 추가 Supabase 호출을 만들지 않습니다.
   const recentInventoryLogs = useMemo(
@@ -3405,7 +3353,7 @@ if (cat !== 'VBT') return false;
                     key={band.key}
                     type="button"
                     aria-pressed={stockFilter === band.key}
-                    onClick={() => { setStockFilter(band.key); setSelectedItemSubCategory('전체 보기'); setExpandedItemId(null); }}
+                    onClick={() => { setStockFilter(band.key); setSelectedItemSubCategory('전체 보기'); }}
                     className={`flex min-h-12 flex-col items-center justify-center rounded-xl text-xs font-bold leading-tight ${stockFilter === band.key ? band.active : 'text-[#374151]'}`}
                   >
                     <span className="flex items-center gap-1">
@@ -3538,7 +3486,7 @@ if (cat !== 'VBT') return false;
 
       {!isHome && !isSearching && (
         <div className="flex items-center gap-2">
-          <button type="button" onClick={() => { setShowCategoryHome(true); setExpandedItemId(null); setStockFilter('전체'); }}
+          <button type="button" onClick={() => { setShowCategoryHome(true); setStockFilter('전체'); }}
             className="min-h-11 min-w-0 truncate rounded-xl bg-[#E9ECF1] px-4 text-sm font-bold text-[#243B5A]">
             ← {inventoryTab === 'CABIN' ? selectedCabinSheet : currentActiveSubCatName === '교정' ? '교정 대상' : currentActiveSubCatName}
           </button>
@@ -4679,7 +4627,7 @@ if (cat !== 'VBT') return false;
             <span className="text-xs sm:text-sm font-bold text-[#243B5A] whitespace-nowrap">
               {inventoryTab === '고정' ? selectedFixedIds.length : inventoryTab === '소모성' ? selectedConsumableIds.length : selectedCabinIds.length}건 선택됨
             </span>
-            <button type="button" onClick={() => { setSelectedFixedIds([]); setFixedBatchQuantities({}); setSelectedConsumableIds([]); setConsumableBatchQuantities({}); setSelectedCabinIds([]); }} className="px-2.5 py-1.5 rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[11px] sm:text-xs font-semibold text-[#64748B] hover:bg-[#EEF0F3] whitespace-nowrap">선택 해제</button>
+            <button type="button" onClick={() => { setSelectedFixedIds([]); setSelectedConsumableIds([]); setSelectedCabinIds([]); }} className="px-2.5 py-1.5 rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[11px] sm:text-xs font-semibold text-[#64748B] hover:bg-[#EEF0F3] whitespace-nowrap">선택 해제</button>
           </div>
           <div className={`grid gap-2 ${inventoryTab === 'CABIN' ? 'grid-cols-2' : 'grid-cols-1'} sm:flex sm:flex-1 sm:justify-end`}>
             {inventoryTab === 'CABIN' && <>

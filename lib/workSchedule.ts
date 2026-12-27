@@ -68,7 +68,7 @@ export const cabinOf = (code: string) => {
   const m = /^S(\d{4}) (주간|야간)$/.exec(code);
   return m ? { ship: m[1], shift: m[2] } : null;
 };
-export const isKnownCode = (code: string) => KNOWN_CODES.has(code) || !!cabinOf(code);
+const isKnownCode = (code: string) => KNOWN_CODES.has(code) || !!cabinOf(code);
 /** 화면 표시용: '턴'은 휴무로 보여줍니다. */
 export const displayCode = (code: string) => (code === '턴' ? '휴무' : code);
 

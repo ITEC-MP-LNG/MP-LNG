@@ -1,7 +1,6 @@
 'use client';
 
 // 근무표 달력 (본인 근무표와 담당자 수정 화면에서 함께 사용)
-import React from 'react';
 import { cabinOf, codeStyle, dateKey, daysInMonth, displayCode, todayKey, WEEKDAYS, weekdayOf } from '@/lib/workSchedule';
 
 export type DayCell = { code: string; mark?: string };

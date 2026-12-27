@@ -5,7 +5,7 @@
 // - 도면: public/leak/maps/*.svg (TK1 / TK2~4 공통 / DF), 엑셀에서 옮긴 사진: public/leak/photos, 새 사진: leak-photos 버킷
 // - 호선 번호·구분(LNG / DF NH3 / DF He)은 호선 등록 정보(선종 및 프로젝트명)를 그대로 씁니다.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Download, Image as ImageIcon, Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { TopLayer } from '@/components/TopLayer';

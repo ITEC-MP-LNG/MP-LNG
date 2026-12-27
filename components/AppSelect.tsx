@@ -4,7 +4,7 @@
 // - 버튼을 누르면 화면 가운데에 선택 목록이 뜹니다 (업무 화면의 선택 메뉴와 같은 모양).
 // - 목록은 TopLayer로 띄우므로 어떤 모달 안에서 열어도 모달보다 앞에 보입니다.
 
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { TopLayer } from '@/components/TopLayer';
 

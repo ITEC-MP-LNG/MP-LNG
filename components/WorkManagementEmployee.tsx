@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { saveMyNightTask, saveMyTaskRemarks, saveMyTaskStatus } from '@/lib/tasksApi';
 import { EMPTY_TRANSFER_DRAFT, hasTransferTarget, RemarkTransferPicker, saveRemarkTransfer } from '@/components/RemarkTransfer';

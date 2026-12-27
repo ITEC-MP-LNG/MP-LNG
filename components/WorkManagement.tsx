@@ -1,13 +1,14 @@
 'use client';
 
+import AppStyledSelect from '@/components/AppStyledSelect';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { AppSelect } from '@/components/AppSelect';
 import { 
-  Clock, User, CheckCircle2, Pencil, Trash2, Calendar as CalendarIcon, 
-  Plus, X, ChevronLeft, ChevronRight, Bell, Home, Tag, Sun, Moon, 
-  LayoutGrid, List, Settings, Eye, AlertCircle, PlayCircle, PlusCircle,
-  Users, History, FileSpreadsheet, Layers, FileText, ChevronDown, Check, AlertTriangle,
-  Camera, MapPin, RefreshCw
+  Clock, CheckCircle2, Pencil, Trash2, Calendar as CalendarIcon, 
+  Plus, X, ChevronLeft, ChevronRight, Bell, Tag, 
+  LayoutGrid, List, Settings, Eye, AlertCircle, PlayCircle, 
+  Users, History, FileSpreadsheet, Layers, FileText, ChevronDown, 
+  Camera, RefreshCw
 } from 'lucide-react';
 import CabinSchedule from '@/components/schedule/CabinSchedule';
 import { cabinDayOf, callScheduleApi, displayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
@@ -113,7 +114,6 @@ const isFormerAppUser = (user?: AppUser | null) => {
   return [user.department, user.position, user.job_title, user.field].some(value => /퇴사|퇴직|퇴사자|퇴직자/.test(String(value || '')));
 };
 
-const C = { navy: '#243B5A', pale: '#F5F6F8', border: '#E2E5E9', text: '#1F2937', muted: '#64748B' };
 // ── 업무 등록 칩 목록: 현장에 맞게 자유롭게 수정하세요 (개수 제한 없음) ──
 // 관리자가 화면에서 칩을 추가/삭제하면 DB(task_chip_options)에 저장되고, 저장된 목록이 이 기본값을 대신합니다.
 // 기본 칩 목록(DEFAULT_TASK_TITLES 등)은 '@/components/RemarkTransfer'에서 가져옵니다. (직원 화면과 공유)
@@ -777,126 +777,10 @@ function MonthOnlyPicker({ value, onChange }: { value: string; onChange: (value:
   </>;
 }
 
-type CompactTimeOption = { value: string; label: string };
 
-/** 앱 입력창 스타일을 유지하는 작은 시간 선택 메뉴 */
-function CompactTimeSelect({
-  value,
-  options,
-  onChange,
-  ariaLabel,
-}: {
-  value: string;
-  options: CompactTimeOption[];
-  onChange: (value: string) => void;
-  ariaLabel: string;
-}) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const selected = options.find(option => option.value === value);
 
-  useEffect(() => {
-    if (!open) return;
-    const closeOutside = (event: MouseEvent | TouchEvent) => {
-      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
-    };
-    const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', closeOutside);
-    document.addEventListener('touchstart', closeOutside);
-    document.addEventListener('keydown', closeEscape);
-    return () => {
-      document.removeEventListener('mousedown', closeOutside);
-      document.removeEventListener('touchstart', closeOutside);
-      document.removeEventListener('keydown', closeEscape);
-    };
-  }, [open]);
-
-  return <div ref={rootRef} className="relative min-w-0">
-    <button
-      type="button"
-      aria-label={ariaLabel}
-      aria-haspopup="listbox"
-      aria-expanded={open}
-      onClick={() => setOpen(current => !current)}
-      className="flex h-9 w-full min-w-0 items-center justify-between gap-1 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 text-xs font-semibold tabular-nums text-[#1F2937] outline-none transition-colors hover:border-[#243B5A] focus:border-[#243B5A] focus:bg-white"
-    >
-      <span className="truncate">{selected?.label || value}</span>
-      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-    </button>
-    {open && <div role="listbox" aria-label={ariaLabel} className="absolute left-0 top-[calc(100%+4px)] z-[80] max-h-48 w-full min-w-[76px] overflow-y-auto rounded-lg border border-[#E2E5E9] bg-white p-1 shadow-[0_8px_20px_rgba(15,23,42,0.16)]">
-      {options.map(option => <button
-        key={option.value}
-        type="button"
-        role="option"
-        aria-selected={option.value === value}
-        onClick={() => { onChange(option.value); setOpen(false); }}
-        className={`mb-0.5 flex w-full items-center justify-center rounded-md px-2 py-2 text-xs tabular-nums last:mb-0 ${option.value === value ? 'bg-[#243B5A] font-bold text-white' : 'text-[#1F2937] hover:bg-[#F5F6F8]'}`}
-      >{option.label}</button>)}
-    </div>}
-  </div>;
-}
-
-type StyledSelectOption = { value: string; label: string };
 
 /** cert.tsx 스타일을 참조한 앱 공통 드롭메뉴 (셀렉트 박스) 컴포넌트 */
-function AppStyledSelect({
-  value,
-  options,
-  onChange,
-  className = inputClass,
-  placeholder = '선택해주세요',
-  disabled = false,
-  ariaLabel = '항목 선택',
-}: {
-  value: string;
-  options: StyledSelectOption[];
-  onChange: (value: string) => void;
-  className?: string;
-  placeholder?: string;
-  disabled?: boolean;
-  ariaLabel?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
-  }, [open]);
-  const selected = options.find(option => option.value === value);
-  return <>
-    <button
-      type="button"
-      className={`${className} flex items-center justify-between gap-2 text-left ${disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-[#243B5A]'}`}
-      onClick={() => { if (!disabled) setOpen(true); }}
-      aria-label={ariaLabel}
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      disabled={disabled}
-    >
-      <span className={`min-w-0 flex-1 truncate ${selected ? 'text-[#1F2937]' : 'text-[#94A3B8]'}`}>{selected?.label || placeholder}</span>
-      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-    </button>
-    {open && <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/25 p-4" onClick={() => setOpen(false)}>
-      <div role="dialog" aria-modal="true" aria-label={ariaLabel} onClick={event => event.stopPropagation()} className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#E2E5E9] bg-white shadow-[0_12px_32px_rgba(15,23,42,0.18)]">
-        <div className="flex items-center justify-between gap-3 border-b border-[#E2E5E9] bg-[#F8FAFC] px-4 py-3">
-          <span className="text-sm font-bold text-[#243B5A]">{ariaLabel}</span>
-          <button type="button" onClick={() => setOpen(false)} className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#E2E8F0]" aria-label="선택 메뉴 닫기"><X className="h-4 w-4" /></button>
-        </div>
-        <div className="max-h-[60dvh] overflow-y-auto p-2">
-          {options.map(option => <button key={option.value} type="button" onClick={() => { onChange(option.value); setOpen(false); }} className={`mb-1 flex w-full items-center justify-between gap-3 rounded-lg px-3 py-3 text-left text-sm transition-colors last:mb-0 ${option.value === value ? 'bg-[#243B5A] font-bold text-white' : 'text-[#1F2937] hover:bg-[#F5F6F8]'}`}>
-            <span className="min-w-0 break-words">{option.label}</span>
-            {option.value === value && <span aria-hidden="true" className="shrink-0">✓</span>}
-          </button>)}
-          {options.length === 0 && <p className="px-3 py-4 text-center text-xs text-[#64748B]">선택 가능한 항목이 없습니다.</p>}
-        </div>
-      </div>
-    </div>}
-  </>;
-}
 /** 하단 메뉴의 '차량'에서 바로 여는 관리자 차량 화면 */
 export function AdminVehicleManagement({ currentUser }: { currentUser?: { id: string; name: string; role: string } | null }) {
   return (
@@ -915,7 +799,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [absenceStatusLoaded, setAbsenceStatusLoaded] = useState(false);
   const absenceReconcileInFlightRef = useRef(false);
   const [departments, setDepartments] = useState<string[]>([]);
-  const [validUserNames, setValidUserNames] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const isAdmin = useMemo(() => {
@@ -1000,7 +883,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [tableFilterStatus, setTableFilterStatus] = useState<string>('ALL');
 
   const [activeFilterDropdown, setActiveFilterDropdown] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [weeklyViewMode, setWeeklyViewMode] = useState<'GRID' | 'LIST'>('GRID');
   const [currentWeekMonday, setCurrentWeekMonday] = useState<Date>(() => getMonday(new Date()));
@@ -1041,9 +923,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   const [isAlertOpen, setIsAlertOpen] = useState(false);
   const [myAssignedTasks, setMyAssignedTasks] = useState<Task[]>([]);
-  const [isNightWorkAlertOpen, setIsNightWorkAlertOpen] = useState(false);
-  const [nightPendingTasks, setNightPendingTasks] = useState<Task[]>([]);
-  const nightAlertSeenIds = useRef<Set<string>>(new Set());
   
   const lastTasksFetchStartedAtRef = useRef(0);
   const lastTasksFetchCompletedAtRef = useRef(0);
@@ -1184,8 +1063,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [newTeamName, setNewTeamName] = useState('');
   const [newTeamDept, setNewTeamDept] = useState('');
   const [newTeamMembersText, setNewTeamMembersText] = useState('');
-  const [editingTeam, setEditingTeam] = useState<PresetTeam | null>(null);
-  const [editTeamMembersText, setEditTeamMembersText] = useState('');
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
@@ -1202,7 +1079,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [qrTargetTask, setQrTargetTask] = useState<Task | null>(null);
   const [pendingGpsData, setPendingGpsData] = useState<{ lat: number | null; lon: number | null } | null>(null);
   const [locationViewModal, setLocationViewModal] = useState<{ open: boolean; task: Task | null }>({ open: false, task: null });
-  const [selectedWorkerForMap, setSelectedWorkerForMap] = useState<string>('');
   const [qrScanRecords, setQrScanRecords] = useState<any[]>([]);
   const [qrScanRecordsError, setQrScanRecordsError] = useState('');
   useEffect(() => {
@@ -1342,8 +1218,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         }));
         setAppUsers(usersWithAbsences);
         setAbsenceStatusLoaded(true);
-        const names = data.map((u: any) => u.name?.trim()).filter(Boolean);
-        setValidUserNames(names);
 
         const depts = Array.from(
           new Set(data.map((u: any) => u.department?.trim()).filter(Boolean))
@@ -1510,20 +1384,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         setMyAssignedTasks(targetTasks);
         if (targetTasks.length > 0) setIsAlertOpen(true);
 
-        const pendingNightTasks = isAdmin
-          ? formatted.filter((t) => t.task_type === 'DAILY_OTHER' && (t.status !== 'COMPLETED' || t.completion_pending_review === true))
-          : [];
-        setNightPendingTasks(pendingNightTasks);
-        if (!isAdmin) {
-          setIsNightWorkAlertOpen(false);
-          nightAlertSeenIds.current.clear();
-        } else if (pendingNightTasks.length === 0) {
-          setIsNightWorkAlertOpen(false);
-        } else {
-          const hasNewPendingNightTask = pendingNightTasks.some((t) => !nightAlertSeenIds.current.has(t.id));
-          pendingNightTasks.forEach((t) => nightAlertSeenIds.current.add(t.id));
-          if (hasNewPendingNightTask) setIsNightWorkAlertOpen(true);
-        }
       }
     } catch (err) {
       console.error('tasks 로드 실패:', err);
@@ -1952,25 +1812,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     } catch (err: any) { showCustomAlert('오류', `Team 추가 실패: ${err.message}`); }
   }, [isAdmin, newTeamName, newTeamMembersText, newTeamDept, fetchTeams, showCustomAlert]);
 
-  const handleUpdateTeam = useCallback(async (id: string) => {
-    if (!isAdmin) { showCustomAlert('권한 없음', '관리자 권한이 없습니다.'); return; }
-    if (!editingTeam || !editingTeam.name.trim()) return;
-
-    const members = editTeamMembersText.split(',').map(m => m.trim()).filter(Boolean);
-
-    try {
-      const { error } = await supabase.from('preset_teams').update({ 
-        name: editingTeam.name.trim(), 
-        department: editingTeam.department?.trim() || null,
-        members 
-      }).eq('id', id);
-      if (error) throw error;
-      setEditingTeam(null);
-      setEditTeamMembersText('');
-      fetchTeams();
-      showCustomAlert('성공', 'Team 정보가 수정되었습니다.');
-    } catch (err: any) { showCustomAlert('오류', `Team 수정 실패: ${err.message}`); }
-  }, [isAdmin, editingTeam, editTeamMembersText, fetchTeams, showCustomAlert]);
 
   const handleDeleteTeam = useCallback(async (id: string) => {
     if (!isAdmin) { showCustomAlert('권한 없음', '관리자 권한이 없습니다.'); return; }
@@ -2013,25 +1854,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     statusChangeRemarksRef.current = task.remarks || '';
   }, []);
 
-// 👇 [여기부터 추가] QR 스캔 완료 시 GPS 임시 저장 후 기존 안전서약 모달 호출
-  const handleQrScanComplete = useCallback((scannedData: { qrText: string; latitude: number | null; longitude: number | null }) => {
-    if (!qrTargetTask) return;
-
-    const nextStatus: Task['status'] = qrTargetTask.status === 'PENDING' ? 'IN_PROGRESS' : 'COMPLETED';
-
-    setPendingGpsData({ lat: scannedData.latitude, lon: scannedData.longitude });
-
-    setStatusChangeModal({
-      open: false,
-      task: qrTargetTask,
-      targetStatus: nextStatus,
-      remarks: qrTargetTask.remarks || ''
-    });
-    statusChangeRemarksRef.current = qrTargetTask.remarks || ''; 
-
-    setStatusSafetyChecks([]);
-    setStatusSafetyModal(nextStatus === 'IN_PROGRESS' ? 'START' : 'FINISH');
-  }, [qrTargetTask]);
 
   // 종료 QR 상태변경 창을 닫을 때 임시 GPS/선택 상태를 정리하고 일일업무 목록을 다시 조회합니다.
   const handleCloseStatusChangeModal = useCallback(() => {
@@ -3349,16 +3171,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       }
       if (tableFilterStatus !== 'ALL' && t.status !== tableFilterStatus) return false;
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const matchVessel = (t.category || '').toLowerCase().includes(q);
-        const matchHold = (t.cargo_hold || '').toLowerCase().includes(q);
-        const matchDate = (t.start_date || '').toLowerCase().includes(q);
-        const matchTime = (t.time_slot || '').toLowerCase().includes(q);
-        const matchTitle = (t.title || '').toLowerCase().includes(q);
-        const matchWorkers = (t.assigned_names || []).some(n => n.toLowerCase().includes(q));
-        if (!matchVessel && !matchHold && !matchDate && !matchTime && !matchTitle && !matchWorkers) return false;
-      }
 
       return true;
     });
@@ -3386,7 +3198,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       if (orderA !== orderB) return orderA - orderB;
       return (a.start_date || '').localeCompare(b.start_date || '');
     });
-  }, [tasks, taskTab, dailySubTab, cabinSubTab, cabinStatusSubTab, cabinDate, coveredByRoster, currentWeekMonday, tableFilterVessel, tableFilterCargoHold, tableFilterDate, tableFilterTimeSlot, tableFilterStatus, searchQuery]);
+  }, [tasks, taskTab, dailySubTab, cabinSubTab, cabinStatusSubTab, cabinDate, coveredByRoster, currentWeekMonday, tableFilterVessel, tableFilterCargoHold, tableFilterDate, tableFilterTimeSlot, tableFilterStatus]);
 
   const toggleTaskSelection = useCallback((id: string, checked: boolean) => {
     setSelectedTaskIds((prev) => checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id));
@@ -5836,18 +5648,6 @@ const canChangeStatus =
       {locationViewModal.open && locationViewModal.task && (() => {
   const target = locationViewModal.task;
   const hasCoords = target.latitude != null && target.longitude != null;
-  const kstTimeText = target.qr_scanned_at
-    ? new Intl.DateTimeFormat('ko-KR', {
-        timeZone: 'Asia/Seoul',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      }).format(new Date(target.qr_scanned_at))
-    : '기록 없음';
 
   return (
     <div

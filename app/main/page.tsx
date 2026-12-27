@@ -1,5 +1,6 @@
 'use client';
 
+import { calculateCareerDetails } from '@/lib/career';
 import PushNotificationButton from '@/components/PushNotificationButton';
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -54,33 +55,6 @@ import { PROCEDURE_AI_ADMIN_ONLY } from '@/lib/procedureAccess';
 import { DialogCard, TopNotice, TopLayer } from '@/components/TopLayer';
 import { useAppDialog } from '@/components/AppDialog';
 
-function calculateCareerDetails(startDateStr?: string) {
-  if (!startDateStr) return null;
-
-  const start = new Date(startDateStr);
-  const now = new Date();
-
-  if (isNaN(start.getTime())) return null;
-
-  let years = now.getFullYear() - start.getFullYear();
-
-  const isBeforeAnniversary =
-    now.getMonth() < start.getMonth() ||
-    (now.getMonth() === start.getMonth() && now.getDate() < start.getDate());
-
-  if (isBeforeAnniversary && years > 0) {
-    years -= 1;
-  }
-
-  const lastAnniversary = new Date(start);
-  lastAnniversary.setFullYear(start.getFullYear() + years);
-  const remainingDays = Math.floor(
-    (now.getTime() - lastAnniversary.getTime()) / (1000 * 60 * 60 * 24)
-  );
-
-  return `${years}년 ${remainingDays}일`;
-}
-
 interface ExtendedAppUser extends AppUser {
   join_date?: string;
   career_start_date?: string;
@@ -120,7 +94,6 @@ export default function MainPage() {
   const [educations, setEducations] = useState<Education[]>([]);
   const [eduRecords, setEduRecords] = useState<EducationRecord[]>([]);
   const [loadingEdu, setLoadingEdu] = useState(false);
-  const [educationRefreshVersion, setEducationRefreshVersion] = useState(0);
 
   const hasLoadedInventoryRef = useRef(false);
   const hasLoadedEducationRef = useRef(false);
@@ -1245,7 +1218,6 @@ const bottomMenuItems = isAdmin
 
           {mainTab === 'EDUCATION' && (
             <EducationManagement
-              key={`education-${educationRefreshVersion}`}
               isAdmin={isAdmin}
               educations={educations}
               eduRecords={eduRecords}

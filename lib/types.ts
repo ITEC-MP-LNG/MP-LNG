@@ -5,23 +5,7 @@ export interface AppUser {
   role: 'USER' | 'WORK_ADMIN' | 'SUPER_ADMIN' | 'TOP_ADMIN';
 }
 
-export const AVAILABLE_WORKERS = [
-  { id: 'user1', name: '홍길동', role: 'USER' },
-  { id: 'admin1', name: '김업무', role: 'WORK_ADMIN' },
-  { id: 'super1', name: '이총괄', role: 'SUPER_ADMIN' },
-  { id: 'top1', name: '박최고', role: 'TOP_ADMIN' },
-];
 
-export interface Task {
-  id: string;
-  title: string;
-  description: string;
-  task_type: 'WEEKLY' | 'DAILY';
-  status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
-  assigned_names: string[];
-  time_slot: string;
-  start_date: string;
-}
 
 export interface InventoryItem {
   id: string;

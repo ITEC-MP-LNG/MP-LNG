@@ -6,7 +6,7 @@
 //  - 필요한 테이블: remark_transfers, task_trash (SQL 파일 참고)
 // ─────────────────────────────────────────────────────────────
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppDialog } from '@/components/AppDialog';
 import { AppSelect } from '@/components/AppSelect';
 import { supabase } from '@/lib/supabase';
@@ -17,7 +17,7 @@ export const DEFAULT_TASK_TITLES = ['정기 점검', '압력 점검', '가스 �
 export const DEFAULT_CABIN_TITLES = ['Cabin 정기 점검', 'Cabin 근무'];
 export const DEFAULT_CARGO_HOLDS = ['DF', 'TK1', 'TK2', 'TK3', 'TK4', 'C/D1', 'C/D2', 'C/D3', 'C/D4', 'C/D5'];
 
-export const TRANSFER_EXPIRE_DAYS = 30; // 전달 후 이 기간 안에 쓰이지 않으면 자동 정리
+const TRANSFER_EXPIRE_DAYS = 30; // 전달 후 이 기간 안에 쓰이지 않으면 자동 정리
 export const TRASH_KEEP_DAYS = 14;      // 삭제한 업무를 휴지통에 보관하는 기간
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,7 +28,7 @@ export type TransferDraft = { enabled: boolean; titles: string[]; holds: string[
 export const EMPTY_TRANSFER_DRAFT: TransferDraft = { enabled: false, titles: [], holds: [], taskIds: [] };
 export const hasTransferTarget = (draft: TransferDraft) => draft.enabled && (draft.taskIds.length > 0 || draft.titles.length > 0);
 
-export const UPCOMING_DAYS = 14; // 예정 업무로 보여주는 기간
+const UPCOMING_DAYS = 14; // 예정 업무로 보여주는 기간
 export type UpcomingTask = { id: string; title: string; category: string | null; cargo_hold: string | null; start_date: string };
 
 export type RemarkTransfer = {
@@ -105,7 +105,7 @@ async function fetchUpcomingTasks(): Promise<UpcomingTask[]> {
 const taskLabel = (task: UpcomingTask, withShip: boolean) =>
   [`${Number(task.start_date.slice(5, 7))}/${Number(task.start_date.slice(8, 10))}`, withShip ? task.category : '', task.cargo_hold, task.title].filter(Boolean).join(' ');
 
-export const buildTransferTargets = (draft: TransferDraft) => {
+const buildTransferTargets = (draft: TransferDraft) => {
   if (!draft.enabled || draft.titles.length === 0) return [] as { title: string; hold: string | null }[];
   const holds: (string | null)[] = draft.holds.length > 0 ? draft.holds : [null];
   return draft.titles.flatMap(title => holds.map(hold => ({ title, hold })));

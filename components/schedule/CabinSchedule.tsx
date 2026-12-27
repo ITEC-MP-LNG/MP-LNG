@@ -1,7 +1,7 @@
 'use client';
 
 // 업무 > CABIN: 근무표에 있는 그날의 호선별 인원과 공정을 보여줍니다. (업무 테이블에는 저장하지 않음)
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Pencil, RefreshCw } from 'lucide-react';
 import CalendarDatePicker from '@/components/CalendarDatePicker';
 import CabinEditDialog from '@/components/schedule/CabinEditDialog';

@@ -58,9 +58,8 @@ function getErrorStatus(error: unknown) {
 function buildScheduleMessage(params: {
   taskTitles: string[];
   eduTitles: string[];
-  fallbackIntro?: string;
 }) {
-  const { taskTitles, eduTitles, fallbackIntro } = params;
+  const { taskTitles, eduTitles } = params;
   const hasTask = taskTitles.length > 0;
   const hasEducation = eduTitles.length > 0;
 
@@ -80,7 +79,6 @@ function buildScheduleMessage(params: {
   const lines: string[] = [guideSentence];
 
   // push_notification_settings에 커스텀 안내 문구가 있으면 함께 표기하려면 아래 주석을 해제해 쓰세요.
-  // if (fallbackIntro) lines.push(fallbackIntro);
 
   if (hasTask) {
     lines.push('');
@@ -234,7 +232,6 @@ export const POST = handleCallback(async (_message, _metadata) => {
     const body = buildScheduleMessage({
       taskTitles,
       eduTitles,
-      fallbackIntro: settings.notification_body?.trim(),
     });
 
     if (!body) continue;

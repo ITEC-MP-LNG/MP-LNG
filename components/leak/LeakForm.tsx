@@ -2,7 +2,7 @@
 
 // Leak 등록·수정 화면 (관리자). 사진은 위치/반응/결함 3장, 도면은 TK에 맞게 TK1 / TK2~4 / DF.
 
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Camera, Loader2, Trash2, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { TopLayer } from '@/components/TopLayer';

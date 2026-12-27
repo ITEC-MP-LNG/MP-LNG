@@ -1,59 +1,9 @@
 
-import { Schedules } from '@vercel/schedules';
+import { AUTH_COOKIE_NAME, verifySessionToken, type SessionPayload } from '@/lib/authSecurity';
 import { NextRequest, NextResponse } from 'next/server';
-import { createHmac, timingSafeEqual } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
-
-const COOKIE_NAME = 'mp_lng_session';
-
-interface SessionPayload {
-  sub: string;
-  exp: number;
-}
-
-function verifySessionToken(token: string): SessionPayload | null {
-  try {
-    const secret = process.env.AUTH_SECRET;
-    if (!secret) return null;
-
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-
-    const [encodedPayload, receivedSignature] = parts;
-
-    const expectedSignature = createHmac('sha256', secret)
-      .update(encodedPayload)
-      .digest('base64url');
-
-    const receivedBuffer = Buffer.from(receivedSignature);
-    const expectedBuffer = Buffer.from(expectedSignature);
-
-    if (
-      receivedBuffer.length !== expectedBuffer.length ||
-      !timingSafeEqual(receivedBuffer, expectedBuffer)
-    ) {
-      return null;
-    }
-
-    const payload = JSON.parse(
-      Buffer.from(encodedPayload, 'base64url').toString('utf8')
-    ) as SessionPayload;
-
-    if (
-      !payload.sub ||
-      !payload.exp ||
-      payload.exp <= Math.floor(Date.now() / 1000)
-    ) {
-      return null;
-    }
-
-    return payload;
-  } catch {
-    return null;
-  }
-}
 
 // 로그인 및 관리자 권한 확인
 
@@ -69,7 +19,7 @@ async function verifyAdmin(
     request.cookies.getAll().map(cookie => cookie.name)
   );
 
-  const token = request.cookies.get(COOKIE_NAME)?.value;
+  const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
 
   console.log('[Push Settings] Token exists:', Boolean(token));
 
@@ -130,71 +80,6 @@ export async function GET(request: NextRequest) {
       { success: false, error: '푸시 알림 설정을 불러오지 못했습니다.' },
       { status: 500 }
     );
-  }
-}
-async function syncDailyPushSchedule(
-  enabled: boolean,
-  sendTime: string
-) {
-  // 로컬 npm run dev에서는 실제 예약 작업을 변경하지 않음
-  if (process.env.VERCEL !== '1') return;
-
-  const name = 'daily-push-dispatch';
-
-  let existing = null;
-
-  try {
-    existing = await Schedules.get({ name });
-  } catch (error) {
-    const code =
-      error && typeof error === 'object' && 'code' in error
-        ? String(error.code)
-        : '';
-
-    if (code !== 'not_found') {
-      throw error;
-    }
-  }
-
-  if (!enabled) {
-    if (existing?.state === 'active') {
-      await Schedules.disable({ name });
-    }
-    return;
-  }
-
-  const [hour, minute] = sendTime.split(':');
-
-  const expression = {
-    type: 'cron' as const,
-    cron: `${Number(minute)} ${Number(hour)} * * *`,
-  };
-
-  if (existing) {
-    if (existing.source !== 'dynamic') {
-      throw new Error('기존 예약 작업이 동적 예약 작업이 아닙니다.');
-    }
-
-    await Schedules.update({
-      name,
-      expression,
-      timezone: 'Asia/Seoul',
-      jitter: 15,
-      target: { topic: 'daily-push' },
-    });
-
-    if (existing.state === 'inactive') {
-      await Schedules.enable({ name });
-    }
-  } else {
-    await Schedules.create({
-      name,
-      expression,
-      timezone: 'Asia/Seoul',
-      jitter: 15,
-      target: { topic: 'daily-push' },
-      payload: {},
-    });
   }
 }
 // 설정 저장하기

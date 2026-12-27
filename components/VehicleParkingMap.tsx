@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import { CarFront, Truck } from 'lucide-react';
 
-export type VehicleKind = 'truck' | 'staria1' | 'staria2' | 'car';
+type VehicleKind = 'truck' | 'staria1' | 'staria2' | 'car';
 
 export type MapPin = {
   id: string;
@@ -15,9 +15,9 @@ export type MapPin = {
 
 export type MapPoint = { x: number; y: number };
 
-export const MAP_IMAGE_SRC = '/HDHS yard.webp';
+const MAP_IMAGE_SRC = '/HDHS yard.webp';
 
-export function vehicleKind(vehicleNumber: string): VehicleKind {
+function vehicleKind(vehicleNumber: string): VehicleKind {
   if (/포터|화물|트럭|truck/i.test(vehicleNumber)) return 'truck';
   if (/스타리아\s*2/i.test(vehicleNumber)) return 'staria2';
   if (/스타리아\s*1/i.test(vehicleNumber)) return 'staria1';

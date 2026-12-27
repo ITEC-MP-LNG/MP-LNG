@@ -1,7 +1,7 @@
 'use client';
 
 // 계정 메뉴 > 근무표 보기: 본인 한 달 근무표와 연차·반차·대휴 설정
-import React, { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } from 'lucide-react';
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
