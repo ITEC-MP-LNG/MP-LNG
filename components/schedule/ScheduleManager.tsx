@@ -233,7 +233,7 @@ function ViewDialog({ row, data, onClose }: { row: ManageRow; data: ManageMonth;
 }
 
 /** 직원이 등록·취소한 휴가 내역. 이 기기에서 처음 보는 것은 '새 내역'으로 표시합니다. */
-function LeaveHistory({ items }: { items: NonNullable<ManageMonth['history']> }) {
+function LeaveHistory({ items, busy, onDelete }: { items: NonNullable<ManageMonth['history']>; busy: boolean; onDelete: (ids: number[]) => void }) {
   const [seen] = useState(() => { try { return Number(localStorage.getItem(SEEN_KEY)) || 0; } catch { return 0; } });
   const [open, setOpen] = useState(false);
   const latest = items[0]?.id || 0;
@@ -243,14 +243,19 @@ function LeaveHistory({ items }: { items: NonNullable<ManageMonth['history']> })
   return (
     <div className={`${panel} space-y-1.5`}>
       <div className="flex items-center justify-between text-xs font-bold text-[#1F2937]">
-        <span>휴가 등록·취소 내역 <span className="font-semibold text-[#64748B]">(최근 14일)</span>{fresh > 0 && <span className="ml-1.5 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] text-white">새 내역 {fresh}</span>}</span>
-        {items.length > 3 && <button type="button" onClick={() => setOpen(!open)} className="min-h-9 px-2 text-[#243B5A] underline">{open ? '접기' : `전체 ${items.length}건`}</button>}
+        <span>전체 직원 휴가 등록·취소 내역 <span className="font-semibold text-[#64748B]">(최근 7일)</span>{fresh > 0 && <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-rose-600 px-2 py-0.5 text-[10px] text-white">새 내역 {fresh}</span>}</span>
+        <span className="flex shrink-0">
+          {items.length > 3 && <button type="button" onClick={() => setOpen(!open)} className="min-h-9 px-2 text-[#243B5A] underline">{open ? '접기' : `전체 ${items.length}건`}</button>}
+          <button type="button" disabled={busy} onClick={() => onDelete(items.map((item) => item.id))} className="min-h-9 px-2 text-rose-700 underline disabled:opacity-40">모두 지우기</button>
+        </span>
       </div>
       <ul className="divide-y divide-[#E2E5E9]">
         {(open ? items : items.slice(0, 3)).map((item) => (
           <li key={item.id} className="flex min-h-9 items-center justify-between gap-2 py-1.5 text-xs">
             <span className={item.action === 'cancel' ? 'text-[#64748B]' : ''}>{item.id > seen && <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-rose-600 align-middle" aria-label="새 내역" />}<b>{item.name || '이름 없음'}</b> {item.date} ({WEEKDAYS[weekdayOf(item.date)]}) <b>{item.kind}</b> {item.action === 'cancel' ? '취소' : item.kind === '대휴' ? '신청' : '등록'}</span>
-            <span className="shrink-0 text-[11px] text-[#94A3B8]">{new Date(item.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}</span>
+            <span className="flex shrink-0 items-center text-[11px] text-[#94A3B8]">{new Date(item.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}
+              <button type="button" disabled={busy} onClick={() => onDelete([item.id])} aria-label={`${item.name || '이름 없음'} ${item.date} 내역 지우기`} className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F5F6F8] disabled:opacity-40"><X className="h-4 w-4" /></button>
+            </span>
           </li>
         ))}
       </ul>
@@ -337,6 +342,15 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
     await load(data?.month, true);
   };
 
+  // 내역만 지웁니다. 등록된 휴가는 그대로이며, 다시 조회하지 않고 화면에서만 뺍니다.
+  const deleteHistory = (ids: number[]) => dialog.confirm('휴가 내역 지우기', `내역 ${ids.length}건을 지울까요?\n등록된 휴가와 근무표는 바뀌지 않습니다.\n다른 권한자 화면에서도 함께 사라집니다.`, () => {
+    setBusy(true);
+    void callScheduleApi('history-delete', { ids })
+      .then(() => setData((prev) => prev && { ...prev, history: (prev.history || []).filter((item) => !ids.includes(item.id)) }))
+      .catch((e) => dialog.alert('지우지 못했습니다', messageOf(e, '잠시 후 다시 시도해 주세요.')))
+      .finally(() => setBusy(false));
+  }, { confirmLabel: '지우기' });
+
   const total = data ? daysInMonth(data.month) : 0;
   const codeOf = (row: ManageRow, d: number) => {
     const leave = row.userId && data ? data.leaves.find((item) => item.userId === row.userId && item.date === dateKey(data.month, d)) : undefined;
@@ -381,7 +395,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
         ))}
       </div>}
 
-      {data?.manager && <LeaveHistory key={data.history?.[0]?.id || 0} items={data.history || []} />}
+      {data?.manager && <LeaveHistory key={data.history?.[0]?.id || 0} items={data.history || []} busy={busy} onDelete={deleteHistory} />}
 
       {data && !data.rows.length && !busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>올라온 근무표가 없습니다.{data.manager ? ' 엑셀 파일을 업로드해 주세요.' : ''}</div>}
 

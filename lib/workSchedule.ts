@@ -28,7 +28,7 @@ export type ManageMonth = {
   rows: ManageRow[];
   leaves: (Leave & { userId: string })[];
   pending: { userId: string; date: string; kind: LeaveKind; name: string | null }[];
-  /** 최근 14일 휴가 등록·취소 내역 (권한자만) */
+  /** 최근 7일 휴가 등록·취소 내역 (권한자만) */
   history?: { id: number; date: string; kind: LeaveKind; action: 'add' | 'cancel'; at: string; name: string | null }[];
   owner: boolean;
   managers: { id: string; owner: boolean; name: string | null }[];
