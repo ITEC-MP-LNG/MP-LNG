@@ -8,7 +8,7 @@ export const runtime = 'nodejs';
 // 로그인 세션으로 본인을 확인하고, 권한 확인과 처리는 DB 함수 schedule_api가 한 번의 호출로 끝냅니다.
 //  전 직원   : me(본인 근무표), today(오늘 근무/휴무 아이디), leave·leave-many(연차·반차·대휴), offdays(근무표 휴무 날짜)
 //  관리자    : manage(전체 근무표 보기·다운로드), cabin(업무 화면의 CABIN 편성)
-//  권한자만  : upload-many(엑셀의 모든 달 저장), upload, set-days, link, decide(대휴 승인), history-delete(휴가 내역 지우기), set-cabin(CABIN 인원 수정), set-managers(권한 부여, 최초 담당자만)
+//  권한자만  : upload-many(엑셀의 모든 달 저장), upload, set-days, link, decide(대휴 승인), history-delete(휴가 내역 지우기), set-cabin(CABIN 인원·업무 내용 수정), set-managers(권한 부여, 최초 담당자만)
 const ACTIONS = new Set(['me', 'today', 'cabin', 'leave', 'manage', 'upload', 'set-days', 'link', 'decide', 'set-managers', 'set-cabin', 'history-delete', 'leave-many', 'offdays', 'upload-many']);
 
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });

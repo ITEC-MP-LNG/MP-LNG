@@ -1,14 +1,17 @@
 'use client';
 
-// 업무 > CABIN: 하루치 호선 인원 수정. 저장하면 근무표가 바뀌고 CABIN 화면과 본인 근무표에 함께 반영됩니다.
+// 업무 > CABIN: 호선 인원과 업무 내용 수정. 저장하면 근무표가 바뀌고 CABIN 화면과 본인 근무표에 함께 반영됩니다.
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { TopLayer } from '@/components/TopLayer';
-import { cabinOf, callScheduleApi, codeStyle, dateKey, displayCode, resolveDay, WEEKDAYS, weekdayOf, type ManageMonth } from '@/lib/workSchedule';
+import { cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, jobsOf, resolveDay, WEEKDAYS, weekdayOf, type Job, type ManageMonth } from '@/lib/workSchedule';
 
 const SHIFTS = ['주간', '야간'] as const;
+type JobRow = Job & { orig?: Job };
+const sameJob = (a: Job, b: Job) => a.tank === b.tank && a.text === b.text;
 const button = 'min-h-11 rounded-lg px-4 text-xs font-bold disabled:opacity-40';
+const input = 'min-h-11 min-w-0 rounded-lg border border-[#E2E5E9] bg-white px-2.5 text-base text-[#1F2937] outline-none focus:border-[#243B5A] sm:text-xs';
 
 export default function CabinEditDialog({ date, ship: initialShip, ships, onClose, onSaved }: {
   date: string; ship: string; ships: string[]; onClose: () => void; onSaved: () => void;
@@ -16,6 +19,8 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
   const [data, setData] = useState<ManageMonth | null>(null);
   const [ship, setShip] = useState(initialShip || ships[0] || '');
   const [changes, setChanges] = useState<Record<string, string>>({});
+  const [jobRows, setJobRows] = useState<Record<string, JobRow[]>>({});
+  const [until, setUntil] = useState(Number(date.slice(8)));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const month = date.slice(0, 7);
@@ -38,11 +43,43 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
   const setCode = (id: string, code: string) => setChanges((prev) => ({ ...prev, [id]: code }));
   const nameOf = (id: string) => people.find((person) => person.id === id)?.name || '';
 
+  // ── 업무 내용 ──
+  const origJobs = (target: string) => jobsOf(data?.chart || [], target, day);
+  const rowsOf = (target: string): JobRow[] => jobRows[target] || origJobs(target).map((job) => ({ ...job, orig: job }));
+  const setRows = (rows: JobRow[]) => setJobRows((prev) => ({ ...prev, [ship]: rows }));
+  const jobRow = (index: number, patch: Partial<Job>) => setRows(rowsOf(ship).map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  /** 같은 업무가 이어지는 마지막 날 */
+  const lastDayOf = (target: string, job: Job) => {
+    let last = day;
+    while (last < daysInMonth(month) && jobsOf(data?.chart || [], target, last + 1).some((other) => sameJob(other, job))) last++;
+    return last;
+  };
+  /** 고친 내용을 날짜별 업무 목록으로 바꿉니다. 바뀐 업무만 고치므로 그날의 다른 업무는 그대로입니다. */
+  const jobDays = (target: string) => {
+    const rows = rowsOf(target).map((row) => ({ orig: row.orig, tank: row.tank.trim(), text: row.text.trim() }));
+    const result: Record<string, Job[]> = {};
+    for (let d = day; d <= until; d++) {
+      const before = jobsOf(data?.chart || [], target, d);
+      const after = before.flatMap((job) => {
+        if (!origJobs(target).some((orig) => sameJob(orig, job))) return [job];
+        const row = rows.find((item) => item.orig && sameJob(item.orig, job));
+        return row?.text ? [{ tank: row.tank, text: row.text }] : [];
+      });
+      rows.forEach((row) => { if (!row.orig && row.text && !after.some((job) => sameJob(job, row))) after.push({ tank: row.tank, text: row.text }); });
+      if (JSON.stringify(after.map((j) => [j.tank, j.text])) !== JSON.stringify(before.map((j) => [j.tank, j.text]))) result[d] = after;
+    }
+    return result;
+  };
+  const jobs = Object.keys(jobRows).map((target) => ({ ship: target, days: jobDays(target) })).filter((item) => Object.keys(item.days).length);
+  const lastDays = Object.keys(jobRows).flatMap((target) => origJobs(target)
+    .filter((orig) => !jobRows[target].some((row) => row.orig && sameJob(row.orig, orig) && sameJob(row, orig))).map((orig) => lastDayOf(target, orig)));
+  const processEnd = Math.max(day, ...lastDays);
+
   const save = async () => {
     setBusy(true);
     setError('');
     try {
-      await callScheduleApi('set-cabin', { month, day, changes: people.filter((p) => p.id in changes).map((p) => ({ rowId: p.id, from: p.base, code: changes[p.id] })) });
+      await callScheduleApi('set-cabin', { month, day, changes: people.filter((p) => p.id in changes).map((p) => ({ rowId: p.id, from: p.base, code: changes[p.id] })), jobs });
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : '저장에 실패했습니다.');
@@ -53,14 +90,33 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
   return (
     <TopLayer>
       <div className="fixed inset-0 z-[90000] flex items-end justify-center bg-slate-900/40 sm:items-center sm:p-4">
-        <div role="dialog" aria-modal="true" aria-label="CABIN 인원 수정" className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+        <div role="dialog" aria-modal="true" aria-label="CABIN 인원·업무 수정" className="flex max-h-[94dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
           <div className="flex items-center justify-between border-b border-[#E2E5E9] px-4 py-2">
-            <h2 className="text-sm font-bold text-[#243B5A]">CABIN 인원 수정 · {Number(date.slice(5, 7))}월 {day}일 ({WEEKDAYS[weekdayOf(date)]})</h2>
+            <h2 className="text-sm font-bold text-[#243B5A]">CABIN 인원·업무 수정 · {Number(date.slice(5, 7))}월 {day}일 ({WEEKDAYS[weekdayOf(date)]})</h2>
             <button type="button" onClick={onClose} disabled={busy} aria-label="닫기" className="flex h-11 w-11 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F5F6F8]"><X className="h-5 w-5" /></button>
           </div>
           <div className="space-y-3 overflow-y-auto p-3">
             <AppSelect ariaLabel="수정할 호선" className="min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold" value={ship} onChange={setShip} options={ships.map((s) => ({ value: s, label: `${s}호선` }))} />
             {!data && !error && <div className="py-10 text-center text-xs text-[#64748B]">근무표를 불러오는 중...</div>}
+            {data && ship && <section aria-label="업무 내용" className="space-y-2 rounded-xl border border-[#E2E5E9] p-3">
+              <h3 className="text-xs font-bold text-[#1F2937]">업무 내용</h3>
+              {!rowsOf(ship).length && <p className="text-xs text-[#94A3B8]">이날 등록된 업무가 없습니다.</p>}
+              {rowsOf(ship).map((row, i) => (
+                <div key={i}>
+                  <div className="flex gap-1.5">
+                    <input value={row.tank} disabled={busy} maxLength={40} onChange={(e) => jobRow(i, { tank: e.target.value })} aria-label={`업무 ${i + 1} 탱크`} placeholder="TK 1" className={`${input} w-16 shrink-0`} />
+                    <input value={row.text} disabled={busy} maxLength={200} onChange={(e) => jobRow(i, { text: e.target.value })} aria-label={`업무 ${i + 1} 내용`} placeholder="업무 내용" className={`${input} flex-1`} />
+                    <button type="button" disabled={busy} aria-label={`업무 ${i + 1} 삭제`} onClick={() => setRows(rowsOf(ship).filter((_, index) => index !== i))} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50"><X className="h-4 w-4" /></button>
+                  </div>
+                  {row.orig && lastDayOf(ship, row.orig) > day && <p className="pl-[70px] pt-0.5 text-[10px] text-[#64748B]">{lastDayOf(ship, row.orig)}일까지 이어지는 업무</p>}
+                </div>
+              ))}
+              <button type="button" disabled={busy} onClick={() => setRows([...rowsOf(ship), { tank: '', text: '' }])} className="min-h-11 w-full rounded-lg border border-dashed border-[#94A3B8] bg-white text-xs font-semibold text-[#243B5A]">+ 업무 추가</button>
+              {(jobs.length > 0 || until > day) && <label className="block space-y-1 text-[11px] font-bold text-[#64748B]">바꾼 업무 내용을 적용할 날짜
+                <AppSelect ariaLabel="업무 내용 적용 날짜" className="min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold text-[#1F2937]" value={String(until)} onChange={(v) => setUntil(Number(v))}
+                  options={Array.from({ length: daysInMonth(month) - day + 1 }, (_, i) => day + i).map((d) => ({ value: String(d), label: d === day ? `${day}일 하루만` : `${day}일 ~ ${d}일${d === processEnd ? ' (업무 끝까지)' : ''}` }))} />
+              </label>}
+            </section>}
             {data && SHIFTS.map((shift) => {
               const code = `S${ship} ${shift}`;
               const crew = people.filter((person) => person.code === code);
@@ -97,7 +153,7 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
           </div>
           <div className="flex justify-end gap-2 border-t border-[#E2E5E9] p-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
             <button type="button" disabled={busy} onClick={onClose} className={`${button} border border-[#E2E5E9] text-[#243B5A]`}>취소</button>
-            <button type="button" disabled={busy || !Object.keys(changes).length} onClick={save} className={`${button} bg-[#243B5A] text-white`}>{busy ? '저장 중...' : '저장'}</button>
+            <button type="button" disabled={busy || (!Object.keys(changes).length && !jobs.length)} onClick={save} className={`${button} bg-[#243B5A] text-white`}>{busy ? '저장 중...' : '저장'}</button>
           </div>
         </div>
       </div>

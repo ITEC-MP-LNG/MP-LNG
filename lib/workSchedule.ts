@@ -4,12 +4,15 @@ import { nextLogoutTime } from '@/lib/sessionTime';
 export type LeaveKind = '연차' | '오전반차' | '오후반차' | '대휴' | '휴무' | '근무';
 export type Leave = { date: string; kind: LeaveKind; status: 'approved' | 'pending' | 'rejected' };
 export type Days = Record<string, string>;
-export type ChartRow = { title: string; ships: string[]; tank: string; items: { from: number; to: number; text: string }[] };
+export type ChartRow = { title: string; ships: string[]; tank: string; items: { from: number; to: number; text: string }[];
+  /** 앱에서 고친 업무 내용: 날짜별로 그 호선의 업무 전체를 바꿔 씁니다. */
+  fix?: Record<string, Job[]> };
+export type Job = { tank: string; text: string };
 export type MyMonth = {
   manager: boolean;
   months: string[];
   month: string;
-  row: { name: string; team: string; days: Days } | null;
+  row: { name: string; team: string; days: Days; notes?: Days } | null;
   chart: ChartRow[];
   leaves: Leave[];
   off: string[];
@@ -17,7 +20,7 @@ export type MyMonth = {
   /** 회사 ERP 연차 신청서 주소 */
   erpUrl?: string | null;
 };
-export type ManageRow = { id: string; team: string; name: string; userId: string | null; days: Days };
+export type ManageRow = { id: string; team: string; name: string; userId: string | null; days: Days; notes?: Days };
 export type ManageMonth = {
   /** 업로드·수정·승인 권한. 없으면 보기와 다운로드만 됩니다. */
   manager: boolean;
@@ -61,14 +64,16 @@ export const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 export const monthLabel = (month: string) => `${month.slice(0, 4)}년 ${Number(month.slice(5, 7))}월`;
 
 // ── 근무 구분 ──
-const OFF_CODES = new Set(['휴무', '턴', '연차', '대휴']);
+// 쉬는 날. 서버의 schedule_is_off와 같은 기준입니다.
+const OFF_CODES = new Set(['휴무', '턴', '연차', '대휴', '병가', '예비군', '민방위', '퇴사']);
 const KNOWN_CODES = new Set(['주간', '야간', '휴무', '턴', '연차', '대휴', '반차', '오전반차', '오후반차', '안전교육', '근무']);
-export const isOffCode = (code: string) => OFF_CODES.has(code);
+export const isOffCode = (code: string) => OFF_CODES.has(code) || code.endsWith('휴가');
 export const cabinOf = (code: string) => {
   const m = /^S(\d{4}) (주간|야간)$/.exec(code);
   return m ? { ship: m[1], shift: m[2] } : null;
 };
-const isKnownCode = (code: string) => KNOWN_CODES.has(code) || !!cabinOf(code);
+const isKnownCode = (code: string) => KNOWN_CODES.has(code) || isOffCode(code) || !!cabinOf(code)
+  || /^(S\d{4}S\/T(주간|야간)|출창(도착|복귀)|야간공정|신체검사)$|(교육|출장|반차|건강검진)$/.test(code);
 /** 화면 표시용: '턴'은 휴무로 보여줍니다. */
 export const displayCode = (code: string) => (code === '턴' ? '휴무' : code);
 /** 좁은 칸에서 줄이 나뉘도록 띄어 씁니다. 'S8209S/T주간' → '8209 S/T 주간' */
@@ -99,14 +104,18 @@ export function codeStyle(code: string) {
   if (cabinOf(code)) return 'bg-sky-100 text-sky-900';
   if (code === '연차' || code.endsWith('반차')) return 'bg-amber-100 text-amber-900';
   if (code === '대휴') return 'bg-violet-100 text-violet-900';
-  if (code === '안전교육') return 'bg-emerald-100 text-emerald-900';
+  if (code.endsWith('교육')) return 'bg-emerald-100 text-emerald-900';
+  if (['병가', '예비군', '민방위'].includes(code) || code.endsWith('휴가')) return 'bg-rose-100 text-rose-900';
   if (isOffCode(code)) return 'bg-slate-200 text-slate-600';
   if (!code) return 'bg-white text-slate-300';
   return 'bg-white text-[#1F2937]';
 }
 
-/** 그날 그 호선의 공정(없으면 빈 목록 = 돌관 등) */
-export function jobsOf(chart: ChartRow[], ship: string, day: number) {
+const fixedJobs = (chart: ChartRow[], ship: string, day: number) => chart.find((row) => row.fix && row.ships[0] === ship)?.fix?.[day];
+/** 그날 그 호선의 공정(없으면 빈 목록 = 돌관 등). 앱에서 고친 날은 고친 내용 */
+export function jobsOf(chart: ChartRow[], ship: string, day: number): Job[] {
+  const fixed = fixedJobs(chart, ship, day);
+  if (fixed) return fixed;
   return chart.filter((row) => row.ships.includes(ship)).flatMap((row) =>
     row.items
       .filter((item) => {
@@ -134,14 +143,18 @@ export function cabinDayOf(data: CabinMonth | undefined, date: string): CabinShi
   if (!data || data.month !== date.slice(0, 7)) return [];
   const day = Number(date.slice(8));
   const ships = new Map<string, CabinShip>();
+  const add = (ship: string) => {
+    if (ships.has(ship)) return;
+    const jobs = new Map<string, string[]>();
+    jobsOf(data.chart, ship, day).forEach((job) => jobs.set(job.text, [...(jobs.get(job.text) || []), job.tank.replace(/^TK\s+(?=\d)/, 'TK')]));
+    ships.set(ship, { ship, jobs: [...jobs].map(([text, tanks]) => `${tanks.filter(Boolean).join('·')} ${text}`.trim()), day: [], night: [] });
+  };
+  // 인원이 없어도 앱에서 업무를 넣은 호선은 보여줍니다.
+  data.chart.forEach((row) => { if (row.fix?.[day]?.length) add(row.ships[0]); });
   data.crew.filter((item) => item.day === day).forEach((item) => {
     const cabin = cabinOf(item.code);
     if (!cabin) return;
-    if (!ships.has(cabin.ship)) {
-      const jobs = new Map<string, string[]>();
-      jobsOf(data.chart, cabin.ship, day).forEach((job) => jobs.set(job.text, [...(jobs.get(job.text) || []), job.tank.replace(/^TK\s+(?=\d)/, 'TK')]));
-      ships.set(cabin.ship, { ship: cabin.ship, jobs: [...jobs].map(([text, tanks]) => `${tanks.filter(Boolean).join('·')} ${text}`.trim()), day: [], night: [] });
-    }
+    add(cabin.ship);
     ships.get(cabin.ship)![cabin.shift === '주간' ? 'day' : 'night'].push({ name: item.name, half: item.half });
   });
   return [...ships.values()].sort((a, b) => a.ship.localeCompare(b.ship));
@@ -192,7 +205,7 @@ export async function loadMyMonth(userId: string, month?: string, maxAge = Infin
 }
 
 // ── 엑셀 읽기 ──
-export type ParsedRow = { team: string; name: string; days: Days };
+export type ParsedRow = { team: string; name: string; days: Days; notes: Days };
 export type ParsedSheet = { sheet: string; month: string; rows: ParsedRow[]; chart: ChartRow[]; unknown: { name: string; day: number; code: string }[] };
 
 const oneLine = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -246,13 +259,17 @@ export async function parseScheduleFile(file: ArrayBuffer): Promise<ParsedSheet[
       const name = String(raw(r, 2) ?? '').replace(/\s+/g, '');
       if (!group || !name || !Number.isInteger(Number(raw(r, 1))) || raw(r, 1) == null || raw(r, 1) === '') continue;
       const days: Days = {};
+      const notes: Days = {};
       for (let day = 1; day <= total; day++) {
+        // 칸에 달린 엑셀 메모는 비고로 넣습니다.
+        const memo = (ws[XLSX.utils.encode_cell({ r, c: day + 2 })]?.c as { t?: string }[] | undefined)?.map((item) => item.t || '').join(' ').trim();
+        if (memo) notes[day] = memo.slice(0, 200);
         const code = normalizeCode(raw(r, day + 2));
         if (!code) continue;
         days[day] = code;
         if (!isKnownCode(code)) parsed.unknown.push({ name, day, code });
       }
-      parsed.rows.push({ team: teamName(group), name, days });
+      parsed.rows.push({ team: teamName(group), name, days, notes });
     }
     if (month && parsed.rows.length) result.push({ ...parsed, month });
   }

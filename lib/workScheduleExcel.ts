@@ -7,7 +7,7 @@ const colorOf = (code: string) => {
   if (cabinOf(code)) return 'FFDCEFFB';
   if (code === '연차' || code.endsWith('반차')) return 'FFFDE9B8';
   if (code === '대휴') return 'FFE6DDFB';
-  if (code === '안전교육') return 'FFD3F2E1';
+  if (code.endsWith('교육')) return 'FFD3F2E1';
   if (isOffCode(code)) return 'FFE2E8F0';
   return '';
 };
@@ -63,6 +63,7 @@ export async function downloadScheduleExcel(data: ManageMonth) {
       const { code } = resolveDay(row.days[day], leave);
       const cell = ws.getCell(line, day + 3);
       cell.value = cabinOf(code) ? code.replace(' ', '\n') : code || null;
+      if (row.notes?.[day]) cell.note = row.notes[day];
       const color = colorOf(code);
       if (color) cell.fill = fill(color);
       if (color === 'FF243B5A') cell.font = { size: 9, color: { argb: 'FFFFFFFF' } };

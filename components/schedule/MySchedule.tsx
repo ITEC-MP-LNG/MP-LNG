@@ -107,7 +107,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
     for (let d = 1; d <= daysInMonth(data.month); d++) {
       const leave = leaveOf(d);
       const { code } = dayOf(d);
-      cells[d] = { code, mark: leaveMark(leave) };
+      cells[d] = { code, mark: leaveMark(leave), note: data.row.notes?.[d] };
       if (!code) continue;
       if (isOffCode(code)) off++;
       else { work++; if (cabinOf(code)?.shift === '야간' || code === '야간') night++; }
@@ -176,6 +176,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                   <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(current.code)}`}>{displayCode(current.code) || '근무 없음'}</span>
                 </div>
                 {current.code !== current.base && current.base && <p className="text-[11px] text-[#64748B]">근무표: {displayCode(current.base)}</p>}
+                {cells[day]?.note && <p className="break-words rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950"><b>비고</b> {cells[day].note}</p>}
                 {leave?.status === 'pending' && <p className="text-[11px] font-semibold text-violet-700">{leave.kind} 신청 중입니다. 담당자가 승인하면 확정됩니다.</p>}
                 {leave?.status === 'rejected' && <p className="text-[11px] font-semibold text-rose-700">{leave.kind} 신청이 반려되어 근무표대로 근무합니다.</p>}
                 {jobs.length > 0 && <ul className="space-y-1 rounded-lg bg-white p-2 text-xs text-[#1F2937]">
