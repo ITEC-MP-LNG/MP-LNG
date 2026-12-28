@@ -30,6 +30,7 @@ export type ManageMonth = {
   chart: ChartRow[];
   rows: ManageRow[];
   leaves: (Leave & { userId: string })[];
+  holidays?: string[];
   pending: { userId: string; date: string; kind: LeaveKind; name: string | null }[];
   /** 최근 7일 휴가 등록·취소 내역 (권한자만) */
   history?: { id: number; date: string; kind: LeaveKind; action: 'add' | 'cancel'; at: string; name: string | null }[];
@@ -101,15 +102,22 @@ export const leaveMark = (leave?: Leave) =>
 /** 회사 ERP에도 올려야 하는 휴가 (대휴는 앱에만 있음) */
 export const isErpLeave = (kind?: string | null) => kind === '연차' || kind === '오전반차' || kind === '오후반차';
 
-export function codeStyle(code: string) {
-  if (cabinOf(code)?.shift === '야간' || code === '야간') return 'bg-[#243B5A] text-white';
-  if (cabinOf(code)) return 'bg-sky-100 text-sky-900';
+/** 토·일요일과 공휴일 */
+export const isRestDay = (date: string, holidays?: string[]) => [0, 6].includes(weekdayOf(date)) || !!holidays?.includes(date);
+
+/** restDay: 토·일·공휴일이면 true. CABIN이 아닌 근무를 연두색으로 표시합니다. */
+export function codeStyle(code: string, restDay = false) {
+  const cabin = cabinOf(code);
+  if (cabin) return cabin.shift === '야간' ? 'bg-[#243B5A] text-white' : 'bg-blue-600 text-white';
+  if (code === '턴') return 'bg-green-700 text-white';
   if (code === '연차' || code.endsWith('반차')) return 'bg-amber-100 text-amber-900';
   if (code === '대휴') return 'bg-violet-100 text-violet-900';
   if (code.endsWith('교육')) return 'bg-emerald-100 text-emerald-900';
   if (['병가', '예비군', '민방위'].includes(code) || code.endsWith('휴가')) return 'bg-rose-100 text-rose-900';
   if (isOffCode(code)) return 'bg-slate-200 text-slate-600';
   if (!code) return 'bg-white text-slate-300';
+  if (restDay) return 'bg-lime-200 text-lime-950';
+  if (code === '야간') return 'bg-[#243B5A] text-white';
   return 'bg-white text-[#1F2937]';
 }
 

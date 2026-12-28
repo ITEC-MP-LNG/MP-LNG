@@ -5,10 +5,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Download, RefreshCw, Search, ShieldCheck, Upload, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { useAppDialog } from '@/components/AppDialog';
+import ShipCrew from '@/components/schedule/ShipCrew';
 import MonthGrid, { NoteList, type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, leaveMark, matchPeople, monthLabel, normalizeCode, parseScheduleFile, resolveDay, spacedCode, todayKey,
+  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, isRestDay, leaveMark, matchPeople, monthLabel, normalizeCode, parseScheduleFile, resolveDay, spacedCode, todayKey,
   WEEKDAYS, weekdayOf, type AppPerson, type ManageMonth, type ManageRow, type MatchRow, type ParsedSheet,
 } from '@/lib/workSchedule';
 
@@ -208,10 +209,10 @@ function EditDialog({ row, initialDay, data, people, onClose, onSaved }: { row: 
     </>}>
       {single ? <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2"><b className="text-base text-[#243B5A]">{Number(data.month.slice(5))}월 {single}일 ({WEEKDAYS[weekdayOf(dateKey(data.month, single))]})</b>
-          <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(cells[single].code)}`}>{displayCode(cells[single].code) || '근무 없음'}</span>{cells[single].mark && <span className="text-[11px] font-bold text-violet-700">{cells[single].mark}</span>}</div>
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(cells[single].code, isRestDay(dateKey(data.month, single), data.holidays))}`}>{displayCode(cells[single].code) || '근무 없음'}</span>{cells[single].mark && <span className="text-[11px] font-bold text-violet-700">{cells[single].mark}</span>}</div>
         <button type="button" onClick={openCalendar} className={`${subButton} shrink-0`}><CalendarDays className="h-4 w-4" /> 다른 날도 선택</button>
       </div> : <>
-        <MonthGrid month={data.month} cells={cells} selected={selected} onSelect={toggle} />
+        <MonthGrid month={data.month} cells={cells} selected={selected} onSelect={toggle} holidays={data.holidays} />
         <NoteList month={data.month} cells={cells} />
       </>}
       <div className="space-y-2 rounded-xl bg-[#F5F6F8] p-3">
@@ -292,7 +293,7 @@ function ViewDialog({ row, day: picked, data, onClose }: { row: ManageRow; day: 
   }
   return (
     <Modal title={`${row.name} · ${monthLabel(data.month)}`} onClose={onClose} footer={<button type="button" className={subButton} onClick={onClose}>닫기</button>}>
-      <MonthGrid month={data.month} cells={cells} selected={new Set(picked ? [picked] : [])} onSelect={() => {}} />
+      <MonthGrid month={data.month} cells={cells} selected={new Set(picked ? [picked] : [])} onSelect={() => {}} holidays={data.holidays} />
       <NoteList month={data.month} cells={cells} />
     </Modal>
   );
@@ -422,7 +423,10 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
     const leave = row.userId && data ? data.leaves.find((item) => item.userId === row.userId && item.date === dateKey(data.month, d)) : undefined;
     return resolveDay(row.days[d], leave).code;
   };
+  const restDay = (d: number) => !!data && isRestDay(dateKey(data.month, d), data.holidays);
   const keyword = search.replace(/\s+/g, '').toLowerCase();
+  // '8203', '8203 주간'처럼 적으면 호선 근무자를 찾습니다.
+  const shipSearch = /^s?(\d{4})(?:호선)?(주간|야간)?$/.exec(keyword);
   const rows = (data?.rows || []).filter((row) => !keyword || `${row.name}${row.team}`.replace(/\s+/g, '').toLowerCase().includes(keyword));
   const teams = Array.from(new Set(rows.map((row) => row.team)));
 
@@ -441,7 +445,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
         </div>
         {data && data.rows.length > 0 && <label className="relative block sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="이름 또는 팀 검색" aria-label="근무표 인원 검색" className="min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white pl-9 pr-3 text-base outline-none focus:border-[#243B5A] sm:text-xs" />
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="이름·팀·호선 검색 (예: 8203)" aria-label="근무표 인원 검색" className="min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white pl-9 pr-3 text-base outline-none focus:border-[#243B5A] sm:text-xs" />
         </label>}
         {data?.info && <p className="break-all text-[11px] text-[#64748B]">{data.info.source} · {new Date(data.info.uploadedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} {data.info.uploadedBy || ''} 업로드</p>}
       </div>
@@ -465,8 +469,9 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
 
       {data && !data.rows.length && !busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>올라온 근무표가 없습니다.{data.manager ? ' 엑셀 파일을 업로드해 주세요.' : ''}</div>}
 
-      {data && data.rows.length > 0 && !rows.length && <div className={`${panel} py-10 text-center text-xs text-[#64748B]`}>{`'${search}'`} 검색 결과가 없습니다.</div>}
-      {data && rows.length > 0 && <>
+      {data && shipSearch && <ShipCrew key={shipSearch[1]} ship={shipSearch[1]} shift={shipSearch[2]} version={data} />}
+      {data && data.rows.length > 0 && !rows.length && !shipSearch && <div className={`${panel} py-10 text-center text-xs text-[#64748B]`}>{/^s?\d+$/.test(keyword) ? '호선 번호 4자리를 입력해 주세요.' : `'${search}' 검색 결과가 없습니다.`}</div>}
+      {data && rows.length > 0 && !shipSearch && <>
         {/* 모바일: 하루씩 보는 목록 */}
         <div className={`${panel} max-h-[calc(100dvh-170px)] space-y-3 overflow-y-auto pt-0 md:hidden`}>
           <div className="sticky top-0 z-10 -mx-3 flex items-center justify-between border-b border-[#E2E5E9] bg-white px-3 py-1">
@@ -481,7 +486,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
                 {rows.filter((row) => row.team === team).map((row) => (
                   <button key={row.id} type="button" onClick={() => setEditing({ row, day })} className="flex min-h-11 w-full items-center justify-between px-3 text-left text-xs">
                     <span className="font-bold text-[#1F2937]">{row.name}{!row.userId && <em className="ml-1.5 text-[10px] font-semibold not-italic text-amber-700">미등록</em>}{row.notes?.[day] && <span className="block text-[11px] font-normal text-amber-800">{row.notes[day]}</span>}</span>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${codeStyle(codeOf(row, day))}`}>{codeOf(row, day) || '-'}</span>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${codeStyle(codeOf(row, day), restDay(day))}`}>{codeOf(row, day) || '-'}</span>
                   </button>
                 ))}
               </div>
@@ -496,7 +501,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
               <th className="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-left text-xs">이름</th>
               {Array.from({ length: total }, (_, i) => {
                 const week = weekdayOf(dateKey(data.month, i + 1));
-                return <th key={i} className={`sticky top-0 z-20 min-w-10 border-b border-r border-[#E2E5E9] bg-[#F5F6F8] p-1 ${week === 0 ? 'text-rose-600' : week === 6 ? 'text-blue-600' : ''}`}>{i + 1}<br />{WEEKDAYS[week]}</th>;
+                return <th key={i} className={`sticky top-0 z-20 min-w-10 border-b border-r border-[#E2E5E9] bg-[#F5F6F8] p-1 ${week === 0 || data.holidays?.includes(dateKey(data.month, i + 1)) ? 'text-rose-600' : week === 6 ? 'text-blue-600' : ''}`}>{i + 1}<br />{WEEKDAYS[week]}</th>;
               })}
             </tr></thead>
             <tbody>{teams.map((team) => <React.Fragment key={team}>
@@ -508,7 +513,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
                     const code = codeOf(row, i + 1);
                     const cabin = cabinOf(code);
                     const note = row.notes?.[i + 1];
-                    return <td key={i} title={note} onClick={(e) => { e.stopPropagation(); setEditing({ row, day: i + 1 }); }} className={`break-keep hover:ring-2 hover:ring-inset hover:ring-[#243B5A] border-b border-r border-[#E2E5E9] p-0.5 font-semibold [overflow-wrap:anywhere] leading-tight ${codeStyle(code)}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : spacedCode(code)}{note && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-300 px-1 text-[8px] leading-tight text-amber-950">비고</span>}</td>;
+                    return <td key={i} title={note} onClick={(e) => { e.stopPropagation(); setEditing({ row, day: i + 1 }); }} className={`break-keep hover:ring-2 hover:ring-inset hover:ring-[#243B5A] border-b border-r border-[#E2E5E9] p-0.5 font-semibold [overflow-wrap:anywhere] leading-tight ${codeStyle(code, restDay(i + 1))}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : spacedCode(code)}{note && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-300 px-1 text-[8px] leading-tight text-amber-950">비고</span>}</td>;
                   })}
                 </tr>
               ))}

@@ -1,15 +1,19 @@
 // 근무표 엑셀 내려받기(공정 스케줄은 제외). 고쳐서 다시 올릴 수 있고, 그때 기존 공정 스케줄은 그대로 유지됩니다.
-import { cabinOf, dateKey, daysInMonth, isOffCode, monthLabel, resolveDay, weekdayOf, WEEKDAYS, type ManageMonth } from '@/lib/workSchedule';
+import { cabinOf, dateKey, daysInMonth, isOffCode, isRestDay, monthLabel, resolveDay, weekdayOf, WEEKDAYS, type ManageMonth } from '@/lib/workSchedule';
 
 const fill = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
-const colorOf = (code: string) => {
-  if (cabinOf(code)?.shift === '야간' || code === '야간') return 'FF243B5A';
-  if (cabinOf(code)) return 'FFDCEFFB';
+// 화면(codeStyle)과 같은 색
+const DARK = ['FF243B5A', 'FF2563EB', 'FF15803D'];
+const colorOf = (code: string, restDay: boolean) => {
+  const cabin = cabinOf(code);
+  if (cabin) return cabin.shift === '야간' ? 'FF243B5A' : 'FF2563EB';
+  if (code === '턴') return 'FF15803D';
   if (code === '연차' || code.endsWith('반차')) return 'FFFDE9B8';
   if (code === '대휴') return 'FFE6DDFB';
   if (code.endsWith('교육')) return 'FFD3F2E1';
   if (isOffCode(code)) return 'FFE2E8F0';
-  return '';
+  if (code && restDay) return 'FFD9F99D';
+  return code === '야간' ? 'FF243B5A' : '';
 };
 
 export async function downloadScheduleExcel(data: ManageMonth) {
@@ -64,9 +68,9 @@ export async function downloadScheduleExcel(data: ManageMonth) {
       const cell = ws.getCell(line, day + 3);
       cell.value = cabinOf(code) ? code.replace(' ', '\n') : code || null;
       if (row.notes?.[day]) cell.note = row.notes[day];
-      const color = colorOf(code);
+      const color = colorOf(code, isRestDay(dateKey(data.month, day), data.holidays));
       if (color) cell.fill = fill(color);
-      if (color === 'FF243B5A') cell.font = { size: 9, color: { argb: 'FFFFFFFF' } };
+      if (DARK.includes(color)) cell.font = { size: 9, color: { argb: 'FFFFFFFF' } };
     }
     ws.getRow(line).height = 26;
   });

@@ -6,7 +6,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } f
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isErpLeave, isLeaveMonth, isOffCode, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
+  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isErpLeave, isLeaveMonth, isOffCode, isRestDay, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
   saveMyMonth, todayKey, WEEKDAYS, weekdayOf, type Leave, type LeaveKind, type MyMonth,
 } from '@/lib/workSchedule';
 
@@ -57,7 +57,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
   const dayOf = (target: number) => resolveDay(data?.row?.days[target], leaveOf(target), data?.off.includes(dateKey(data.month, target)));
 
   // 토·일·공휴일에는 신청할 수 없고, 이미 정해 둔 것은 취소만 됩니다.
-  const holidayOn = (target: number) => !!data && ([0, 6].includes(weekdayOf(dateKey(data.month, target))) || !!data.holidays?.includes(dateKey(data.month, target)));
+  const holidayOn = (target: number) => !!data && isRestDay(dateKey(data.month, target), data.holidays);
   const leaveMonth = !!data && isLeaveMonth(data.month);
   const editableOn = (target: number) => {
     const cell = dayOf(target);
@@ -173,7 +173,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
               {!multi && <section className="space-y-2.5 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-[#1F2937]">{Number(data.month.slice(5))}월 {day}일 ({WEEKDAYS[weekdayOf(date)]})</span>
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(current.code)}`}>{displayCode(current.code) || '근무 없음'}</span>
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(current.code, holidayOn(day))}`}>{displayCode(current.code) || '근무 없음'}</span>
                 </div>
                 {current.code !== current.base && current.base && <p className="text-[11px] text-[#64748B]">근무표: {displayCode(current.base)}</p>}
                 {cells[day]?.note && <p className="break-words rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950"><b>비고</b> {cells[day].note}</p>}

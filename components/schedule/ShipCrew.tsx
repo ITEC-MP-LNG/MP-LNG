@@ -1,0 +1,81 @@
+'use client';
+
+// 호선별 근무자 검색 결과: 올라온 모든 달에서 그 호선 근무가 시작된 날부터 끝나는 날까지 보여줍니다.
+import { useEffect, useState } from 'react';
+import { callScheduleApi, codeStyle, shiftDate, todayKey, WEEKDAYS, weekdayOf } from '@/lib/workSchedule';
+
+type Crew = { date: string; shift: '주간' | '야간'; name: string; half: string | null };
+const SHIFTS = ['주간', '야간'] as const;
+const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
+const withDay = (date: string) => `${short(date)}(${WEEKDAYS[weekdayOf(date)]})`;
+const range = (items: Crew[]) => (items[0].date === items[items.length - 1].date ? withDay(items[0].date) : `${withDay(items[0].date)} ~ ${withDay(items[items.length - 1].date)}`);
+/** 이어지는 근무로 보는 간격. 5일 이상 비면 다른 작업으로 나눕니다. */
+const GAP = 5;
+
+/** version이 바뀌면(근무표를 고치거나 새로고침하면) 다시 찾습니다. */
+export default function ShipCrew({ ship, shift, version }: { ship: string; shift?: string; version: unknown }) {
+  const [crew, setCrew] = useState<Crew[] | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    callScheduleApi<{ crew: Crew[] }>('ship', { ship })
+      .then((result) => { if (live) { setCrew(result.crew); setError(''); } })
+      .catch((e) => { if (live) setError(e instanceof Error ? e.message : '근무자를 찾지 못했습니다.'); });
+    return () => { live = false; };
+  }, [ship, version]);
+
+  const box = 'rounded-xl border border-[#E2E5E9] bg-white shadow-xs';
+  if (error) return <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>;
+  if (!crew) return <div className={`${box} py-10 text-center text-xs text-[#64748B]`}>{ship}호선 근무자를 찾는 중...</div>;
+  const items = crew.filter((item) => !shift || item.shift === shift);
+  if (!items.length) return <div className={`${box} py-10 text-center text-xs text-[#64748B]`}>올라온 근무표에 {ship}호선 {shift || '주간·야간'} 근무가 없습니다.</div>;
+
+  const periods: Crew[][] = [];
+  items.forEach((item) => {
+    const last = periods[periods.length - 1];
+    if (last && item.date <= shiftDate(last[last.length - 1].date, GAP)) last.push(item);
+    else periods.push([item]);
+  });
+  const today = todayKey();
+  const endOf = (period: Crew[]) => period[period.length - 1].date;
+  // 진행 중이거나 예정된 작업을 먼저, 끝난 작업은 최근 것부터
+  const sorted = [...periods.filter((period) => endOf(period) >= today), ...periods.filter((period) => endOf(period) < today).reverse()];
+  return (
+    <div className="space-y-3">
+      {sorted.map((period, index) => {
+        const dates = Array.from({ length: (Date.parse(endOf(period)) - Date.parse(period[0].date)) / 86400_000 + 1 }, (_, i) => shiftDate(period[0].date, i));
+        const names = Array.from(new Set(period.map((item) => item.name)));
+        // 끝난 작업은 접어 둡니다. 모두 끝났으면 가장 최근 작업을 펼칩니다.
+        const open = endOf(period) >= today || index === 0;
+        return (
+          <details key={`${ship}-${shift}-${period[0].date}`} open={open} className={box}>
+            <summary className="min-h-11 cursor-pointer p-3 text-sm font-bold text-[#243B5A]">{ship}호선 {period[0].date.slice(0, 4)}년 {range(period)} <span className="text-xs font-semibold text-[#64748B]">· {names.length}명{endOf(period) < today ? ' · 종료' : ''}</span></summary>
+            <div className="space-y-3 border-t border-[#E2E5E9] p-3 text-xs text-[#1F2937]">
+              {SHIFTS.map((name) => {
+                const list = period.filter((item) => item.shift === name);
+                if (!list.length) return null;
+                return (
+                  <div key={name}>
+                    <p className="font-bold"><span className={`mr-1.5 rounded px-2 py-0.5 ${codeStyle(`S${ship} ${name}`)}`}>{name}</span>{range(list)}</p>
+                    <p className="mt-1.5 flex flex-wrap gap-1.5">{Array.from(new Set(list.map((item) => item.name))).map((person) => <span key={person} className="rounded-lg bg-[#F5F6F8] px-2 py-1"><b>{person}</b> {list.filter((item) => item.name === person).length}일</span>)}</p>
+                  </div>
+                );
+              })}
+              <table className="w-full border-collapse text-left">
+                <thead><tr className="border-b border-[#CBD5E1] text-[11px] text-[#64748B]"><th className="w-20 py-1.5">날짜</th>{SHIFTS.filter((name) => !shift || name === shift).map((name) => <th key={name} className="py-1.5 pr-2">{name}</th>)}</tr></thead>
+                <tbody>{dates.map((date) => (
+                  <tr key={date} className={`border-b border-[#EEF0F3] align-top ${date === today ? 'bg-amber-50' : ''}`}>
+                    <th className={`whitespace-nowrap py-2 font-bold ${weekdayOf(date) === 0 ? 'text-rose-600' : weekdayOf(date) === 6 ? 'text-blue-600' : ''}`}>{withDay(date)}</th>
+                    {SHIFTS.filter((name) => !shift || name === shift).map((name) => <td key={name} className="break-keep py-2 pr-2">
+                      {period.filter((item) => item.date === date && item.shift === name).map((item) => `${item.name}${item.half ? `(${item.half})` : ''}`).join(', ') || <span className="text-[#94A3B8]">-</span>}
+                    </td>)}
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </details>
+        );
+      })}
+    </div>
+  );
+}
