@@ -55,23 +55,27 @@ export default function ShipCrew({ ship, shift, version }: { ship: string; shift
                 const list = period.filter((item) => item.shift === name);
                 if (!list.length) return null;
                 return (
-                  <div key={name}>
-                    <p className="font-bold"><span className={`mr-1.5 rounded px-2 py-0.5 ${codeStyle(`S${ship} ${name}`)}`}>{name}</span>{range(list)}</p>
-                    <p className="mt-1.5 flex flex-wrap gap-1.5">{Array.from(new Set(list.map((item) => item.name))).map((person) => <span key={person} className="rounded-lg bg-[#F5F6F8] px-2 py-1"><b>{person}</b> {list.filter((item) => item.name === person).length}일</span>)}</p>
-                  </div>
+                  <p key={name} className="font-bold"><span className={`mr-1.5 rounded px-2 py-0.5 ${codeStyle(`S${ship} ${name}`)}`}>{name}</span>{range(list)}</p>
                 );
               })}
-              <table className="w-full border-collapse text-left">
-                <thead><tr className="border-b border-[#CBD5E1] text-[11px] text-[#64748B]"><th className="w-20 py-1.5">날짜</th>{SHIFTS.filter((name) => !shift || name === shift).map((name) => <th key={name} className="py-1.5 pr-2">{name}</th>)}</tr></thead>
-                <tbody>{dates.map((date) => (
-                  <tr key={date} className={`border-b border-[#EEF0F3] align-top ${date === today ? 'bg-amber-50' : ''}`}>
-                    <th className={`whitespace-nowrap py-2 font-bold ${weekdayOf(date) === 0 ? 'text-rose-600' : weekdayOf(date) === 6 ? 'text-blue-600' : ''}`}>{withDay(date)}</th>
-                    {SHIFTS.filter((name) => !shift || name === shift).map((name) => <td key={name} className="break-keep py-2 pr-2">
-                      {period.filter((item) => item.date === date && item.shift === name).map((item) => `${item.name}${item.half ? `(${item.half})` : ''}`).join(', ') || <span className="text-[#94A3B8]">-</span>}
-                    </td>)}
-                  </tr>
-                ))}</tbody>
-              </table>
+              {/* 근무표와 같은 표: 세로는 사람(시작한 순서), 가로는 날짜. 이름은 옆으로 밀어도 고정됩니다. */}
+              <div className="max-h-[70dvh] w-fit max-w-full overflow-auto rounded-lg border border-[#E2E5E9]">
+                <table className="border-separate border-spacing-0 text-center text-[10px]">
+                  <thead><tr>
+                    <th className="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-left text-xs">이름</th>
+                    {dates.map((date) => <th key={date} className={`sticky top-0 z-20 min-w-10 border-b border-r border-[#E2E5E9] p-1 ${date === today ? 'bg-amber-200' : 'bg-[#F5F6F8]'} ${weekdayOf(date) === 0 ? 'text-rose-600' : weekdayOf(date) === 6 ? 'text-blue-600' : ''}`}>{short(date)}<br />{WEEKDAYS[weekdayOf(date)]}</th>)}
+                  </tr></thead>
+                  <tbody>{names.map((name) => (
+                    <tr key={name}>
+                      <th className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#E2E5E9] bg-white p-1.5 text-left text-xs">{name} <span className="text-[10px] font-normal text-[#64748B]">{period.filter((item) => item.name === name).length}일</span></th>
+                      {dates.map((date) => {
+                        const work = period.find((item) => item.name === name && item.date === date);
+                        return <td key={date} className={`h-9 border-b border-r border-[#E2E5E9] p-0.5 font-semibold leading-tight ${work ? codeStyle(`S${ship} ${work.shift}`) : 'bg-white'}`}>{work && <>{ship}<br />{work.shift}{work.half && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-100 px-0.5 text-[8px] text-amber-900">{work.half}</span>}</>}</td>;
+                      })}
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
             </div>
           </details>
         );
