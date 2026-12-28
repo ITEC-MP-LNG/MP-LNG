@@ -368,6 +368,7 @@ export default function MaterialManagement({
   const [showLogSheet, setShowLogSheet] = useState(false);
   const [targetItem, setTargetItem] = useState<any | null>(null);
   const [logType, setLogType] = useState<string>('불출');
+  const [logSubmitting, setLogSubmitting] = useState(false);
   const [logQty, setLogQty] = useState<number>(1);
   const [logHasIssue, setLogHasIssue] = useState<boolean>(false);
   const [logMemo, setLogMemo] = useState('');
@@ -1369,8 +1370,10 @@ export default function MaterialManagement({
 
   const handleSubmitLog = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetItem) return;
+    if (!targetItem || logSubmitting) return;
+    if (logType === '소모성 사용' && !isAdmin) return showCenterToast('관리자만 사용을 처리할 수 있습니다.');
 
+    setLogSubmitting(true);
     try {
       const qtyChange = Number(logQty);
       if (qtyChange <= 0) {
@@ -1489,11 +1492,20 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
 
       if (logType === '반납' || logType === '교정 반입') {
         updateQuery = updateQuery.lte('quantity', Number(targetItem.initial_quantity) - qtyChange);
+      } else {
+        // 창을 열어 둔 사이 다른 사람이 가져갔으면 덮어쓰지 않습니다.
+        updateQuery = updateQuery.eq('quantity', currentQty);
       }
 
       const { data: updatedRows, error: invError } = await updateQuery.select('id, quantity');
 
       if (invError) throw invError;
+      if (logType !== '반납' && logType !== '교정 반입' && !updatedRows?.length) {
+        showCenterToast('그 사이 보유수량이 변경되었습니다. 새 수량을 확인한 후 다시 등록해주세요.');
+        setShowLogSheet(false);
+        await fetchInventory();
+        return;
+      }
       if ((logType === '반납' || logType === '교정 반입') && (!updatedRows || updatedRows.length === 0)) {
         showCenterToast(`반납 후 수량이 최초 보유수량(${targetItem.initial_quantity} ${targetItem.unit || 'EA'})을 초과할 수 없습니다.`);
         return;
@@ -1594,7 +1606,11 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
             created_at: operationAt
           }]);
 
-        if (logError) throw logError;
+        if (logError) {
+          // 이력이 남지 않으면 줄인 수량을 되돌립니다.
+          await supabase.from('inventory').update({ quantity: currentQty, updated_at: new Date().toISOString() }).eq('id', targetItem.id).eq('quantity', newQty);
+          throw logError;
+        }
 
         if ((logType === '불출' || logType === '교정 반출') && targetItem.type === '고정') {
           const { error: batchItemError } = await supabase
@@ -1616,12 +1632,14 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
       }
 
       if (logType === '불출' || logType === '소모성 사용') rememberUsageMemo(logMemo);
-      showCenterToast(`${logType} 처리가 완료되었습니다.`);
+      showCenterToast(logType === '소모성 사용' ? `${targetItem.name || targetItem.item || '자재'} ${qtyChange}${targetItem.unit || 'EA'} 사용이 등록되었습니다.` : `${logType} 처리가 완료되었습니다.`);
       setShowLogSheet(false);
       await fetchInventory();
       await fetchInventoryLogs();
     } catch (err: any) {
       showCenterToast('처리 중 오류가 발생했습니다: ' + err.message);
+    } finally {
+      setLogSubmitting(false);
     }
   };
 
@@ -3740,6 +3758,17 @@ if (cat !== 'VBT') return false;
                         <ArrowDownRight className="h-3 w-3" />
                         <span>입고</span>
                       </button>
+                      {item.type === '소모성' && (
+                        <button
+                          type="button"
+                          onClick={() => Number(item.quantity || 0) < 1 ? showCenterToast('보유수량이 없어 사용할 수 없습니다.') : handleOpenLogModal(item, '소모성 사용')}
+                          className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded text-xs font-semibold transition border border-amber-200 flex items-center space-x-1"
+                          title="사용한 수량을 보유수량에서 뺍니다"
+                        >
+                          <ArrowUpRight className="h-3 w-3" />
+                          <span>사용</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => handleOpenDisposeModal(item)}
@@ -4535,9 +4564,9 @@ if (cat !== 'VBT') return false;
       {/* 불출/사용 처리 모달 */}
       {showLogSheet && targetItem && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="bg-white rounded-xl border border-[#E2E5E9] max-w-sm w-full p-5 shadow-2xl space-y-4 text-[#1F2937]">
+          <div className="bg-white rounded-xl border border-[#E2E5E9] max-w-sm w-full max-h-[92dvh] overflow-y-auto p-5 shadow-2xl space-y-4 text-[#1F2937]">
             <div className="flex justify-between items-center pb-2 border-b border-[#E2E5E9]">
-              <h3 className="text-sm font-bold">{logType} 등록</h3>
+              <h3 className="text-sm font-bold">{logType === '소모성 사용' ? '자재 사용' : logType} 등록</h3>
               <button onClick={() => setShowLogSheet(false)}><X className="h-4 w-4" /></button>
             </div>
 
@@ -4579,7 +4608,7 @@ if (cat !== 'VBT') return false;
 
               <div className="flex space-x-2 pt-2">
                 <button type="button" onClick={() => setShowLogSheet(false)} className="flex-1 py-2 bg-gray-100 hover:bg-gray-200 text-[#64748B] font-semibold text-xs rounded-lg transition">취소</button>
-                <button type="submit" className="flex-1 py-2 bg-[#243B5A] hover:bg-[#1d3049] text-white font-semibold text-xs rounded-lg transition">등록 확정</button>
+                <button type="submit" disabled={logSubmitting} className="flex-1 py-2 bg-[#243B5A] hover:bg-[#1d3049] text-white font-semibold text-xs rounded-lg transition disabled:opacity-50">{logSubmitting ? '처리 중...' : '등록 확정'}</button>
               </div>
             </form>
           </div>
