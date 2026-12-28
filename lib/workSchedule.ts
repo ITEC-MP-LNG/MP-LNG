@@ -68,6 +68,8 @@ export const monthLabel = (month: string) => `${month.slice(0, 4)}년 ${Number(m
 const OFF_CODES = new Set(['휴무', '턴', '연차', '대휴', '병가', '예비군', '민방위', '퇴사']);
 const KNOWN_CODES = new Set(['주간', '야간', '휴무', '턴', '연차', '대휴', '반차', '오전반차', '오후반차', '안전교육', '근무']);
 export const isOffCode = (code: string) => OFF_CODES.has(code) || code.endsWith('휴가');
+/** 업무를 배정할 수 없는 날: 쉬는 날과 교육·출장 (교육·출장은 근무일이지만 현장에 없음) */
+export const isAwayCode = (code: string) => isOffCode(code) || /(교육|출장)$/.test(code);
 export const cabinOf = (code: string) => {
   const m = /^S(\d{4}) (주간|야간)$/.exec(code);
   return m ? { ship: m[1], shift: m[2] } : null;
@@ -132,7 +134,7 @@ export type CabinMonth = {
   months: string[];
   chart: ChartRow[];
   crew: { day: number; code: string; name: string; half: string | null }[];
-  /** 직원 아이디별 휴무·연차·대휴·반차 날짜. '근무'는 휴무일이지만 근무하기로 한 날 */
+  /** 직원 아이디별 휴무·연차·대휴·반차·교육·출장 날짜. '근무'는 휴무일이지만 근무하기로 한 날 */
   rest?: Record<string, Record<string, string>>;
 };
 export type CabinShip = { ship: string; jobs: string[]; day: { name: string; half: string | null }[]; night: { name: string; half: string | null }[] };

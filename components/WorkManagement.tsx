@@ -11,7 +11,7 @@ import {
   Camera, RefreshCw
 } from 'lucide-react';
 import CabinSchedule from '@/components/schedule/CabinSchedule';
-import { cabinDayOf, callScheduleApi, displayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
+import { cabinDayOf, callScheduleApi, displayCode, isAwayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
 import { supabase } from '@/lib/supabase';
 import { removeTaskPhotos, uploadTaskPhotos } from '@/lib/photosApi';
 import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
@@ -871,7 +871,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     if (code === '근무') return '';
     return code && isOffCode(code) ? displayCode(code) : isMarkedOff(user, date) ? '휴무' : code || '';
   }, [cabinMonths]);
-  const isUserOffOnDate = useCallback((user: AppUser | undefined, date: string) => isOffCode(restCodeOf(user, date)), [restCodeOf]);
+  // 업무를 배정할 수 없는 사람: 휴무자와 교육·출장자
+  const isUserOffOnDate = useCallback((user: AppUser | undefined, date: string) => isAwayCode(restCodeOf(user, date)), [restCodeOf]);
   const restCodeByName = (name: string, date: string) => restCodeOf(appUsers.find(user => user.name?.trim().toLowerCase() === name.trim().toLowerCase()), date);
   const [cabinStatusSubTab, setCabinStatusSubTab] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
@@ -1443,8 +1444,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   const activeUsers = useMemo(() => appUsers.filter(u => !isFormerEmployee(u)), [appUsers]);
   const todayForUserStatus = formatDateToYYYYMMDD(new Date());
-  const workingUsers = useMemo(() => activeUsers.filter(u => !isUserOffOnDate(u, todayForUserStatus)), [activeUsers, todayForUserStatus, isUserOffOnDate]);
-  const offUsers = useMemo(() => activeUsers.filter(u => isUserOffOnDate(u, todayForUserStatus)), [activeUsers, todayForUserStatus, isUserOffOnDate]);
+  const workingUsers = useMemo(() => activeUsers.filter(u => !isOffCode(restCodeOf(u, todayForUserStatus))), [activeUsers, todayForUserStatus, restCodeOf]);
+  const offUsers = useMemo(() => activeUsers.filter(u => isOffCode(restCodeOf(u, todayForUserStatus))), [activeUsers, todayForUserStatus, restCodeOf]);
   const activeCabinTasks = useMemo(
     () => tasks.filter(t => t.task_type === 'CABIN' && t.status !== 'COMPLETED' && !coveredByRoster(t, todayForUserStatus)),
     [tasks, coveredByRoster, todayForUserStatus]
@@ -1695,7 +1696,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         }
         if (changedTasks.length) {
           setTasks(prev => prev.map(task => changedTasks.find(changed => changed.id === task.id) || task));
-          showCustomAlert('휴무자 자동 제외', `${Array.from(excludedNames).join(', ')}는 휴무자로 업무에서 제외되었습니다.`);
+          showCustomAlert('업무 인원 자동 제외', `${Array.from(excludedNames).join(', ')}: 근무표의 휴무·교육·출장으로 업무에서 제외되었습니다.`);
         }
       } finally {
         absenceReconcileInFlightRef.current = false;
@@ -5405,7 +5406,7 @@ const canChangeStatus =
                           ) : (
                             assignedList.map(name => (
                               <span key={name} className="bg-slate-100 text-[#1F2937] border border-[#E2E5E9] text-[11px] px-2 py-0.5 rounded-full flex items-center gap-1">
-                                {name}{formData.task_type === 'DAILY' && restCodeByName(name, formData.start_date) && <b className={isOffCode(restCodeByName(name, formData.start_date)) ? 'text-rose-700' : 'text-amber-700'}>{restCodeByName(name, formData.start_date)}</b>}
+                                {name}{formData.task_type === 'DAILY' && restCodeByName(name, formData.start_date) && <b className={isAwayCode(restCodeByName(name, formData.start_date)) ? 'text-rose-700' : 'text-amber-700'}>{restCodeByName(name, formData.start_date)}</b>}
                                 <button type="button" onClick={() => handleRemoveWorker(name, 'ASSIGNED')} aria-label={`${name} 인원 삭제`}><X className="h-3 w-3" /></button>
                               </span>
                             ))
@@ -5418,7 +5419,7 @@ const canChangeStatus =
                               {formatShortTimeSlot(formData.time_slot)} 미배정 공정인원 ({unassignedWorkersForForm.length}명)
                             </div>
                             <p className="mt-1 text-[10px] leading-relaxed text-amber-800">
-                              선택한 날짜·시간대에 다른 일일업무로 배정되지 않은 공정인원입니다. 운영·관리 파트, 휴무자 및 CABIN 주간·야간 인원은 제외합니다. 종일 업무는 오전·오후 모두 배정된 것으로 계산합니다.
+                              선택한 날짜·시간대에 다른 일일업무로 배정되지 않은 공정인원입니다. 운영·관리 파트, 휴무·교육·출장 인원 및 CABIN 주간·야간 인원은 제외합니다. 종일 업무는 오전·오후 모두 배정된 것으로 계산합니다.
                             </p>
                             <div className="mt-1.5 text-[11px] leading-relaxed text-[#1F2937] break-words">
                               {unassignedWorkersForForm.length > 0 ? (

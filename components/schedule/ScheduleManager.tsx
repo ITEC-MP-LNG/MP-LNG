@@ -2,7 +2,7 @@
 
 // 인사관리 > 근무표: 보기와 내려받기는 관리자 전체, 업로드·수정·대휴 승인·휴가 내역은 권한자만
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download, RefreshCw, Search, ShieldCheck, Upload, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Download, RefreshCw, Search, ShieldCheck, Upload, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { useAppDialog } from '@/components/AppDialog';
 import MonthGrid, { NoteList, type DayCell } from '@/components/schedule/MonthGrid';
@@ -140,13 +140,15 @@ function UploadDialog({ fileName, sheets, people, retiredNames, data, onClose, o
   );
 }
 
-function EditDialog({ row, data, people, onClose, onSaved }: { row: ManageRow; data: ManageMonth; people: AppPerson[]; onClose: () => void; onSaved: (message: string) => void }) {
+/** 표에서 날짜를 눌러 열면 그날이 바로 선택되고, 달력은 접어 둡니다. 이름을 누르면 달력에서 여러 날을 고릅니다. */
+function EditDialog({ row, initialDay, data, people, onClose, onSaved }: { row: ManageRow; initialDay: number | null; data: ManageMonth; people: AppPerson[]; onClose: () => void; onSaved: (message: string) => void }) {
   const [changes, setChanges] = useState<Record<string, string | null>>({});
   const [notes, setNotes] = useState<Record<string, string | null>>({});
   // 입력 중인 비고(null = 손대지 않음)와 직접 입력하는 근무
   const [noteText, setNoteText] = useState<string | null>(null);
   const [custom, setCustom] = useState('');
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [selected, setSelected] = useState<Set<number>>(new Set(initialDay ? [initialDay] : []));
+  const [single, setSingle] = useState(initialDay);
   const ships = Array.from(new Set([...data.chart.flatMap((c) => c.ships), ...data.rows.flatMap((r) => Object.values(r.days).map((code) => cabinOf(code)?.ship || ''))])).filter(Boolean).sort();
   const [ship, setShip] = useState(ships[0] || '');
   const [account, setAccount] = useState(row.userId || NONE);
@@ -172,7 +174,14 @@ function EditDialog({ row, data, people, onClose, onSaved }: { row: ManageRow; d
     setNotes(nextNotes());
     setNoteText(null);
     setCustom('');
-    setSelected(new Set());
+    if (!single) setSelected(new Set());
+  };
+  const openCalendar = () => {
+    // 이미 바꾼 날은 선택을 풀어, 다음에 고르는 날과 섞이지 않게 합니다.
+    setNotes(nextNotes());
+    setNoteText(null);
+    if (single && (single in changes || single in nextNotes())) setSelected(new Set());
+    setSingle(null);
   };
   const accountChanged = account !== (row.userId || NONE);
   const allNotes = nextNotes();
@@ -197,15 +206,21 @@ function EditDialog({ row, data, people, onClose, onSaved }: { row: ManageRow; d
       <button type="button" className={subButton} disabled={busy} onClick={onClose}>닫기</button>
       <button type="button" className={mainButton} disabled={busy || (!count && !accountChanged)} onClick={save}>{busy ? '저장 중...' : count ? `${count}일 변경 저장` : '저장'}</button>
     </>}>
-      <MonthGrid month={data.month} cells={cells} selected={selected} onSelect={toggle} />
-      <NoteList month={data.month} cells={cells} />
+      {single ? <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2"><b className="text-base text-[#243B5A]">{Number(data.month.slice(5))}월 {single}일 ({WEEKDAYS[weekdayOf(dateKey(data.month, single))]})</b>
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(cells[single].code)}`}>{displayCode(cells[single].code) || '근무 없음'}</span>{cells[single].mark && <span className="text-[11px] font-bold text-violet-700">{cells[single].mark}</span>}</div>
+        <button type="button" onClick={openCalendar} className={`${subButton} shrink-0`}><CalendarDays className="h-4 w-4" /> 다른 날도 선택</button>
+      </div> : <>
+        <MonthGrid month={data.month} cells={cells} selected={selected} onSelect={toggle} />
+        <NoteList month={data.month} cells={cells} />
+      </>}
       <div className="space-y-2 rounded-xl bg-[#F5F6F8] p-3">
-        <div className="text-xs font-bold text-[#1F2937]">{selected.size ? `${selected.size}일 선택됨. 비고를 적거나 바꿀 근무를 누르세요.` : '바꿀 날짜를 먼저 누르세요. (여러 날 가능)'}</div>
+        <div className="text-xs font-bold text-[#1F2937]">{single ? '비고를 적거나 바꿀 근무를 누른 뒤 저장하세요.' : selected.size ? `${selected.size}일 선택됨. 비고를 적거나 바꿀 근무를 누르세요.` : '바꿀 날짜를 먼저 누르세요. (여러 날 가능)'}</div>
         <div className="flex gap-1.5">
           <input value={noteValue} disabled={!selected.size || busy} maxLength={200} onChange={(e) => setNoteText(e.target.value)} aria-label="비고" placeholder="비고 (예: 병원 진료, 밀폐공간 특별교육)" className={noteInput} />
-          <button type="button" disabled={!selected.size || noteText === null} onClick={() => apply()} className={`${chip} shrink-0 bg-white px-3 text-[#243B5A]`}>비고 넣기</button>
+          {!single && <button type="button" disabled={!selected.size || noteText === null} onClick={() => apply()} className={`${chip} shrink-0 bg-white px-3 text-[#243B5A]`}>비고 넣기</button>}
         </div>
-        <p className="text-[11px] text-[#64748B]">비고는 본인과 관리자에게 보입니다. 비고를 적고 아래 근무를 누르면 함께 들어갑니다.</p>
+        <p className="text-[11px] text-[#64748B]">비고는 본인과 관리자에게 보입니다.{!single && ' 비고를 적고 아래 근무를 누르면 함께 들어갑니다.'}</p>
         <div className="grid grid-cols-4 gap-1.5">
           {EDIT_CODES.map((code) => <button key={code} type="button" disabled={!selected.size} onClick={() => apply(code)} className={`${chip} ${codeStyle(code)}`}>{code}</button>)}
         </div>
@@ -269,7 +284,7 @@ function ManagersDialog({ data, people, onClose, onSaved }: { data: ManageMonth;
 }
 
 /** 권한이 없는 관리자가 이름을 눌렀을 때: 보기 전용 달력 */
-function ViewDialog({ row, data, onClose }: { row: ManageRow; data: ManageMonth; onClose: () => void }) {
+function ViewDialog({ row, day: picked, data, onClose }: { row: ManageRow; day: number | null; data: ManageMonth; onClose: () => void }) {
   const cells: Record<number, DayCell> = {};
   for (let day = 1; day <= daysInMonth(data.month); day++) {
     const leave = data.leaves.find((item) => item.userId === row.userId && item.date === dateKey(data.month, day));
@@ -277,7 +292,7 @@ function ViewDialog({ row, data, onClose }: { row: ManageRow; data: ManageMonth;
   }
   return (
     <Modal title={`${row.name} · ${monthLabel(data.month)}`} onClose={onClose} footer={<button type="button" className={subButton} onClick={onClose}>닫기</button>}>
-      <MonthGrid month={data.month} cells={cells} selected={new Set()} onSelect={() => {}} />
+      <MonthGrid month={data.month} cells={cells} selected={new Set(picked ? [picked] : [])} onSelect={() => {}} />
       <NoteList month={data.month} cells={cells} />
     </Modal>
   );
@@ -324,7 +339,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [upload, setUpload] = useState<{ fileName: string; sheets: ParsedSheet[] } | null>(null);
-  const [editing, setEditing] = useState<ManageRow | null>(null);
+  const [editing, setEditing] = useState<{ row: ManageRow; day: number | null } | null>(null);
   const [search, setSearch] = useState('');
   const [managersOpen, setManagersOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -464,7 +479,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
               <div className="mb-1 text-[11px] font-bold text-[#64748B]">{team}</div>
               <div className="divide-y divide-[#E2E5E9] rounded-lg border border-[#E2E5E9]">
                 {rows.filter((row) => row.team === team).map((row) => (
-                  <button key={row.id} type="button" onClick={() => setEditing(row)} className="flex min-h-11 w-full items-center justify-between px-3 text-left text-xs">
+                  <button key={row.id} type="button" onClick={() => setEditing({ row, day })} className="flex min-h-11 w-full items-center justify-between px-3 text-left text-xs">
                     <span className="font-bold text-[#1F2937]">{row.name}{!row.userId && <em className="ml-1.5 text-[10px] font-semibold not-italic text-amber-700">미등록</em>}{row.notes?.[day] && <span className="block text-[11px] font-normal text-amber-800">{row.notes[day]}</span>}</span>
                     <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${codeStyle(codeOf(row, day))}`}>{codeOf(row, day) || '-'}</span>
                   </button>
@@ -487,13 +502,13 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
             <tbody>{teams.map((team) => <React.Fragment key={team}>
               <tr><td colSpan={total + 1} className="border-b border-[#E2E5E9] bg-slate-50 p-1.5 text-left text-xs font-bold text-[#64748B]"><span className="sticky left-1.5">{team}</span></td></tr>
               {rows.filter((row) => row.team === team).map((row) => (
-                <tr key={row.id} onClick={() => setEditing(row)} className="cursor-pointer hover:outline hover:outline-2 hover:outline-[#243B5A]">
+                <tr key={row.id} onClick={() => setEditing({ row, day: null })} className="cursor-pointer hover:outline hover:outline-2 hover:outline-[#243B5A]">
                   <th className="sticky left-0 z-10 border-b border-r border-[#E2E5E9] bg-white p-1.5 text-left text-xs"><button type="button" className="font-bold">{row.name}</button>{!row.userId && <em className="ml-1 text-[10px] not-italic text-amber-700">미등록</em>}</th>
                   {Array.from({ length: total }, (_, i) => {
                     const code = codeOf(row, i + 1);
                     const cabin = cabinOf(code);
                     const note = row.notes?.[i + 1];
-                    return <td key={i} title={note} className={`break-keep border-b border-r border-[#E2E5E9] p-0.5 font-semibold [overflow-wrap:anywhere] leading-tight ${codeStyle(code)}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : spacedCode(code)}{note && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-300 px-1 text-[8px] leading-tight text-amber-950">비고</span>}</td>;
+                    return <td key={i} title={note} onClick={(e) => { e.stopPropagation(); setEditing({ row, day: i + 1 }); }} className={`break-keep hover:ring-2 hover:ring-inset hover:ring-[#243B5A] border-b border-r border-[#E2E5E9] p-0.5 font-semibold [overflow-wrap:anywhere] leading-tight ${codeStyle(code)}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : spacedCode(code)}{note && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-300 px-1 text-[8px] leading-tight text-amber-950">비고</span>}</td>;
                   })}
                 </tr>
               ))}
@@ -504,8 +519,8 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
 
       {upload && data && <UploadDialog {...upload} people={people} retiredNames={retiredNames} data={data} onClose={() => setUpload(null)} onSaved={(saved) => { clearMyScheduleCache(); setUpload(null); setNotice(`${saved.length === 1 ? monthLabel(saved[0]) : `${saved.length}개월`} 근무표를 저장했습니다.`); void load(saved.includes(data.month) ? data.month : undefined); }} />}
       {managersOpen && data && <ManagersDialog data={data} people={people} onClose={() => setManagersOpen(false)} onSaved={() => { setManagersOpen(false); setNotice('근무표 권한을 저장했습니다.'); void load(data.month, true); }} />}
-      {editing && data && !data.manager && <ViewDialog row={editing} data={data} onClose={() => setEditing(null)} />}
-      {editing && data?.manager && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { clearMyScheduleCache(); setEditing(null); setNotice(message); void load(data.month, true); }} />}
+      {editing && data && !data.manager && <ViewDialog row={editing.row} day={editing.day} data={data} onClose={() => setEditing(null)} />}
+      {editing && data?.manager && <EditDialog key={editing.row.id} row={editing.row} initialDay={editing.day} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { clearMyScheduleCache(); setEditing(null); setNotice(message); void load(data.month, true); }} />}
     </div>
   );
 }
