@@ -8,8 +8,8 @@ export const runtime = 'nodejs';
 // 로그인 세션으로 본인을 확인하고, 권한 확인과 처리는 DB 함수 schedule_api가 한 번의 호출로 끝냅니다.
 //  전 직원   : me(본인 근무표), today(오늘 근무/휴무 아이디), leave·leave-many(연차·반차·대휴), offdays(근무표 휴무 날짜)
 //  관리자    : manage(전체 근무표 보기·다운로드), cabin(업무 화면의 CABIN 편성)
-//  권한자만  : upload, set-days, link, decide(대휴 승인), history-delete(휴가 내역 지우기), set-cabin(CABIN 인원 수정), set-managers(권한 부여, 최초 담당자만)
-const ACTIONS = new Set(['me', 'today', 'cabin', 'leave', 'manage', 'upload', 'set-days', 'link', 'decide', 'set-managers', 'set-cabin', 'history-delete', 'leave-many', 'offdays']);
+//  권한자만  : upload-many(엑셀의 모든 달 저장), upload, set-days, link, decide(대휴 승인), history-delete(휴가 내역 지우기), set-cabin(CABIN 인원 수정), set-managers(권한 부여, 최초 담당자만)
+const ACTIONS = new Set(['me', 'today', 'cabin', 'leave', 'manage', 'upload', 'set-days', 'link', 'decide', 'set-managers', 'set-cabin', 'history-delete', 'leave-many', 'offdays', 'upload-many']);
 
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
 
@@ -38,8 +38,13 @@ function notifyManagers(notice: LeaveNotice) {
 }
 
 /** 근무표를 올리면 전 직원에게 알립니다. (올릴 때 '알림 보내기'를 끄면 보내지 않음) */
-function notifyUploaded(month: string, changed: boolean) {
-  const label = `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`;
+function notifyUploaded(all: { month: string; changed: boolean }[]) {
+  // 지난달 근무표만 올린 것이 아니면 이번 달부터의 근무표만 알립니다.
+  const thisMonth = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 7);
+  const items = all.some((item) => item.month >= thisMonth) ? all.filter((item) => item.month >= thisMonth) : all;
+  const months = items.map((item) => item.month).sort();
+  const changed = items.every((item) => item.changed);
+  const label = months.length > 3 ? `${months.length}개월분` : months.map((month) => `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`).join(', ');
   const what = changed ? '변경' : '등록';
   after(async () => {
     try {
@@ -48,7 +53,7 @@ function notifyUploaded(month: string, changed: boolean) {
       await sendPushToUsers(db, users.map((user) => user.id), {
         title: `[근무표 ${what}] ${label}`,
         body: `${label} 근무표가 ${what}되었습니다. 앱에서 이름을 누르고 '근무표 보기'에서 확인하세요.`,
-        tag: `schedule-${month}-${Date.now()}`,
+        tag: `schedule-${months[0]}-${Date.now()}`,
       });
     } catch (error) {
       console.error('근무표 알림 발송 실패:', error instanceof Error ? error.message : 'unknown');
@@ -67,7 +72,9 @@ export async function POST(request: NextRequest) {
     if (!ACTIONS.has(action)) return fail('지원하지 않는 요청입니다.', 400);
 
     const db = getSupabaseAdmin();
-    const { data, error } = action === 'leave-many'
+    const { data, error } = action === 'upload-many'
+      ? await db.rpc('schedule_upload_many', { p_actor: session.sub, p: body?.payload ?? {} })
+      : action === 'leave-many'
       ? await db.rpc('schedule_leave_many', { p_actor: session.sub, p: body?.payload ?? {} })
       : await db.rpc('schedule_api', { p_actor: session.sub, p_action: action, p: body?.payload ?? {} });
     if (error) {
@@ -77,7 +84,9 @@ export async function POST(request: NextRequest) {
     if (data?.error) return fail(String(data.error), Number(data.code) || 400);
     const { notify, ...result } = data ?? {};
     if (notify?.ids?.length) notifyManagers(notify);
-    if (action === 'upload' && body.payload.announce === true) notifyUploaded(String(body.payload.month), body.payload.changed === true);
+    if (action === 'upload-many' && body.payload.announce === true) {
+      notifyUploaded(body.payload.items.map((item: { month: string; changed?: boolean }) => ({ month: String(item.month), changed: item.changed === true })));
+    }
     return NextResponse.json({ success: true, ...result }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('근무표 API 오류:', error instanceof Error ? error.message : 'unknown');

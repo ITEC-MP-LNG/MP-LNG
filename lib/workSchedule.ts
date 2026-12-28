@@ -71,6 +71,8 @@ export const cabinOf = (code: string) => {
 const isKnownCode = (code: string) => KNOWN_CODES.has(code) || !!cabinOf(code);
 /** 화면 표시용: '턴'은 휴무로 보여줍니다. */
 export const displayCode = (code: string) => (code === '턴' ? '휴무' : code);
+/** 좁은 칸에서 줄이 나뉘도록 띄어 씁니다. 'S8209S/T주간' → '8209 S/T 주간' */
+export const spacedCode = (code: string) => code.replace(/^S(\d{4})\s*(.+?)(주간|야간)$/, '$1 $2 $3');
 
 /** 근무표를 바탕으로 본인이 정한 연차 등을 덮어쓴 그날의 근무 */
 export function resolveDay(base: string | undefined, leave?: Leave, markedOff = false) {
@@ -198,7 +200,8 @@ const oneLine = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const jobText = (v: unknown) => oneLine(v).replace(/(?<=^|\s)([가-힣](?: [가-힣](?=\s|$)){2,})/g, (m) => m.replace(/ /g, ''));
 export function normalizeCode(v: unknown) {
   const text = String(v ?? '').replace(/\s+/g, '');
-  const cabin = /^S?(\d{4})(주간|야간)$/.exec(text);
+  // 예전 시트는 'S8204 캐빈 야간'으로 적혀 있습니다.
+  const cabin = /^S?(\d{4})(?:캐빈)?(주간|야간)$/.exec(text);
   return (cabin ? `S${cabin[1]} ${cabin[2]}` : text).slice(0, 30);
 }
 /** 세로로 한 글자씩 적은 팀 이름("사\n무\n실\n\n관리팀")을 이어 붙입니다. */
@@ -253,8 +256,19 @@ export async function parseScheduleFile(file: ArrayBuffer): Promise<ParsedSheet[
     }
     if (month && parsed.rows.length) result.push({ ...parsed, month });
   }
-  return result;
+  // 같은 달이 두 시트에 있으면 'N월' 시트를 씁니다. ('출장자' 같은 시트는 근무표가 아님)
+  const isMonthSheet = (item: ParsedSheet) => new RegExp(`(^|\\D)0?${Number(item.month.slice(5))}\\s*월`).test(item.sheet);
+  return result
+    .filter((item) => !result.some((other) => other !== item && other.month === item.month
+      && (isMonthSheet(other) && !isMonthSheet(item) || isMonthSheet(other) === isMonthSheet(item) && result.indexOf(other) > result.indexOf(item))))
+    .sort((a, b) => a.month.localeCompare(b.month));
 }
+
+/** 연차·반차·대휴를 정할 수 있는 달: 이번 달과 다음 달 (서버에서도 같은 기준으로 확인) */
+export const isLeaveMonth = (month: string) => {
+  const now = todayKey().slice(0, 7);
+  return month === now || month === shiftDate(`${now}-01`, 32).slice(0, 7);
+};
 
 // ── 이름 → 계정 연결 ──
 export type AppPerson = { id: string; name: string; admin?: boolean; retired?: boolean };

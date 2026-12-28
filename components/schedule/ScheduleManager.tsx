@@ -8,7 +8,7 @@ import { useAppDialog } from '@/components/AppDialog';
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, leaveMark, matchPeople, monthLabel, parseScheduleFile, resolveDay, todayKey,
+  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, leaveMark, matchPeople, monthLabel, parseScheduleFile, resolveDay, spacedCode, todayKey,
   WEEKDAYS, weekdayOf, type AppPerson, type ManageMonth, type ManageRow, type MatchRow, type ParsedSheet,
 } from '@/lib/workSchedule';
 
@@ -40,80 +40,99 @@ function Modal({ title, onClose, children, footer }: { title: string; onClose: (
 }
 
 function UploadDialog({ fileName, sheets, people, retiredNames, data, onClose, onSaved }: {
-  fileName: string; sheets: ParsedSheet[]; people: AppPerson[]; retiredNames: Set<string>; data: ManageMonth; onClose: () => void; onSaved: (month: string) => void;
+  fileName: string; sheets: ParsedSheet[]; people: AppPerson[]; retiredNames: Set<string>; data: ManageMonth; onClose: () => void; onSaved: (months: string[]) => void;
 }) {
-  const [index, setIndex] = useState(() => sheets.reduce((best, sheet, i) => (sheet.month > sheets[best].month ? i : best), 0));
+  const thisMonth = todayKey().slice(0, 7);
+  const exists = (month: string) => data.months.includes(month);
+  // 엑셀의 모든 달을 올립니다. 이미 올라온 지난달만 기본으로 빼 둡니다. (다시 올릴 필요가 없음)
+  const [months, setMonths] = useState<Set<string>>(() => new Set(sheets.filter((sheet) => !exists(sheet.month) || sheet.month >= thisMonth).map((sheet) => sheet.month)));
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [announce, setAnnounce] = useState(true);
-  const sheet = sheets[index];
-  const matches: MatchRow[] = matchPeople(sheet.rows, people, data.aliases);
-  // 퇴사자로 등록된 사람은 기본으로 제외합니다.
-  const retired = (i: number) => !matches[i].userId && !matches[i].mustChoose && retiredNames.has(sheet.rows[i].name);
-  const pick = (i: number) => picked[`${index}-${i}`] || (retired(i) ? EXCLUDE : '');
-  const excluded = (i: number) => pick(i) === EXCLUDE;
-  const idOf = (i: number) => (pick(i) ? (pick(i) === NONE || excluded(i) ? null : pick(i)) : matches[i].userId);
-  const todo = matches.map((match, i) => ({ match, i })).filter(({ match }) => !match.userId);
-  const waiting = todo.filter(({ match, i }) => match.mustChoose && !pick(i)).length;
-  const linked = sheet.rows.filter((_, i) => idOf(i)).length;
-  const total = sheet.rows.filter((_, i) => !excluded(i)).length;
-  const exists = data.months.includes(sheet.month);
+
+  // 같은 사람은 달마다 고르지 않도록 이름(같은 이름이면 순서)으로 한 번만 고릅니다.
+  const plans = sheets.filter((sheet) => months.has(sheet.month)).map((sheet) => {
+    const matches = matchPeople(sheet.rows, people, data.aliases);
+    const seen: Record<string, number> = {};
+    const rows = sheet.rows.map((row, i) => {
+      const nth = (seen[row.name] = (seen[row.name] || 0) + 1);
+      const match = matches[i];
+      const retired = !match.userId && !match.mustChoose && retiredNames.has(row.name);
+      const key = `${row.name}#${nth}`;
+      // 퇴사자는 이번 달부터의 근무표에서 기본으로 제외하고, 지난달에는 기록으로 남깁니다.
+      const choice = match.userId ? match.userId : picked[key] || (match.mustChoose ? '' : retired && sheet.month >= thisMonth ? EXCLUDE : NONE);
+      return { row, key, match, retired, choice };
+    });
+    return { sheet, rows };
+  });
+  const todo = new Map<string, { key: string; row: ParsedSheet['rows'][number]; match: MatchRow; retired: boolean; choice: string; months: string[] }>();
+  // 이번 달부터 근무표에 있는 사람과, 이름이 같아 꼭 골라야 하는 사람만 확인을 받습니다.
+  plans.forEach(({ sheet, rows }) => rows.forEach((item) => {
+    if (item.match.userId || (sheet.month < thisMonth && !item.match.mustChoose)) return;
+    todo.set(item.key, { ...item, months: [...(todo.get(item.key)?.months || []), sheet.month] });
+  }));
+  const waiting = [...todo.values()].filter((item) => !item.choice).length;
+  const unknown = plans.filter(({ sheet }) => sheet.month >= thisMonth).flatMap(({ sheet }) => sheet.unknown.map((u) => ({ ...u, month: sheet.month })));
+  const overwrites = plans.filter(({ sheet }) => exists(sheet.month)).map(({ sheet }) => monthLabel(sheet.month));
+  const noChart = plans.filter(({ sheet }) => !sheet.chart.length).map(({ sheet }) => monthLabel(sheet.month));
 
   const save = async () => {
-    const ids = sheet.rows.map((_, i) => idOf(i)).filter(Boolean);
-    if (new Set(ids).size !== ids.length) { setError('한 계정이 두 사람에게 연결되어 있습니다. 다시 확인해 주세요.'); return; }
+    const items = plans.map(({ sheet, rows }) => ({
+      month: sheet.month, source: `${fileName} / ${sheet.sheet}`, chart: sheet.chart, changed: exists(sheet.month),
+      rows: rows.filter((item) => item.choice !== EXCLUDE).map((item) => ({ ...item.row, userId: item.choice === NONE ? null : item.choice })),
+    }));
+    const twice = items.find(({ rows }) => { const ids = rows.map((row) => row.userId).filter(Boolean); return new Set(ids).size !== ids.length; });
+    if (twice) { setError(`${monthLabel(twice.month)}: 한 계정이 두 사람에게 연결되어 있습니다. 다시 확인해 주세요.`); return; }
     setBusy(true);
     setError('');
     try {
-      await callScheduleApi('upload', {
-        month: sheet.month, source: `${fileName} / ${sheet.sheet}`, chart: sheet.chart, announce, changed: exists,
-        rows: sheet.rows.map((row, i) => ({ ...row, userId: idOf(i) })).filter((_, i) => !excluded(i)),
-      });
-      onSaved(sheet.month);
+      await callScheduleApi('upload-many', { items, announce });
+      onSaved(items.map((item) => item.month));
     } catch (e) {
       setError(messageOf(e, '업로드에 실패했습니다.'));
       setBusy(false);
     }
   };
+  const toggleMonth = (month: string) => setMonths((prev) => { const next = new Set(prev); if (next.has(month)) next.delete(month); else next.add(month); return next; });
 
   return (
     <Modal title="근무표 업로드 확인" onClose={busy ? () => {} : onClose} footer={<>
       <button type="button" className={subButton} disabled={busy} onClick={onClose}>취소</button>
-      <button type="button" className={mainButton} disabled={busy || waiting > 0} onClick={save}>{busy ? '저장 중...' : waiting ? `${waiting}명 선택 필요` : `${monthLabel(sheet.month)} 저장`}</button>
+      <button type="button" className={mainButton} disabled={busy || waiting > 0 || !plans.length} onClick={save}>{busy ? '저장 중...' : waiting ? `${waiting}명 선택 필요` : `${plans.length}개월 저장`}</button>
     </>}>
-      <div className="space-y-1">
-        <div className="text-[11px] font-bold text-[#64748B]">올릴 달</div>
-        <AppSelect ariaLabel="올릴 시트" className={selectClass} value={String(index)} onChange={(v) => { setIndex(Number(v)); setError(''); }} options={sheets.map((item, i) => ({ value: String(i), label: `${monthLabel(item.month)} (${item.sheet.trim()} 시트)` }))} />
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-xs font-bold text-[#1F2937]"><span>올릴 달 ({plans.length}/{sheets.length})</span>
+          <button type="button" disabled={busy} onClick={() => setMonths(new Set(plans.length === sheets.length ? [] : sheets.map((sheet) => sheet.month)))} className="min-h-9 px-2 text-[#243B5A] underline">{plans.length === sheets.length ? '모두 해제' : '모두 선택'}</button></div>
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+          {sheets.map((sheet) => <label key={sheet.month} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-2.5 text-xs ${months.has(sheet.month) ? 'border-[#243B5A] bg-[#EEF2F7]' : 'border-[#E2E5E9]'}`}>
+            <input type="checkbox" checked={months.has(sheet.month)} disabled={busy} onChange={() => { toggleMonth(sheet.month); setError(''); }} className="h-4 w-4 accent-[#243B5A]" />
+            <span><b className="block">{monthLabel(sheet.month)}</b><span className="text-[10px] text-[#64748B]">{sheet.rows.length}명{exists(sheet.month) ? ' · 이미 있음' : ''}</span></span>
+          </label>)}
+        </div>
       </div>
-      <div className="grid grid-cols-3 gap-2 text-center">
-        {[['인원', total], ['계정 연결', linked], ['미등록', total - linked]].map(([label, count]) => (
-          <div key={label} className="rounded-lg bg-[#F5F6F8] py-2"><div className="text-lg font-extrabold text-[#243B5A]">{count}</div><div className="text-[11px] text-[#64748B]">{label}</div></div>
-        ))}
-      </div>
-      {exists && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">이미 올라온 달입니다. 저장하면 앱에서 고친 근무까지 이 파일 내용으로 바뀝니다. 직원이 정한 연차·반차·대휴는 그대로 남습니다.</div>}
-      {!sheet.chart.length && <div className="rounded-lg bg-[#F5F6F8] p-3 text-xs leading-relaxed text-[#1F2937]">공정 스케줄이 없는 파일입니다. {exists ? '근무만 바뀌고, 이미 올라온 공정 스케줄은 그대로 유지됩니다.' : 'CABIN 업무명은 비어 있게 됩니다.'}</div>}
+      {overwrites.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900"><b>{overwrites.join(', ')}</b>은 이미 올라온 달입니다. 저장하면 앱에서 고친 근무까지 이 파일 내용으로 바뀝니다. 그대로 두려면 체크를 빼 주세요. 직원이 정한 연차·반차·대휴는 그대로 남습니다.</div>}
+      {noChart.length > 0 && <div className="rounded-lg bg-[#F5F6F8] p-3 text-xs leading-relaxed text-[#1F2937]">{noChart.join(', ')}은 공정 스케줄이 없습니다. 이미 올라온 공정 스케줄은 그대로 두고, 새로 올리는 달은 CABIN 업무명이 비어 있게 됩니다.</div>}
       <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs text-[#1F2937]">
         <input type="checkbox" checked={announce} disabled={busy} onChange={(e) => setAnnounce(e.target.checked)} className="h-4 w-4 accent-[#243B5A]" />
-        <span><b>전 직원에게 알림 보내기</b><span className="block text-[11px] text-[#64748B]">&ldquo;{monthLabel(sheet.month)} 근무표가 {exists ? '변경' : '등록'}되었습니다&rdquo;</span></span>
+        <span><b>전 직원에게 알림 보내기</b><span className="block text-[11px] text-[#64748B]">여러 달을 올려도 한 번만 가고, 이번 달부터의 근무표만 알립니다.</span></span>
       </label>
-      {todo.length > 0 && <div className="space-y-2">
+      {todo.size > 0 && <div className="space-y-2">
         <div className="text-xs font-bold text-[#1F2937]">계정 확인이 필요한 사람</div>
-        {todo.map(({ match, i }) => {
-          const row = sheet.rows[i];
+        {[...todo.values()].map(({ key, row, match, retired, choice, months: inMonths }) => {
           const start = Object.keys(row.days).map(Number).sort((a, b) => a - b)[0];
           return (
-            <div key={`${index}-${i}`} className="space-y-1.5 rounded-lg border border-[#E2E5E9] p-2.5">
-              <div className="text-xs"><b>{row.name}</b> <span className="text-[#64748B]">{row.team}{retired(i) ? ' · 퇴사자' : ''}{start ? ` · ${start}일 ${displayCode(row.days[start])}부터` : ''}</span></div>
-              <AppSelect ariaLabel={`${row.name} 계정 선택`} placeholder={match.mustChoose ? '이름이 같은 사람이 있습니다. 선택해 주세요' : '미등록 (나중에 연결)'} className={selectClass} value={pick(i) || (match.mustChoose ? '' : NONE)}
-                onChange={(v) => setPicked((prev) => ({ ...prev, [`${index}-${i}`]: v }))}
+            <div key={key} className="space-y-1.5 rounded-lg border border-[#E2E5E9] p-2.5">
+              <div className="text-xs"><b>{row.name}</b> <span className="text-[#64748B]">{row.team}{retired ? ' · 퇴사자' : ''} · {inMonths.map((month) => `${Number(month.slice(5))}월`).join(', ')}{start ? ` · ${start}일 ${displayCode(row.days[start])}부터` : ''}</span></div>
+              <AppSelect ariaLabel={`${row.name} 계정 선택`} placeholder="이름이 같은 사람이 있습니다. 선택해 주세요" className={selectClass} value={choice}
+                onChange={(v) => setPicked((prev) => ({ ...prev, [key]: v }))}
                 options={[{ value: NONE, label: '미등록 (나중에 연결)' }, { value: EXCLUDE, label: '근무표에서 제외' }, ...[...match.candidates, ...people.filter((p) => !match.candidates.some((c) => c.id === p.id))].map((p) => ({ value: p.id, label: `${p.name} (${p.id})` }))]} />
             </div>
           );
         })}
       </div>}
-      {sheet.unknown.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
-        <b>처음 보는 근무 표기 {sheet.unknown.length}건</b> (근무로 처리됩니다)<br />{sheet.unknown.slice(0, 8).map((u) => `${u.name} ${u.day}일 "${u.code}"`).join(', ')}{sheet.unknown.length > 8 ? ' 등' : ''}
+      {unknown.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+        <b>처음 보는 근무 표기 {unknown.length}건</b> (근무로 처리됩니다)<br />{unknown.slice(0, 8).map((u) => `${u.name} ${Number(u.month.slice(5))}/${u.day} "${u.code}"`).join(', ')}{unknown.length > 8 ? ' 등' : ''}
       </div>}
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>}
     </Modal>
@@ -446,7 +465,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
                   {Array.from({ length: total }, (_, i) => {
                     const code = codeOf(row, i + 1);
                     const cabin = cabinOf(code);
-                    return <td key={i} className={`border-b border-r border-[#E2E5E9] p-0.5 font-semibold leading-tight ${codeStyle(code)}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : code}</td>;
+                    return <td key={i} className={`break-keep border-b border-r border-[#E2E5E9] p-0.5 font-semibold [overflow-wrap:anywhere] leading-tight ${codeStyle(code)}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : spacedCode(code)}</td>;
                   })}
                 </tr>
               ))}
@@ -455,7 +474,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
         </div>
       </>}
 
-      {upload && data && <UploadDialog {...upload} people={people} retiredNames={retiredNames} data={data} onClose={() => setUpload(null)} onSaved={(month) => { clearMyScheduleCache(); setUpload(null); setNotice(`${monthLabel(month)} 근무표를 저장했습니다.`); void load(month); }} />}
+      {upload && data && <UploadDialog {...upload} people={people} retiredNames={retiredNames} data={data} onClose={() => setUpload(null)} onSaved={(saved) => { clearMyScheduleCache(); setUpload(null); setNotice(`${saved.length === 1 ? monthLabel(saved[0]) : `${saved.length}개월`} 근무표를 저장했습니다.`); void load(saved.includes(data.month) ? data.month : undefined); }} />}
       {managersOpen && data && <ManagersDialog data={data} people={people} onClose={() => setManagersOpen(false)} onSaved={() => { setManagersOpen(false); setNotice('근무표 권한을 저장했습니다.'); void load(data.month, true); }} />}
       {editing && data && !data.manager && <ViewDialog row={editing} data={data} onClose={() => setEditing(null)} />}
       {editing && data?.manager && <EditDialog key={editing.id} row={editing} data={data} people={people} onClose={() => setEditing(null)} onSaved={(message) => { clearMyScheduleCache(); setEditing(null); setNotice(message); void load(data.month, true); }} />}

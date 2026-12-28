@@ -6,7 +6,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } f
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isErpLeave, isOffCode, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
+  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isErpLeave, isLeaveMonth, isOffCode, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
   saveMyMonth, todayKey, WEEKDAYS, weekdayOf, type Leave, type LeaveKind, type MyMonth,
 } from '@/lib/workSchedule';
 
@@ -58,9 +58,10 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
 
   // 토·일·공휴일에는 신청할 수 없고, 이미 정해 둔 것은 취소만 됩니다.
   const holidayOn = (target: number) => !!data && ([0, 6].includes(weekdayOf(dateKey(data.month, target))) || !!data.holidays?.includes(dateKey(data.month, target)));
+  const leaveMonth = !!data && isLeaveMonth(data.month);
   const editableOn = (target: number) => {
     const cell = dayOf(target);
-    return !!data?.row && dateKey(data.month, target) >= todayKey() && (!!leaveOf(target) || (!holidayOn(target) && !!cell.base && !isOffCode(cell.code)));
+    return leaveMonth && !!data?.row && dateKey(data.month, target) >= todayKey() && (!!leaveOf(target) || (!holidayOn(target) && !!cell.base && !isOffCode(cell.code)));
   };
   const pickDay = (target: number) => {
     if (!multi) { setDay(target); return; }
@@ -156,8 +157,9 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
               </div>
             )}
             {data?.row && <>
-              <button type="button" aria-pressed={!!multi} disabled={busy} onClick={() => setMulti(multi ? null : new Set(canEdit ? [day] : []))}
-                className={`min-h-11 w-full rounded-lg border text-xs font-bold ${multi ? 'border-[#243B5A] bg-white text-[#243B5A]' : 'border-[#243B5A] bg-[#243B5A] text-white'}`}>{multi ? '여러 날 선택 그만하기' : '연차·반차·대휴 여러 날 선택'}</button>
+              {!leaveMonth && <p className="rounded-lg bg-[#F5F6F8] px-3 py-2 text-center text-[11px] text-[#64748B]">{data.month < todayKey().slice(0, 7) ? '지난 달은 근무 내역만 볼 수 있습니다.' : '연차·반차·대휴는 이번 달과 다음 달만 등록할 수 있습니다.'}</p>}
+              {leaveMonth && <button type="button" aria-pressed={!!multi} disabled={busy} onClick={() => setMulti(multi ? null : new Set(canEdit ? [day] : []))}
+                className={`min-h-11 w-full rounded-lg border text-xs font-bold ${multi ? 'border-[#243B5A] bg-white text-[#243B5A]' : 'border-[#243B5A] bg-[#243B5A] text-white'}`}>{multi ? '여러 날 선택 그만하기' : '연차·반차·대휴 여러 날 선택'}</button>}
               <MonthGrid month={data.month} cells={cells} selected={multi || new Set([day])} onSelect={pickDay} holidays={data.holidays} />
               {multi && <section aria-label="여러 날 등록" className="space-y-2.5 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-3">
                 <div className="text-sm font-bold text-[#1F2937]">{picked.length ? `${picked.length}일 선택됨` : '달력에서 날짜를 여러 개 누르세요.'}</div>
@@ -179,7 +181,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                 {jobs.length > 0 && <ul className="space-y-1 rounded-lg bg-white p-2 text-xs text-[#1F2937]">
                   {jobs.map((job, i) => <li key={i} className="flex gap-2"><span className="w-12 shrink-0 font-bold text-[#64748B]">{job.tank}</span><span>{job.text}</span></li>)}
                 </ul>}
-                {leave?.status === 'approved' && isErpLeave(leave.kind) && <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
+                {leaveMonth && leave?.status === 'approved' && isErpLeave(leave.kind) && <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs leading-relaxed text-amber-900">
                   <p>정식 처리는 회사 ERP 결재 기준입니다. ERP에도 신청해 주세요.</p>
                   {data.erpUrl && <a href={data.erpUrl} target="_blank" rel="noopener noreferrer" className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-white font-bold"><ExternalLink className="h-4 w-4" /> ERP 신청서 열기</a>}
                 </div>}
