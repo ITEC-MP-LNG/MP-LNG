@@ -67,6 +67,14 @@ export async function findActiveUsersByIds(supabase: SupabaseClient, ids: string
   return ((data || []) as UserRow[]).filter(isActive).map(toActive);
 }
 
+export async function findAllActiveUsers(supabase: SupabaseClient): Promise<ActiveUser[]> {
+  const { data, error } = await supabase
+    .from('app_users')
+    .select('id, name, role, is_retired, is_suspended, department');
+  if (error) throw error;
+  return ((data || []) as UserRow[]).filter(isActive).map(toActive);
+}
+
 export async function findActiveAdmins(supabase: SupabaseClient): Promise<ActiveUser[]> {
   const { data, error } = await supabase
     .from('app_users')

@@ -46,6 +46,7 @@ function UploadDialog({ fileName, sheets, people, retiredNames, data, onClose, o
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [announce, setAnnounce] = useState(true);
   const sheet = sheets[index];
   const matches: MatchRow[] = matchPeople(sheet.rows, people, data.aliases);
   // 퇴사자로 등록된 사람은 기본으로 제외합니다.
@@ -66,7 +67,7 @@ function UploadDialog({ fileName, sheets, people, retiredNames, data, onClose, o
     setError('');
     try {
       await callScheduleApi('upload', {
-        month: sheet.month, source: `${fileName} / ${sheet.sheet}`, chart: sheet.chart,
+        month: sheet.month, source: `${fileName} / ${sheet.sheet}`, chart: sheet.chart, announce, changed: exists,
         rows: sheet.rows.map((row, i) => ({ ...row, userId: idOf(i) })).filter((_, i) => !excluded(i)),
       });
       onSaved(sheet.month);
@@ -92,6 +93,10 @@ function UploadDialog({ fileName, sheets, people, retiredNames, data, onClose, o
       </div>
       {exists && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">이미 올라온 달입니다. 저장하면 앱에서 고친 근무까지 이 파일 내용으로 바뀝니다. 직원이 정한 연차·반차·대휴는 그대로 남습니다.</div>}
       {!sheet.chart.length && <div className="rounded-lg bg-[#F5F6F8] p-3 text-xs leading-relaxed text-[#1F2937]">공정 스케줄이 없는 파일입니다. {exists ? '근무만 바뀌고, 이미 올라온 공정 스케줄은 그대로 유지됩니다.' : 'CABIN 업무명은 비어 있게 됩니다.'}</div>}
+      <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs text-[#1F2937]">
+        <input type="checkbox" checked={announce} disabled={busy} onChange={(e) => setAnnounce(e.target.checked)} className="h-4 w-4 accent-[#243B5A]" />
+        <span><b>전 직원에게 알림 보내기</b><span className="block text-[11px] text-[#64748B]">&ldquo;{monthLabel(sheet.month)} 근무표가 {exists ? '변경' : '등록'}되었습니다&rdquo;</span></span>
+      </label>
       {todo.length > 0 && <div className="space-y-2">
         <div className="text-xs font-bold text-[#1F2937]">계정 확인이 필요한 사람</div>
         {todo.map(({ match, i }) => {

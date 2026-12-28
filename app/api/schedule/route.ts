@@ -1,6 +1,6 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME, getSupabaseAdmin, verifySessionToken } from '@/lib/authSecurity';
-import { sendPushToUsers } from '@/lib/push';
+import { findAllActiveUsers, sendPushToUsers } from '@/lib/push';
 
 export const runtime = 'nodejs';
 
@@ -37,6 +37,25 @@ function notifyManagers(notice: LeaveNotice) {
   });
 }
 
+/** 근무표를 올리면 전 직원에게 알립니다. (올릴 때 '알림 보내기'를 끄면 보내지 않음) */
+function notifyUploaded(month: string, changed: boolean) {
+  const label = `${Number(month.slice(0, 4))}년 ${Number(month.slice(5, 7))}월`;
+  const what = changed ? '변경' : '등록';
+  after(async () => {
+    try {
+      const db = getSupabaseAdmin();
+      const users = await findAllActiveUsers(db);
+      await sendPushToUsers(db, users.map((user) => user.id), {
+        title: `[근무표 ${what}] ${label}`,
+        body: `${label} 근무표가 ${what}되었습니다. 앱에서 이름을 누르고 '근무표 보기'에서 확인하세요.`,
+        tag: `schedule-${month}-${Date.now()}`,
+      });
+    } catch (error) {
+      console.error('근무표 알림 발송 실패:', error instanceof Error ? error.message : 'unknown');
+    }
+  });
+}
+
 export async function POST(request: NextRequest) {
   try {
     const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
@@ -58,6 +77,7 @@ export async function POST(request: NextRequest) {
     if (data?.error) return fail(String(data.error), Number(data.code) || 400);
     const { notify, ...result } = data ?? {};
     if (notify?.ids?.length) notifyManagers(notify);
+    if (action === 'upload' && body.payload.announce === true) notifyUploaded(String(body.payload.month), body.payload.changed === true);
     return NextResponse.json({ success: true, ...result }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('근무표 API 오류:', error instanceof Error ? error.message : 'unknown');
