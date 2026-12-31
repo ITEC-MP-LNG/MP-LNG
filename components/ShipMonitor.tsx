@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Bell, BellOff, X } from 'lucide-react';
-import PushNotificationButton from '@/components/PushNotificationButton';
+import PushNotificationButton, { needsHomeScreen } from '@/components/PushNotificationButton';
 import { OFFLINE_SECONDS, type Monitor, type MonitorAlarm, type MonitorResponse } from '@/lib/shipMonitor';
 
 const POLL_MS = 15_000;
@@ -51,6 +51,7 @@ function Drawing({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
         const lines: [string, number | null | undefined][] = [['IBS', tank?.ibs], ['IS', tank?.is], ['IBS-IS', tank?.diff]];
         const red = (state?: number) => (state === 2 ? 'ship-alarm-new' : undefined);
         const fill = (state?: number) => (state ? '#DC2626' : 'none');
+        const blinkInk = (state?: number) => (state === 2 ? 'ship-alarm-new-ink' : undefined);
         const ink = (state?: number) => (state ? '#fff' : C.ink);
         return (
           <g key={i}>
@@ -70,9 +71,9 @@ function Drawing({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
 
             <rect x={x - 6} y={512} width={width + 18} height={180} rx={14} fill={C.panel} stroke="#808080" />
             {!!alarm[0] && <rect className={red(alarm[0])} x={x - 6} y={512} width={width + 18} height={42} rx={14} fill={fill(alarm[0])} />}
-            <text x={x + width / 2 + 3} y={542} textAnchor="middle" fontSize={width < 250 ? 21 : 24} fill={alarm[0] ? '#fff' : C.dim}>TK{i + 1} {tank?.kind || ''}</text>
+            <text className={blinkInk(alarm[0])} x={x + width / 2 + 3} y={542} textAnchor="middle" fontSize={width < 250 ? 21 : 24} fill={alarm[0] ? '#fff' : C.dim}>TK{i + 1} {tank?.kind || ''}</text>
             {lines.map(([name, value], k) => (
-              <g key={name} fill={ink(alarm[k + 1])}>
+              <g key={name} className={blinkInk(alarm[k + 1])} fill={ink(alarm[k + 1])}>
                 {!!alarm[k + 1] && <rect className={red(alarm[k + 1])} x={x - 3} y={556 + k * 44} width={width + 12} height={42} rx={10} fill={fill(alarm[k + 1])} />}
                 <text x={x + 5} y={588 + k * 44}>{name}</text>
                 <text x={x + width + 3} y={589 + k * 44} textAnchor="end" fontSize={35} fontWeight={700}>{num(value)}</text>
@@ -100,6 +101,9 @@ function Drawing({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
 const names = (monitor: Monitor, crew: boolean) =>
   monitor.viewers.filter((v) => v.crew === crew).map((v) => `${v.name}${v.push ? '' : '(알림 미등록)'}`).join(', ') || '없음';
 
+// 내가 확인할 알람이 있거나, 켜져 있는데 값이 끊긴 배
+const alarming = (m: Monitor) => m.alarms.some((a) => a.mine) || (m.running && (m.age ?? Infinity) > OFFLINE_SECONDS);
+
 const KIND: Record<MonitorAlarm['kind'], string> = { pc: '알람', offline: '연결 끊김', stop: '안내' };
 
 export default function ShipMonitor() {
@@ -113,6 +117,8 @@ export default function ShipMonitor() {
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
+  const [homeScreen, setHomeScreen] = useState(false);
+  const strip = useRef<HTMLDivElement>(null);
   const latest = useRef(0);
   const resting = useRef(false);   // 볼 수 있는 배가 없으면(근무가 끝나면) 서버를 계속 부르지 않습니다.
 
@@ -143,7 +149,7 @@ export default function ShipMonitor() {
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('id');
-    const start = setTimeout(() => { if (id) setPicked(id); void load(); }, 0);
+    const start = setTimeout(() => { setHomeScreen(needsHomeScreen()); if (id) setPicked(id); void load(); }, 0);
     const poll = setInterval(() => { if (document.visibilityState === 'visible' && !resting.current) void load(); }, POLL_MS);
     const tick = setInterval(() => setNow(Date.now()), 1000);
     const wake = () => { if (document.visibilityState === 'visible') void load(); };
@@ -165,7 +171,10 @@ export default function ShipMonitor() {
     }
   };
 
-  const monitors = data?.monitors || [];
+  // 알람이 난 배를 맨 앞에 놓습니다. (단추가 많아도 가려지지 않게)
+  const monitors = [...(data?.monitors || [])].sort((a, b) => Number(alarming(b)) - Number(alarming(a)));
+  const alarmKey = monitors.filter(alarming).map((m) => m.id).join();
+  useEffect(() => { if (alarmKey) strip.current?.scrollTo({ left: 0 }); }, [alarmKey]);
   const monitor = monitors.find((m) => m.id === picked) || monitors.find((m) => m.alarms.some((a) => a.mine)) || monitors[0];
   // 서버가 계산한 경과 시간에, 이 화면이 응답을 받은 뒤 흐른 시간을 더합니다.
   const age = monitor?.age == null ? null : monitor.age + Math.max(0, Math.round((now - receivedAt) / 1000));
@@ -182,18 +191,25 @@ export default function ShipMonitor() {
         @media (orientation: portrait) and (max-width: 900px) {
           .ship-stage { inset: auto; top: 0; left: 100vw; width: 100vh; width: 100dvh; height: 100vw; transform: rotate(90deg); transform-origin: 0 0; }
         }
+        /* 새 알람: 빨강 바탕 흰 글자와 주황 바탕 검은 글자를 오갑니다. 두 색 모두 글자가 읽힙니다. */
         @keyframes ship-blink { 50% { fill: #F59E0B; } }
+        @keyframes ship-blink-ink { 50% { fill: #101820; } }
         .ship-alarm-new { animation: ship-blink 1s steps(1) infinite; }
+        .ship-alarm-new-ink { animation: ship-blink-ink 1s steps(1) infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .ship-alarm-new, .ship-alarm-new-ink { animation: none; }
+          .ship-alarm-new { stroke: #F59E0B; stroke-width: 7; }
+        }
       `}</style>
 
       <header className="flex h-12 shrink-0 items-center gap-2 px-2">
         <button type="button" onClick={() => router.push('/main')} aria-label="메인 화면으로" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg"><ArrowLeft className="h-5 w-5" /></button>
-        <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+        <div ref={strip} className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
           {monitors.map((m) => {
-            const alarm = m.alarms.some((a) => a.mine) || (m.running && (m.age ?? Infinity) > OFFLINE_SECONDS);
+            const alarm = alarming(m);
             return (
               <button key={m.id} type="button" onClick={() => { setPicked(m.id); setAsking(false); }} aria-pressed={m.id === monitor?.id}
-                className={`h-10 shrink-0 rounded-lg px-3 text-sm font-bold ${alarm ? 'bg-red-600 text-white' : m.id === monitor?.id ? 'bg-[#243B5A] text-white' : 'bg-white/70'} ${m.id === monitor?.id ? 'border-2 border-white' : ''}`}>
+                className={`h-11 shrink-0 rounded-lg px-3 text-sm font-bold ${alarm ? 'bg-red-600 text-white' : m.id === monitor?.id ? 'bg-[#243B5A] text-white' : 'bg-white/70'} ${m.id === monitor?.id ? 'border-2 border-white' : ''}`}>
                 {m.ship_no}
               </button>
             );
@@ -221,9 +237,10 @@ export default function ShipMonitor() {
 
       {trouble && <p role="alert" className="shrink-0 bg-red-600 px-3 py-1.5 text-center text-xs font-bold text-white">{trouble}</p>}
       {data && watching && endpoint !== undefined && !pushReady && (
-        <div className="flex shrink-0 items-center justify-center gap-3 bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-900">
-          <span>이 휴대폰에는 알람이 오지 않습니다. 알림을 켜 주세요.</span>
-          <PushNotificationButton />
+        <div className="flex shrink-0 items-center justify-center gap-3 bg-amber-100 px-3 py-1.5 text-xs font-bold text-amber-900 [&_button]:min-h-11">
+          {homeScreen
+            ? <span>아이폰은 홈 화면에 추가해야 알람이 옵니다. 공유 단추에서 [홈 화면에 추가]를 누르고, 홈 화면에 생긴 [현장관리]로 다시 열어 주세요.</span>
+            : <><span>이 휴대폰에는 알람이 오지 않습니다. 알림을 켜 주세요.</span><PushNotificationButton /></>}
         </div>
       )}
 
@@ -247,10 +264,10 @@ export default function ShipMonitor() {
       )}
 
       {monitor && listOpen && (
-        <section role="dialog" aria-modal="true" aria-label="알람 기록" className="absolute inset-0 z-10 flex flex-col bg-white">
+        <section role="dialog" aria-modal="true" aria-label="알람 기록" onKeyDown={(e) => { if (e.key === 'Escape') { setListOpen(false); setAsking(false); } }} className="absolute inset-0 z-10 flex flex-col bg-white">
           <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#E2E5E9] px-3">
             <h2 className="text-sm font-bold">{monitor.ship_no} 알람 기록</h2>
-            <button type="button" onClick={() => { setListOpen(false); setAsking(false); }} aria-label="닫기" className="flex h-11 w-11 items-center justify-center"><X className="h-5 w-5" /></button>
+            <button type="button" autoFocus onClick={() => { setListOpen(false); setAsking(false); }} aria-label="닫기" className="flex h-11 w-11 items-center justify-center"><X className="h-5 w-5" /></button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 text-sm">
             <p className="text-xs leading-5 text-[#475569]">

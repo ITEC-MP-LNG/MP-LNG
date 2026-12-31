@@ -19,6 +19,11 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+// 아이폰과 아이패드는 홈 화면에 추가한 앱으로 열었을 때만 푸시 알림을 쓸 수 있습니다.
+export const needsHomeScreen = () =>
+  (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1)) &&
+  !window.matchMedia("(display-mode: standalone)").matches;
+
 export default function PushNotificationButton() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
@@ -31,7 +36,11 @@ export default function PushNotificationButton() {
 
     try {
       if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-        setMessage("이 브라우저는 푸시 알림을 지원하지 않습니다.");
+        setMessage(
+          needsHomeScreen()
+            ? "아이폰은 공유 단추에서 [홈 화면에 추가]를 누른 뒤, 홈 화면의 [현장관리] 아이콘으로 열어야 알림을 켤 수 있습니다."
+            : "이 브라우저는 푸시 알림을 지원하지 않습니다."
+        );
         return;
       }
 
