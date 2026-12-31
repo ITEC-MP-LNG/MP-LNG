@@ -10,6 +10,8 @@ export type PushMessage = {
   url?: string;
   // 같은 tag 알림은 휴대폰에서 덮어써집니다. 알림마다 다르게 주세요.
   tag?: string;
+  // 새 알림이 오면 같은 group의 이전 알림을 지웁니다. (반복 알람이 쌓이지 않고 매번 소리가 남)
+  group?: string;
 };
 
 type ActiveUser = { id: string; name: string; role: string | null };
@@ -93,7 +95,7 @@ export async function sendPushToUsers(
   supabase: SupabaseClient,
   userIds: string[],
   message: PushMessage,
-  options: { eventKey?: string; eventType?: string } = {}
+  options: { eventKey?: string; eventType?: string; ttl?: number; urgency?: 'normal' | 'high' } = {}
 ) {
   const uniqueIds = [...new Set(userIds.map(String).filter(Boolean))];
   const result = { requested: uniqueIds.length, sent: 0, skippedDuplicate: 0, noSubscription: 0, expiredRemoved: 0 };
@@ -132,6 +134,7 @@ export async function sendPushToUsers(
     body: message.body.slice(0, 500),
     url: message.url || '/main',
     tag: message.tag || `mp-lng-${Date.now()}`,
+    ...(message.group ? { group: message.group } : {}),
   });
 
   const expired: string[] = [];
@@ -141,7 +144,7 @@ export async function sendPushToUsers(
         await webpush.sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           payload,
-          { TTL: 60 * 60 * 12 }
+          { TTL: options.ttl ?? 60 * 60 * 12, ...(options.urgency ? { urgency: options.urgency } : {}) }
         );
         result.sent += 1;
       } catch (caught) {

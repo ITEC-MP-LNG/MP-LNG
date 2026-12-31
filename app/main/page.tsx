@@ -1051,6 +1051,7 @@ const bottomMenuItems = isAdmin
                   </div>
                   <div className="border-t border-[#E2E5E9] pt-1">
                     <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setMyScheduleOpen(true); }} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><CalendarDays className="h-4 w-4 text-[#243B5A]" /> 근무표 보기</button>
+                    <button type="button" role="menuitem" onClick={() => router.push('/ship-monitor')} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><Ship className="h-4 w-4 text-[#243B5A]" /> 배 모니터링</button>
                   </div>
                   <div className="border-t border-[#E2E5E9] px-1 py-2">
   <PushNotificationButton />

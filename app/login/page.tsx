@@ -482,7 +482,10 @@ const handleLogin = async (e: React.FormEvent) => {
           const isPasswordChanged = text.includes('비밀번호가 안전하게 변경되었습니다');
           setAlertMessage(null);
           if (isPasswordChanged || (isLoginSuccess && !mustChangePassword)) {
-            router.replace('/main');
+            // 알람을 눌러 들어왔다가 로그인한 경우 배 화면으로 돌아갑니다.
+            const next = sessionStorage.getItem('afterLogin') || '';
+            sessionStorage.removeItem('afterLogin');
+            router.replace(next.startsWith('/ship-monitor') ? next : '/main');
           }
         }}
       />
