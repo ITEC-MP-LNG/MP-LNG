@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'; // 달력 모달 수정부
 import { AppSelect, YEAR_OPTIONS, MONTH_OPTIONS } from '@/components/AppSelect';
+import ShipPickList from '@/components/ShipPickList';
 import { supabase } from '@/lib/supabase';
 import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import * as XLSX from 'xlsx';
@@ -207,7 +208,7 @@ function ShipCalendarDatePicker({
 
             <div className="grid grid-cols-7 gap-1 text-center">
               {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => (
-                <div key={day} className={`py-1 text-[11px] font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>
+                <div key={day} className={`py-1 text-2xs font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>
                   {day}
                 </div>
               ))}
@@ -1611,7 +1612,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
     <button
       type="button"
       onClick={() => setActiveMainTab('MAP')}
-      className={`flex items-center justify-center space-x-1.5 py-2 px-1 rounded-lg text-[11px] sm:text-xs font-bold transition cursor-pointer truncate ${
+      className={`flex items-center justify-center space-x-1.5 py-2 px-1 rounded-lg text-2xs sm:text-xs font-bold transition cursor-pointer truncate ${
         activeMainTab === 'MAP'
           ? 'bg-[#243B5A] text-white shadow-2xs'
           : 'text-[#64748B] hover:text-[#1F2937] hover:bg-slate-100'
@@ -1625,7 +1626,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
     <button
       type="button"
       onClick={() => setActiveMainTab('INFO')}
-      className={`flex items-center justify-center space-x-1.5 py-2 px-1 rounded-lg text-[11px] sm:text-xs font-bold transition cursor-pointer truncate ${
+      className={`flex items-center justify-center space-x-1.5 py-2 px-1 rounded-lg text-2xs sm:text-xs font-bold transition cursor-pointer truncate ${
         activeMainTab === 'INFO'
           ? 'bg-[#243B5A] text-white shadow-2xs'
           : 'text-[#64748B] hover:text-[#1F2937] hover:bg-slate-100'
@@ -1633,7 +1634,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
     >
       <Anchor className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
       <span className="truncate">호선 제원정보</span>
-      <span className={`text-[9px] sm:text-[10px] px-1 py-0.2 rounded-full font-mono shrink-0 ${
+      <span className={`text-2xs sm:text-2xs px-1 py-0.2 rounded-full font-mono shrink-0 ${
         activeMainTab === 'INFO' ? 'bg-white/20 text-white' : 'bg-slate-200 text-[#64748B]'
       }`}>
         {ships.length}
@@ -1649,7 +1650,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
           setSelectedHullNo(ships[0].ship_no);
         }
       }}
-      className={`flex items-center justify-center space-x-1.5 py-2 px-1 rounded-lg text-[11px] sm:text-xs font-bold transition cursor-pointer truncate ${
+      className={`flex items-center justify-center space-x-1.5 py-2 px-1 rounded-lg text-2xs sm:text-xs font-bold transition cursor-pointer truncate ${
         activeMainTab === 'STATUS'
           ? 'bg-[#243B5A] text-white shadow-2xs'
           : 'text-[#64748B] hover:text-[#1F2937] hover:bg-slate-100'
@@ -1687,7 +1688,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               </div>
               <div>
                 <h2 className="text-sm font-bold text-[#1F2937]">Yard 호선 배치도</h2>
-                <p className="text-[11px] text-[#64748B]">배경 이미지는 고정되며, 호선 아이콘을 드래그하여 위치를 조정할 수 있습니다. (모바일 가로모드 최적화)</p>
+                <p className="text-2xs text-[#64748B]">배경 이미지는 고정되며, 호선 아이콘을 드래그하여 위치를 조정할 수 있습니다. (모바일 가로모드 최적화)</p>
               </div>
             </div>
 
@@ -1735,7 +1736,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
           >
             {/* 고정된 배경 이미지 */}
             <img
-              src="/HDHS yard.png"
+              src="/HDHS yard.webp"
               alt="조선소 배치도"
               className="absolute inset-0 w-full h-full object-fill pointer-events-none"
             />
@@ -1751,7 +1752,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                 return (
                   <div
                     key={ship.id}
-                    className={`absolute transition-transform cursor-pointer ${
+                    className={`absolute px-px py-3.5 transition-transform cursor-pointer sm:p-0 ${
                       isSelected ? 'z-30' : 'z-10'
                     }`}
                     style={{
@@ -1761,15 +1762,14 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     }}
                     onMouseDown={(e) => handleMapIconMouseDown(ship.id, currentRotation, e)}
                     onTouchStart={(e) => {
-                      longPressTimerRef.current = setTimeout(() => {
-                        setActiveDropdownShipId(ship.id);
-                      }, 3000);
+                      // 위치 변경 중에는 끌기와 겹치지 않도록 길게 눌러야 정보가 열립니다. 평소에는 한 번 누르면 열립니다.
+                      if (isMapEditing) longPressTimerRef.current = setTimeout(() => setActiveDropdownShipId(ship.id), 3000);
                       handleMapIconMouseDown(ship.id, currentRotation, e);
                     }}
                     onTouchEnd={() => {
                       if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
                     }}
-                    onClick={(e) => e.stopPropagation()}
+                    onClick={(e) => { e.stopPropagation(); if (!isMapEditing) setActiveDropdownShipId(ship.id); }}
                     onDoubleClick={(e) => {
                       e.stopPropagation();
                       setActiveDropdownShipId(ship.id);
@@ -1785,8 +1785,8 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                       }`}
                       style={{
                         clipPath: 'polygon(0% 50%, 15% 0%, 90% 0%, 100% 15%, 100% 85%, 90% 100%, 15% 100%)',
-                        width: 'clamp(42px, 6.2cqw, 78px)',
-                        height: 'clamp(15px, 2.2cqw, 26px)',
+                        width: 'clamp(48px, 6.2cqw, 78px)',
+                        height: 'clamp(17px, 2.2cqw, 26px)',
                         paddingLeft: 'clamp(6px, 0.9cqw, 11px)',
                         paddingRight: 'clamp(4px, 0.5cqw, 8px)',
                         borderRadius: '3px',
@@ -1802,7 +1802,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                       <span
                         className="font-mono font-bold tracking-tight text-white truncate"
                         style={{
-                          fontSize: 'clamp(7px, 0.95cqw, 11px)',
+                          fontSize: 'clamp(9px, 0.95cqw, 11px)',
                         }}
                       >
                         {ship.ship_no}
@@ -1896,9 +1896,11 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 })()}
           </div>
 
+          <ShipPickList ships={ships.filter((ship) => !isCommissioningComplete(ship))} selectedId={activeDropdownShipId} onSelect={setActiveDropdownShipId} />
+
       <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 flex items-center gap-2">
             <Info className="h-4 w-4 shrink-0 text-amber-700" />
-            <span><strong>안내:</strong> PC에서는 마우스 드래그, 모바일에서는 손가락 터치로 호선 아이콘을 이동할 수 있습니다. 호선 정보를 확인하려면 아이콘을 <strong>더블클릭</strong>하거나 <strong>3초 이상 꾹</strong> 눌러주세요.</span>
+            <span><strong>안내:</strong> 지도의 호선이나 아래 목록을 <strong>한 번 누르면</strong> 호선 정보가 열립니다. 위치를 옮기려면 먼저 <strong>위치 변경 시작</strong>을 누른 뒤 아이콘을 끌어 주세요.</span>
           </div>
         </div>
       )}
@@ -1934,23 +1936,23 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                       className={`min-w-0 flex flex-col items-start gap-1 rounded-lg border border-[#E2E5E9] bg-white px-2 py-1.5 text-left transition ${isAdmin ? 'hover:bg-slate-50 hover:border-[#B8C5D6] cursor-pointer' : 'cursor-default'}`}
                     >
                       <div className="flex w-full min-w-0 items-center justify-between gap-1">
-                        <span className="min-w-0 truncate rounded bg-[#243B5A] px-1.5 py-0.5 text-[10px] sm:text-[11px] font-bold text-white">
+                        <span className="min-w-0 truncate rounded bg-[#243B5A] px-1.5 py-0.5 text-2xs sm:text-2xs font-bold text-white">
                           {ship.ship_no}
                         </span>
-                        <span className="shrink-0 text-[9px] text-[#64748B]">잔여 {remainingCount}</span>
+                        <span className="shrink-0 text-2xs text-[#64748B]">잔여 {remainingCount}</span>
                       </div>
                       <div className="flex w-full min-w-0 items-center gap-1">
-                        <span className="min-w-0 truncate text-[10px] sm:text-[11px] font-semibold text-[#475569]">
+                        <span className="min-w-0 truncate text-2xs sm:text-2xs font-semibold text-[#475569]">
                           {ship.shipowner || '-'}
                         </span>
-                        <span className="shrink-0 text-[9px] text-[#94A3B8]">·</span>
-                        <span className="min-w-0 truncate text-[10px] sm:text-[11px] font-bold text-[#1F2937]">
+                        <span className="shrink-0 text-2xs text-[#94A3B8]">·</span>
+                        <span className="min-w-0 truncate text-2xs sm:text-2xs font-bold text-[#1F2937]">
                           {ship.ship_name || '-'}
                         </span>
                       </div>
                       <div className="flex w-full flex-wrap gap-1">
                         {inProgressSteps.map((step) => (
-                          <span key={step} className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold text-white">
+                          <span key={step} className="rounded bg-emerald-600 px-1.5 py-0.5 text-2xs sm:text-2xs font-bold text-white">
                             {step}
                           </span>
                         ))}
@@ -1959,7 +1961,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   );
                 })}
               {ships.every((ship) => getShipInProgressLabels(ship).length === 0) && (
-                <div className="col-span-2 rounded-lg bg-slate-50 px-3 py-3 text-center text-[11px] text-[#94A3B8]">
+                <div className="col-span-2 rounded-lg bg-slate-50 px-3 py-3 text-center text-2xs text-[#94A3B8]">
                   현재 진행중인 공정이 없습니다.
                 </div>
               )}
@@ -1969,14 +1971,14 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
           <div className="bg-white p-2.5 rounded-xl border border-[#E2E5E9] shadow-2xs space-y-3">
             <div className="flex items-center justify-between gap-3 bg-slate-50 border border-[#E2E5E9] rounded-lg px-3 py-2.5">
               <div className="min-w-0">
-                <div className="text-[10px] text-[#64748B] font-semibold mb-0.5">현재 선택된 선주사</div>
+                <div className="text-2xs text-[#64748B] font-semibold mb-0.5">현재 선택된 선주사</div>
                 <div className="flex items-center gap-2 min-w-0">
                   <Building2 className="h-3.5 w-3.5 text-[#243B5A] shrink-0" />
                   <span className="text-xs font-bold text-[#1F2937] truncate">
                     {selectedOwnerFilter || '전체 선주사'}
                   </span>
                   {selectedOwnerFilter && (
-                    <span className="text-[10px] text-[#64748B] shrink-0">
+                    <span className="text-2xs text-[#64748B] shrink-0">
                       · {infoFilteredShips.length}척
                     </span>
                   )}
@@ -2000,7 +2002,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               </div>
               <div>
                 <h2 className="text-sm font-bold text-[#1F2937]">호선 목록 및 제원 현황</h2>
-                <p className="text-[11px] text-[#64748B]">선종, 선주사, 호선위치 및 주요 탑재/인도 일정 관리</p>
+                <p className="text-2xs text-[#64748B]">선종, 선주사, 호선위치 및 주요 탑재/인도 일정 관리</p>
               </div>
               {/* 호선 목록 접기/펼치기 버튼 */}
               <button
@@ -2077,7 +2079,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                             <div className="flex items-center gap-1.5">
                               <span>{ship.ship_no}</span>
                               {allCommissioningComplete && (
-                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9px] font-bold font-sans">
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 border border-emerald-200 text-2xs font-bold font-sans">
                                   전 공정 완료
                                 </span>
                               )}
@@ -2114,7 +2116,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                 return (
                                   <span
                                     key={step}
-                                    className={`px-1.5 py-0.5 rounded text-[9px] font-bold border transition ${isCurrent
+                                    className={`px-1.5 py-0.5 rounded text-2xs font-bold border transition ${isCurrent
                                         ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                                         : isCompleted
                                           ? 'bg-slate-100 text-slate-500 border-slate-200'
@@ -2131,7 +2133,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                             {ship.delivery_date || '-'}
                           </td>
                           <td className="py-3 px-3 font-medium text-[#1F2937] whitespace-nowrap">
-                            <div className="flex flex-col gap-0.5 text-[10px]">
+                            <div className="flex flex-col gap-0.5 text-2xs">
                               <span className="inline-flex items-center text-amber-700 bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 rounded font-semibold w-fit">
                                 <Sun className="h-2.5 w-2.5 mr-1 shrink-0" /> 주: {ship.day_shift || '-'}
                               </span>
@@ -2185,16 +2187,16 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   <div className="flex justify-between items-start">
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <span className="bg-[#243B5A] text-white text-[10px] font-mono font-bold px-1.5 py-0.5 rounded">
+                        <span className="bg-[#243B5A] text-white text-2xs font-mono font-bold px-1.5 py-0.5 rounded">
                           {ship.ship_no}
                         </span>
                         {ship.shipowner && (
-                          <span className="text-[10px] bg-slate-100 text-[#475569] px-1.5 py-0.5 rounded font-medium border border-[#E2E5E9]">
+                          <span className="text-2xs bg-slate-100 text-[#475569] px-1.5 py-0.5 rounded font-medium border border-[#E2E5E9]">
                             {ship.shipowner}
                           </span>
                         )}
                         {allCommissioningComplete && (
-                          <span className="text-[9px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold border border-emerald-200">
+                          <span className="text-2xs bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-bold border border-emerald-200">
                             전 공정 완료
                           </span>
                         )}
@@ -2213,7 +2215,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                       return (
                         <span
                           key={step}
-                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${isCurrent
+                          className={`px-1.5 py-0.5 rounded text-2xs font-bold border ${isCurrent
                               ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
                               : isCompleted
                                 ? 'bg-slate-100 text-slate-500 border-slate-200'
@@ -2226,16 +2228,16 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     })}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-[#64748B] pt-2 border-t border-[#E2E5E9]">
+                  <div className="grid grid-cols-2 gap-2 text-2xs text-[#64748B] pt-2 border-t border-[#E2E5E9]">
                     <div>위치: <strong className="text-[#1F2937] font-semibold">{ship.dock || '-'}</strong></div>
                     <div>DWT: <strong className="text-[#1F2937] font-semibold">{ship.dwt || '-'}</strong></div>
                     <div>진수: <span className="font-mono text-[#1F2937]">{ship.launch_date || '-'}</span></div>
                     <div>인도: <span className="font-mono text-[#1F2937]">{ship.delivery_date || '-'}</span></div>
                     <div className="col-span-2 flex flex-col gap-1 pt-1">
-                      <span className="text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded font-semibold text-[10px] w-fit">
+                      <span className="text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded font-semibold text-2xs w-fit">
                         주간: {ship.day_shift || '-'}
                       </span>
-                      <span className="text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded font-semibold text-[10px] w-fit">
+                      <span className="text-indigo-700 bg-indigo-50 px-1.5 py-0.5 rounded font-semibold text-2xs w-fit">
                         야간: {ship.night_shift || '-'}
                       </span>
                     </div>
@@ -2265,7 +2267,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   <h3 className="text-xs font-bold text-[#1F2937] flex items-center gap-1.5">
                     Ship No. 선택 서브탭
                   </h3>
-                  <p className="text-[11px] text-[#64748B]">호선을 선택하여 TK1~TK4 공정 및 상세 데이터를 관리합니다.</p>
+                  <p className="text-2xs text-[#64748B]">호선을 선택하여 TK1~TK4 공정 및 상세 데이터를 관리합니다.</p>
                 </div>
               </div>
 
@@ -2322,7 +2324,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               {statusSelectorTab === 'LEAK' ? null : statusSelectorTab === 'SHIP' ? (
                 <div className="flex items-center justify-between gap-3 bg-slate-50 border border-[#E2E5E9] rounded-lg px-3 py-2.5">
                   <div className="min-w-0">
-                    <div className="text-[10px] text-[#64748B] font-semibold mb-0.5">현재 선택된 호선</div>
+                    <div className="text-2xs text-[#64748B] font-semibold mb-0.5">현재 선택된 호선</div>
                     <div className="flex items-center gap-2 min-w-0">
                       {currentStatusShip ? (
                         <>
@@ -2333,7 +2335,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                             {currentStatusShip.ship_name || '호선명 미입력'}
                           </span>
                           {currentStatusShip.shipowner && (
-                            <span className="text-[10px] bg-white text-[#475569] border border-[#E2E5E9] px-1.5 py-0.5 rounded shrink-0">
+                            <span className="text-2xs bg-white text-[#475569] border border-[#E2E5E9] px-1.5 py-0.5 rounded shrink-0">
                               {currentStatusShip.shipowner}
                             </span>
                           )}
@@ -2355,14 +2357,14 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               ) : (
                 <div className="flex items-center justify-between gap-3 bg-slate-50 border border-[#E2E5E9] rounded-lg px-3 py-2.5">
                   <div className="min-w-0">
-                    <div className="text-[10px] text-[#64748B] font-semibold mb-0.5">현재 선택된 선주사</div>
+                    <div className="text-2xs text-[#64748B] font-semibold mb-0.5">현재 선택된 선주사</div>
                     <div className="flex items-center gap-2 min-w-0">
                       <Building2 className="h-3.5 w-3.5 text-[#243B5A] shrink-0" />
                       <span className="text-xs font-bold text-[#1F2937] truncate">
                         {currentStatusOwner || '선주사 미지정'}
                       </span>
                       {currentStatusShip && currentStatusOwner && (
-                        <span className="text-[10px] text-[#64748B] shrink-0">
+                        <span className="text-2xs text-[#64748B] shrink-0">
                           · {currentStatusShip.ship_no} 선택
                         </span>
                       )}
@@ -2419,7 +2421,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     const stats = calculateTankStats(currentStatusShip.tank_status);
                     return (
                       <div className="flex flex-col items-end mr-1">
-                        <div className="text-[11px] font-semibold text-[#64748B]">
+                        <div className="text-2xs font-semibold text-[#64748B]">
                           공정 달성률: <span className="text-[#243B5A] font-bold text-xs">{stats.completed}/{stats.total}건 ({stats.percent}%)</span>
                         </div>
                         <div className="w-32 sm:w-36 h-2 bg-slate-100 rounded-full mt-1 overflow-hidden border border-slate-200">
@@ -2486,7 +2488,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                           </span>
                           <span className="text-xs font-bold text-[#1F2937]">CARGO TANK</span>
                         </div>
-                        <div className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                        <div className="text-2xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
                           {tankStats.completed}/{tankStats.total} ({tankStats.percent}%)
                         </div>
                       </div>
@@ -2517,7 +2519,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                 </div>
 
                                 <div className="flex items-center space-x-1.5 flex-wrap justify-end gap-y-1">
-                                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold border ${isDone
+                                  <span className={`px-1.5 py-0.2 rounded text-2xs font-bold border ${isDone
                                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                       : isInProgress
                                         ? 'bg-amber-50 text-amber-700 border-amber-200'
@@ -2527,13 +2529,13 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                   </span>
 
                                   {step.key !== 'pbgt' && stepInfo.value && (
-                                    <span className="font-mono text-[10px] font-bold text-[#243B5A] bg-blue-50/80 px-1.5 py-0.5 rounded border border-blue-200" title="입력값/측정값">
+                                    <span className="font-mono text-2xs font-bold text-[#243B5A] bg-blue-50/80 px-1.5 py-0.5 rounded border border-blue-200" title="입력값/측정값">
                                       값: {stepInfo.value}
                                     </span>
                                   )}
 
                                   {step.key !== 'pbgt' && step.key !== 'nh3_welding' && (
-                                    <span className="font-mono text-[11px] text-[#475569] flex items-center gap-0.5 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200 min-w-[76px] justify-center">
+                                    <span className="font-mono text-2xs text-[#475569] flex items-center gap-0.5 bg-slate-50 px-1.5 py-0.5 rounded border border-slate-200 min-w-[76px] justify-center">
                                       <Calendar className="h-2.5 w-2.5 text-slate-400" />
                                       {stepInfo.date ? stepInfo.date : '-'}
                                     </span>
@@ -2542,7 +2544,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                               </div>
 
                               {(step.key === 'pbgt' || step.key === 'nh3_welding') && (
-                                <div className="ml-5 text-[10.5px] bg-slate-50 border border-slate-200 rounded p-1.5 space-y-1">
+                                <div className="ml-5 text-2xs bg-slate-50 border border-slate-200 rounded p-1.5 space-y-1">
                                   <div className="flex items-center justify-between font-mono text-[#475569]">
                                     <span className="font-semibold text-[#243B5A]">일자:</span>
                                     <span>
@@ -2563,13 +2565,13 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                               )}
 
                               {String(step.key) === 'nh3' && stepInfo.text && (
-                                <div className="ml-5 text-[10.5px] text-[#334155] bg-amber-50/70 border border-amber-200/80 rounded px-2 py-0.5 flex items-start gap-1">
+                                <div className="ml-5 text-2xs text-[#334155] bg-amber-50/70 border border-amber-200/80 rounded px-2 py-0.5 flex items-start gap-1">
                                   <span className="font-bold text-amber-800 shrink-0">NH3 비고:</span>
                                   <span className="break-all">{stepInfo.text}</span>
                                 </div>
                               )}
                               {(step.key === 'nh3_uf' || step.key === 'nh3_welding') && stepInfo.text && (
-                                <div className="ml-1 text-[10.5px] text-[#334155] bg-amber-50/70 border border-amber-200/80 rounded px-2 py-0.5 flex items-start gap-1">
+                                <div className="ml-1 text-2xs text-[#334155] bg-amber-50/70 border border-amber-200/80 rounded px-2 py-0.5 flex items-start gap-1">
                                   <span className="font-bold text-amber-800 shrink-0">비고:</span><span className="break-all">{stepInfo.text}</span>
                                 </div>
                               )}
@@ -2589,7 +2591,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     Ship #{currentStatusShip.ship_no} 탱크별 공정 일자 종합 비교표
                   </h4>
                   <div className="flex items-center gap-2">
-                    <span className="hidden md:inline text-[11px] text-[#64748B]">S/T 1ST, S/T 2nd, Pre SBTT, NH3, U/F, Welding, PBGT, Before G/T SBTT, After G/T SBTT</span>
+                    <span className="hidden md:inline text-2xs text-[#64748B]">S/T 1ST, S/T 2nd, Pre SBTT, NH3, U/F, Welding, PBGT, Before G/T SBTT, After G/T SBTT</span>
                   </div>
                 </div>
 
@@ -2622,9 +2624,9 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                             return (
                               <td key={tkKey} className="py-3 px-4 text-center border-l border-[#CBD5E1]">
                                 <div className="inline-flex flex-col items-center gap-1">
-                                  {tankDisabled ? <span className="px-2 py-1 rounded bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-bold">미사용</span> : <>
+                                  {tankDisabled ? <span className="px-2 py-1 rounded bg-slate-100 text-slate-500 border border-slate-200 text-2xs font-bold">미사용</span> : <>
                                   <div className="flex items-center gap-1 flex-wrap justify-center">
-                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${isDone
+                                    <span className={`px-2 py-0.5 rounded text-2xs font-bold border ${isDone
                                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                         : isInProgress
                                           ? 'bg-amber-50 text-amber-700 border-amber-200'
@@ -2633,36 +2635,36 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       {derivedStepStatus}
                                     </span>
                                     {step.key !== 'pbgt' && stepInfo.value && (
-                                      <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-50 text-[#243B5A] border border-blue-200">
+                                      <span className="px-1.5 py-0.5 rounded text-2xs font-mono font-bold bg-blue-50 text-[#243B5A] border border-blue-200">
                                         {stepInfo.value}
                                       </span>
                                     )}
                                   </div>
 
                                   {(step.key === 'pbgt' || step.key === 'nh3_welding') ? (
-                                    <span className="font-mono text-[10.5px] text-[#64748B]">
+                                    <span className="font-mono text-2xs text-[#64748B]">
                                       {stepInfo.startDate || stepInfo.endDate ? `${stepInfo.startDate || '-'} ~ ${stepInfo.endDate || '-'}` : '일자 미입력'}
                                     </span>
                                   ) : (
-                                    <span className="font-mono text-[11px] text-[#64748B]">
+                                    <span className="font-mono text-2xs text-[#64748B]">
                                       {stepInfo.date ? stepInfo.date : '일자 미입력'}
                                     </span>
                                   )}
 
                                   {step.key === 'pbgt' && (stepInfo.value || stepInfo.finalValue) && (
-                                    <div className="flex gap-1 text-[9.5px] font-mono font-semibold">
+                                    <div className="flex gap-1 text-2xs font-mono font-semibold">
                                       <span className="bg-blue-50 text-[#243B5A] px-1 rounded border border-blue-200">Ref: {stepInfo.value || '-'}</span>
                                       <span className="bg-emerald-50 text-emerald-800 px-1 rounded border border-emerald-200">Final: {stepInfo.finalValue || '-'}</span>
                                     </div>
                                   )}
 
                                   {String(step.key) === 'nh3' && stepInfo.text && (
-                                    <span className="text-[10px] text-amber-900 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded max-w-[120px] truncate" title={stepInfo.text}>
+                                    <span className="text-2xs text-amber-900 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded max-w-[120px] truncate" title={stepInfo.text}>
                                       📝 {stepInfo.text}
                                     </span>
                                   )}
                                   {(step.key === 'nh3_uf' || step.key === 'nh3_welding') && stepInfo.text && (
-                                    <span className="text-[10px] text-amber-900 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded max-w-[140px] truncate" title={stepInfo.text}>📝 {stepInfo.text}</span>
+                                    <span className="text-2xs text-amber-900 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded max-w-[140px] truncate" title={stepInfo.text}>📝 {stepInfo.text}</span>
                                   )}
                                 </> }
                                 </div>
@@ -2702,7 +2704,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   </span>
                   <div>
                     <h3 className="text-sm font-bold text-[#1F2937]">{selectedShip.ship_name}</h3>
-                    <p className="text-[11px] text-[#64748B] flex items-center gap-2 mt-0.5">
+                    <p className="text-2xs text-[#64748B] flex items-center gap-2 mt-0.5">
                       <span><MapPin className="inline h-3 w-3 text-[#243B5A]" /> {selectedShip.dock || '위치 미지정'}</span>
                       {selectedShip.shipowner && <span>• 선주사: {selectedShip.shipowner}</span>}
                     </p>
@@ -2718,10 +2720,10 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
             </div>
 
             <div className="bg-[#F5F6F8] p-3 rounded-lg border border-[#E2E5E9] text-xs space-y-2">
-              <span className="text-[11px] font-bold text-[#243B5A] flex items-center gap-1 border-b border-[#E2E5E9] pb-1">
+              <span className="text-2xs font-bold text-[#243B5A] flex items-center gap-1 border-b border-[#E2E5E9] pb-1">
                 <Ship className="h-3.5 w-3.5" /> 호선 기본 제원
               </span>
-              <div className="grid grid-cols-2 gap-y-1.5 gap-x-2 text-[11px]">
+              <div className="grid grid-cols-2 gap-y-1.5 gap-x-2 text-2xs">
                 <div><span className="text-[#64748B]">선주사:</span> <strong className="text-[#1F2937]">{selectedShip.shipowner || '-'}</strong></div>
                 <div><span className="text-[#64748B]">DWT:</span> <strong className="text-[#1F2937] font-mono">{selectedShip.dwt || '-'}</strong></div>
                 <div><span className="text-[#64748B]">진수일:</span> <span className="font-mono text-[#1F2937]">{selectedShip.launch_date || '-'}</span></div>
@@ -2734,9 +2736,9 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
             <div className="bg-[#F5F6F8] p-3 rounded-lg border border-[#E2E5E9] text-xs space-y-1.5">
               <div className="flex items-center space-x-1.5 border-b border-[#E2E5E9] pb-1">
                 <User className="h-3.5 w-3.5 text-[#243B5A]" />
-                <span className="text-[11px] font-bold text-[#1F2937]">Cabin 근무자 편성 명단</span>
+                <span className="text-2xs font-bold text-[#1F2937]">Cabin 근무자 편성 명단</span>
               </div>
-              <div className="space-y-1 text-[11px]">
+              <div className="space-y-1 text-2xs">
                 <div className="flex items-start gap-1.5">
                   <span className="text-amber-700 font-bold shrink-0">[주간]:</span>
                   <span className="text-[#1F2937] font-semibold">{selectedShip.day_shift || '미배정'}</span>
@@ -2754,7 +2756,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   <Activity className="h-3.5 w-3.5 text-[#243B5A]" /> 공정현황
                 </h4>
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold text-[#243B5A]">
+                  <span className="text-2xs font-bold text-[#243B5A]">
                     {(() => {
                       const processStatuses = getTankLinkedCommissioningStatus(selectedShip.tank_status);
                       const completedCount = STATUS_LIST.filter((step) => processStatuses[step] === '완료').length;
@@ -2793,7 +2795,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                       <div className="flex items-center space-x-2">
                         {/* 규칙 8: 호선 제원 정보에서 시운전 공정현황의 진행상황 버튼 클릭은 안되는걸로 변경 (읽기 전용 뱃지로 표시) */}
-                        <span className={`px-2 py-0.5 text-[10px] rounded-full font-semibold ${processStatus === '완료'
+                        <span className={`px-2 py-0.5 text-2xs rounded-full font-semibold ${processStatus === '완료'
                             ? 'bg-slate-200 text-slate-600'
                             : processStatus === '진행중'
                               ? 'bg-emerald-600 text-white'
@@ -2892,7 +2894,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
             <form onSubmit={handleSave} className="space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                  <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                     호선 번호 (Ship No.) *
                   </label>
                   <input
@@ -2905,7 +2907,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                  <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                     선주사
                   </label>
                   <input
@@ -2919,7 +2921,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                   선종 및 프로젝트명 *
                 </label>
                 <input
@@ -2934,7 +2936,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                  <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                     호선 위치(도크)
                   </label>
                   <input
@@ -2946,7 +2948,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                  <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                     DWT 
                   </label>
                   <ShipCalendarDatePicker
@@ -2960,7 +2962,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                  <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                     진수일
                   </label>
                   <ShipCalendarDatePicker
@@ -2971,7 +2973,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                  <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                     P/T 탑재일
                   </label>
                   <ShipCalendarDatePicker
@@ -2985,14 +2987,14 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                  <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                     진행 단계 현황
                   </label>
                   <AppSelect ariaLabel="상태 선택" value={formData.status} onChange={(v) => handleStatusChange(v as ShipStatus)} options={STATUS_LIST.map((st) => ({ value: st, label: st }))} className="w-full px-2.5 py-1.5 bg-[#FFFFFF] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-semibold" />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                  <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                     산출 공정률 (%)
                   </label>
                   <input
@@ -3008,7 +3010,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                   인도 예정일
                 </label>
                 <ShipCalendarDatePicker
@@ -3020,17 +3022,17 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#1F2937] mb-1 flex items-center justify-between">
+                <label className="block text-2xs font-semibold text-[#1F2937] mb-1 flex items-center justify-between">
                   <span className="flex items-center">
                     <Sun className="h-3 w-3 mr-1 text-amber-600" /> 주간 근무자 (쉼표로 구분)
                   </span>
                   {dayCheckStatus.status === 'valid' && (
-                    <span className="text-[10px] text-emerald-600 font-bold flex items-center">
+                    <span className="text-2xs text-emerald-600 font-bold flex items-center">
                       <Check className="h-3 w-3 mr-0.5" /> 전원 연동 확인됨
                     </span>
                   )}
                   {dayCheckStatus.status === 'invalid' && (
-                    <span className="text-[10px] text-red-600 font-bold flex items-center">
+                    <span className="text-2xs text-red-600 font-bold flex items-center">
                       <AlertCircle className="h-3 w-3 mr-0.5" /> 미등록: {dayCheckStatus.invalidNames.join(', ')}
                     </span>
                   )}
@@ -3050,17 +3052,17 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#1F2937] mb-1 flex items-center justify-between">
+                <label className="block text-2xs font-semibold text-[#1F2937] mb-1 flex items-center justify-between">
                   <span className="flex items-center">
                     <Moon className="h-3 w-3 mr-1 text-indigo-600" /> 야간 근무자 (쉼표로 구분)
                   </span>
                   {nightCheckStatus.status === 'valid' && (
-                    <span className="text-[10px] text-emerald-600 font-bold flex items-center">
+                    <span className="text-2xs text-emerald-600 font-bold flex items-center">
                       <Check className="h-3 w-3 mr-0.5" /> 전원 연동 확인됨
                     </span>
                   )}
                   {nightCheckStatus.status === 'invalid' && (
-                    <span className="text-[10px] text-red-600 font-bold flex items-center">
+                    <span className="text-2xs text-red-600 font-bold flex items-center">
                       <AlertCircle className="h-3 w-3 mr-0.5" /> 미등록: {nightCheckStatus.invalidNames.join(', ')}
                     </span>
                   )}
@@ -3111,7 +3113,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   <Plus className="h-4 w-4 text-[#243B5A]" />
                   신규 Ship Status 등록 (호선 제원 & Tank 공정)
                 </h3>
-                <p className="text-[11px] text-[#64748B]">Ship No 및 호선 정보와 함께 TK1~TK4의 초기 공정 상태 및 날짜를 설정합니다.</p>
+                <p className="text-2xs text-[#64748B]">Ship No 및 호선 정보와 함께 TK1~TK4의 초기 공정 상태 및 날짜를 설정합니다.</p>
               </div>
               <button
                 onClick={() => setIsStatusCreateModalOpen(false)}
@@ -3129,7 +3131,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       Ship No. (호선번호) *
                     </label>
                     <input
@@ -3142,7 +3144,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       호선명 / 프로젝트명 *
                     </label>
                     <input
@@ -3155,7 +3157,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       선주사
                     </label>
                     <input
@@ -3170,7 +3172,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       호선 위치 (도크)
                     </label>
                     <input
@@ -3182,7 +3184,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       DWT 
                     </label>
                     <ShipCalendarDatePicker
@@ -3196,7 +3198,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       진수일
                     </label>
                     <ShipCalendarDatePicker
@@ -3210,7 +3212,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       인도 예정일
                     </label>
                     <ShipCalendarDatePicker
@@ -3252,7 +3254,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                           return { ...prev, tank_status: updated };
                         });
                       }}
-                      className="text-[11px] text-[#243B5A] hover:underline flex items-center gap-0.5 cursor-pointer font-semibold"
+                      className="text-2xs text-[#243B5A] hover:underline flex items-center gap-0.5 cursor-pointer font-semibold"
                     >
                       <CheckCheck className="h-3 w-3" />
                       현재 Tank 전 항목 오늘 날짜 입력
@@ -3270,7 +3272,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                           return { ...prev, tank_status: updated };
                         });
                       }}
-                      className="text-[11px] text-[#64748B] hover:underline flex items-center gap-0.5 cursor-pointer"
+                      className="text-2xs text-[#64748B] hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
                       <RotateCcw className="h-3 w-3" />
                       초기화
@@ -3294,7 +3296,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                           }`}
                       >
                         <span>{tk}{statusCreateFormData.tank_status[tk]?.enabled === false ? ' (미사용)' : ''}</span>
-                        <span className={`text-[10px] font-sans font-semibold ${isTabActive ? 'text-white/80' : 'text-emerald-700'
+                        <span className={`text-2xs font-sans font-semibold ${isTabActive ? 'text-white/80' : 'text-emerald-700'
                           }`}>
                           {stats.completed}/{stats.total} 완료
                         </span>
@@ -3315,7 +3317,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     <span className="text-xs font-bold text-[#1F2937]">
                       [{statusCreateTankTab}] 검사 공정 항목 (NH3 하위 공정 포함)
                     </span>
-                    <span className="text-[10px] text-[#64748B]">날짜를 선택하면 자동으로 완료 처리됩니다.</span>
+                    <span className="text-2xs text-[#64748B]">날짜를 선택하면 자동으로 완료 처리됩니다.</span>
                   </div>
 
                   <div className="grid grid-cols-1 gap-2.5">
@@ -3331,7 +3333,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                         return (
                           <div key={step.key} className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center justify-between">
                             <span className="font-bold text-sm text-amber-900">NH3 (Primary Barrier Tightness Test)</span>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${nh3Status === '완료' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : nh3Status === '진행중' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+                            <span className={`px-2 py-0.5 rounded text-2xs font-bold border ${nh3Status === '완료' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : nh3Status === '진행중' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
                               {nh3Status}
                             </span>
                           </div>
@@ -3351,7 +3353,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                             </div>
 
                             <div className="flex items-center gap-1.5 flex-1 justify-end flex-wrap">
-                              <span className={`px-2 py-1 border rounded text-[11px] font-semibold shrink-0 ${getTankStepStatus(step.key, currentStepData) === '완료' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : getTankStepStatus(step.key, currentStepData) === '진행중' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{getTankStepStatus(step.key, currentStepData)}</span>
+                              <span className={`px-2 py-1 border rounded text-2xs font-semibold shrink-0 ${getTankStepStatus(step.key, currentStepData) === '완료' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : getTankStepStatus(step.key, currentStepData) === '진행중' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{getTankStepStatus(step.key, currentStepData)}</span>
 
                               {step.key !== 'pbgt' && step.key !== 'nh3_welding' && (
                                 <ShipCalendarDatePicker
@@ -3423,7 +3425,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       });
                                     }}
                                   />
-                                  <span className="text-[10px] text-slate-400">~</span>
+                                  <span className="text-2xs text-slate-400">~</span>
                                   <ShipCalendarDatePicker
                                     value={currentStepData.endDate || ''}
                                     onChange={(eDate) => {
@@ -3479,7 +3481,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       }));
                                     }}
                                     options={[{ value: '', label: 'Leak 수량 입력' }, { value: 'No Leak', label: 'No Leak' }]}
-                                    className="px-2 py-1.5 bg-white border border-[#E2E5E9] rounded-lg text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden"
+                                    className="px-2 py-1.5 bg-white border border-[#E2E5E9] rounded-lg text-2xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden"
                                   />
                                   <input
                                     type="number"
@@ -3501,7 +3503,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                         },
                                       }));
                                     }}
-                                    className="w-20 sm:w-24 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
+                                    className="w-20 sm:w-24 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-2xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
                                   />
                                 </div>
                               )}
@@ -3524,7 +3526,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       },
                                     }));
                                   }}
-                                  className="w-24 sm:w-28 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
+                                  className="w-24 sm:w-28 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-2xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
                                 />
                               )}
 
@@ -3549,7 +3551,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       },
                                     }));
                                   }}
-                                  className="w-24 sm:w-28 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
+                                  className="w-24 sm:w-28 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-2xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
                                 />
                               )}
                             </div>
@@ -3557,7 +3559,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                           {(step.key === 'nh3_uf' || step.key === 'nh3_welding') && (
                             <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
-                              <label className="text-[11px] font-bold text-amber-800 shrink-0">Leak Location</label>
+                              <label className="text-2xs font-bold text-amber-800 shrink-0">Leak Location</label>
                               <input
                                 type="text"
                                 disabled={!isCurrentTankEnabled}
@@ -3619,7 +3621,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   <Edit3 className="h-4 w-4 text-[#243B5A]" />
                   Ship Status 정보 수정 (Ship #{statusEditFormData.ship_no})
                 </h3>
-                <p className="text-[11px] text-[#64748B]">선종, DWT 등 기본 제원과 TK1~TK4 탱크별 공정을 수정합니다.</p>
+                <p className="text-2xs text-[#64748B]">선종, DWT 등 기본 제원과 TK1~TK4 탱크별 공정을 수정합니다.</p>
               </div>
               <div className="relative flex items-center gap-1 mr-2">
                 <button
@@ -3633,7 +3635,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                 </button>
                 {isShipPickerOpen && (
                   <div className="absolute right-0 top-full mt-2 w-64 max-h-72 overflow-y-auto rounded-xl border border-[#CBD5E1] bg-white shadow-xl z-[100000]">
-                    <div className="sticky top-0 bg-[#F5F6F8] border-b border-[#E2E5E9] px-3 py-2 text-[11px] font-bold text-[#243B5A]">이동할 호선을 선택하세요</div>
+                    <div className="sticky top-0 bg-[#F5F6F8] border-b border-[#E2E5E9] px-3 py-2 text-2xs font-bold text-[#243B5A]">이동할 호선을 선택하세요</div>
                     {ships.map((ship) => (
                       <button
                         key={ship.id}
@@ -3642,7 +3644,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                         className={`w-full text-left px-3 py-2 border-b border-slate-100 last:border-b-0 hover:bg-blue-50 cursor-pointer ${ship.id === statusEditFormData.id ? 'bg-blue-50 text-[#243B5A]' : 'text-[#1F2937]'}`}
                       >
                         <span className="block text-xs font-bold">{ship.ship_no} · {ship.ship_name}</span>
-                        <span className="block mt-0.5 text-[10px] text-[#64748B]">{ship.shipowner || '선주사 미입력'} · {ship.dock || '위치 미입력'}</span>
+                        <span className="block mt-0.5 text-2xs text-[#64748B]">{ship.shipowner || '선주사 미입력'} · {ship.dock || '위치 미입력'}</span>
                       </button>
                     ))}
                     {ships.length === 0 && <div className="px-3 py-4 text-xs text-[#64748B]">등록된 호선이 없습니다.</div>}
@@ -3666,7 +3668,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       Ship No. (변경 불가)
                     </label>
                     <input
@@ -3677,7 +3679,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       호선명 / 프로젝트명
                     </label>
                     <input
@@ -3689,7 +3691,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       선주사
                     </label>
                     <input
@@ -3703,7 +3705,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       도크 위치
                     </label>
                     <input
@@ -3714,7 +3716,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       DWT 
                     </label>
                     <ShipCalendarDatePicker
@@ -3728,7 +3730,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       진수일
                     </label>
                     <ShipCalendarDatePicker
@@ -3742,7 +3744,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+                    <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                       인도 예정일
                     </label>
                     <ShipCalendarDatePicker
@@ -3781,7 +3783,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                           }`}
                       >
                         <span>{tk}{statusEditFormData.tank_status[tk]?.enabled === false ? ' (미사용)' : ''}</span>
-                        <span className={`text-[10px] font-sans font-semibold ${isTabActive ? 'text-white/80' : 'text-emerald-700'
+                        <span className={`text-2xs font-sans font-semibold ${isTabActive ? 'text-white/80' : 'text-emerald-700'
                           }`}>
                           {stats.completed}/{stats.total} 완료
                         </span>
@@ -3817,7 +3819,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                         return (
                           <div key={step.key} className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex items-center justify-between">
                             <span className="font-bold text-sm text-amber-900">NH3 (Primary Barrier Tightness Test)</span>
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${nh3Status === '완료' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : nh3Status === '진행중' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
+                            <span className={`px-2 py-0.5 rounded text-2xs font-bold border ${nh3Status === '완료' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : nh3Status === '진행중' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
                               {nh3Status}
                             </span>
                           </div>
@@ -3837,7 +3839,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                             </div>
 
                             <div className="flex items-center gap-1.5 flex-1 justify-end flex-wrap">
-                              <span className={`px-2 py-1 border rounded text-[11px] font-semibold shrink-0 ${getTankStepStatus(step.key, currentStepData) === '완료' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : getTankStepStatus(step.key, currentStepData) === '진행중' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{getTankStepStatus(step.key, currentStepData)}</span>
+                              <span className={`px-2 py-1 border rounded text-2xs font-semibold shrink-0 ${getTankStepStatus(step.key, currentStepData) === '완료' ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : getTankStepStatus(step.key, currentStepData) === '진행중' ? 'bg-amber-50 text-amber-800 border-amber-300' : 'bg-slate-50 text-slate-600 border-slate-200'}`}>{getTankStepStatus(step.key, currentStepData)}</span>
 
                               {step.key !== 'pbgt' && step.key !== 'nh3_welding' && (
                                 <ShipCalendarDatePicker
@@ -3898,7 +3900,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       });
                                     }}
                                   />
-                                  <span className="text-[10px] text-slate-400">~</span>
+                                  <span className="text-2xs text-slate-400">~</span>
                                   <ShipCalendarDatePicker
                                     value={currentStepData.endDate || ''}
                                     onChange={(eDate) => {
@@ -3954,7 +3956,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       }));
                                     }}
                                     options={[{ value: '', label: 'Leak 수량 입력' }, { value: 'No Leak', label: 'No Leak' }]}
-                                    className="px-2 py-1.5 bg-white border border-[#E2E5E9] rounded-lg text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden"
+                                    className="px-2 py-1.5 bg-white border border-[#E2E5E9] rounded-lg text-2xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden"
                                   />
                                   <input
                                     type="number"
@@ -3976,7 +3978,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                         },
                                       }));
                                     }}
-                                    className="w-20 sm:w-24 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
+                                    className="w-20 sm:w-24 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-2xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
                                   />
                                 </div>
                               )}
@@ -3999,7 +4001,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       },
                                     }));
                                   }}
-                                  className="w-24 sm:w-28 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
+                                  className="w-24 sm:w-28 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-2xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
                                 />
                               )}
 
@@ -4024,7 +4026,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                                       },
                                     }));
                                   }}
-                                  className="w-24 sm:w-28 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-[11px] text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
+                                  className="w-24 sm:w-28 px-2 py-1 bg-white border border-[#E2E5E9] rounded text-2xs text-[#1F2937] focus:border-[#243B5A] focus:outline-hidden font-mono"
                                 />
                               )}
                             </div>
@@ -4032,7 +4034,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
 
                           {(step.key === 'nh3_uf' || step.key === 'nh3_welding') && (
                             <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-2">
-                              <label className="text-[11px] font-bold text-amber-800 shrink-0">Leak Location</label>
+                              <label className="text-2xs font-bold text-amber-800 shrink-0">Leak Location</label>
                               <input
                                 type="text"
                                 disabled={!isCurrentTankEnabled}
@@ -4106,7 +4108,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   <Building2 className="h-4 w-4 text-[#243B5A]" />
                   선주사 선택
                 </h3>
-                <p className="text-[11px] text-[#64748B] mt-1">선주사를 선택하면 해당 선주사의 호선만 아래 목록에 표시됩니다.</p>
+                <p className="text-2xs text-[#64748B] mt-1">선주사를 선택하면 해당 선주사의 호선만 아래 목록에 표시됩니다.</p>
               </div>
               <button
                 type="button"
@@ -4129,7 +4131,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                 }`}
               >
                 <span>전체 선주사</span>
-                <span className="text-[10px] opacity-80">{ships.length}척</span>
+                <span className="text-2xs opacity-80">{ships.length}척</span>
               </button>
 
               {shipOwners.length > 0 ? shipOwners.map((owner) => (
@@ -4144,7 +4146,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   }`}
                 >
                   <span>{owner}</span>
-                  <span className="text-[10px] opacity-80">
+                  <span className="text-2xs opacity-80">
                     {ships.filter(ship => (ship.shipowner || '').trim() === owner).length}척
                   </span>
                 </button>
@@ -4170,7 +4172,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                   {statusSelectorTab === 'OWNER' ? <Building2 className="h-4 w-4 text-[#243B5A]" /> : <Ship className="h-4 w-4 text-[#243B5A]" />}
                   {statusSelectorTab === 'OWNER' ? '선주사별 호선 선택' : '호선 목록 선택'}
                 </h3>
-                <p className="text-[11px] text-[#64748B] mt-1">
+                <p className="text-2xs text-[#64748B] mt-1">
                   {statusSelectorTab === 'OWNER'
                     ? '선주사를 선택하면 해당 선주사의 호선만 표시됩니다.'
                     : '목록에서 입력할 호선을 선택하세요.'}
@@ -4201,7 +4203,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                       }`}
                     >
                       {owner}
-                      <span className={`ml-1.5 text-[10px] ${selectedOwnerFilter === owner ? 'text-white/80' : 'text-[#94A3B8]'}`}>
+                      <span className={`ml-1.5 text-2xs ${selectedOwnerFilter === owner ? 'text-white/80' : 'text-[#94A3B8]'}`}>
                         {ships.filter(ship => (ship.shipowner || '').trim() === owner).length}
                       </span>
                     </button>
@@ -4218,7 +4220,7 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                       <div className="text-xs font-bold text-[#1F2937]">
                         {selectedOwnerFilter} <span className="text-[#64748B] font-normal">호선 목록</span>
                       </div>
-                      <span className="text-[10px] text-[#64748B]">{ownerFilteredShips.length}척</span>
+                      <span className="text-2xs text-[#64748B]">{ownerFilteredShips.length}척</span>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {ownerFilteredShips.map((ship) => {
@@ -4237,11 +4239,11 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="font-mono text-xs font-bold text-[#243B5A]">Ship {ship.ship_no}</span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                              <span className="text-2xs px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
                                 {stats.completed}/{stats.total}
                               </span>
                             </div>
-                            <div className="text-[10px] text-[#64748B] truncate mt-1">{ship.ship_name || '호선명 미입력'}</div>
+                            <div className="text-2xs text-[#64748B] truncate mt-1">{ship.ship_name || '호선명 미입력'}</div>
                           </button>
                         );
                       })}
@@ -4267,11 +4269,11 @@ export default function ShipInfo({ isAdmin }: ShipInfoProps) {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-xs font-bold text-[#243B5A]">Ship {ship.ship_no}</span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
+                        <span className="text-2xs px-1.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold">
                           {stats.completed}/{stats.total}
                         </span>
                       </div>
-                      <div className="text-[10px] text-[#64748B] truncate mt-1">
+                      <div className="text-2xs text-[#64748B] truncate mt-1">
                         {ship.ship_name || '호선명 미입력'}
                         {ship.shipowner && <span className="ml-1.5 text-[#94A3B8]">· {ship.shipowner}</span>}
                       </div>

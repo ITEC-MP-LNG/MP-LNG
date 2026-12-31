@@ -60,17 +60,17 @@ export default function ShipCrew({ ship, shift, version }: { ship: string; shift
               })}
               {/* 근무표와 같은 표: 세로는 사람(시작한 순서), 가로는 날짜. 이름은 옆으로 밀어도 고정됩니다. */}
               <div className="max-h-[70dvh] w-fit max-w-full overflow-auto rounded-lg border border-[#E2E5E9]">
-                <table className="border-separate border-spacing-0 text-center text-[10px]">
+                <table className="border-separate border-spacing-0 text-center text-2xs">
                   <thead><tr>
                     <th className="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-left text-xs">이름</th>
                     {dates.map((date) => <th key={date} className={`sticky top-0 z-20 min-w-10 border-b border-r border-[#E2E5E9] p-1 ${date === today ? 'bg-amber-200' : 'bg-[#F5F6F8]'} ${weekdayOf(date) === 0 ? 'text-rose-600' : weekdayOf(date) === 6 ? 'text-blue-600' : ''}`}>{short(date)}<br />{WEEKDAYS[weekdayOf(date)]}</th>)}
                   </tr></thead>
                   <tbody>{names.map((name) => (
                     <tr key={name}>
-                      <th className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#E2E5E9] bg-white p-1.5 text-left text-xs">{name} <span className="text-[10px] font-normal text-[#64748B]">{period.filter((item) => item.name === name).length}일</span></th>
+                      <th className="sticky left-0 z-10 whitespace-nowrap border-b border-r border-[#E2E5E9] bg-white p-1.5 text-left text-xs">{name} <span className="text-2xs font-normal text-[#64748B]">{period.filter((item) => item.name === name).length}일</span></th>
                       {dates.map((date) => {
                         const work = period.find((item) => item.name === name && item.date === date);
-                        return <td key={date} className={`h-9 border-b border-r border-[#E2E5E9] p-0.5 font-semibold leading-tight ${work ? codeStyle(`S${ship} ${work.shift}`) : 'bg-white'}`}>{work && <>{ship}<br />{work.shift}{work.half && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-100 px-0.5 text-[8px] text-amber-900">{work.half}</span>}</>}</td>;
+                        return <td key={date} className={`h-9 border-b border-r border-[#E2E5E9] p-0.5 font-semibold leading-tight ${work ? codeStyle(`S${ship} ${work.shift}`) : 'bg-white'}`}>{work && <>{ship}<br />{work.shift}{work.half && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-100 px-0.5 text-2xs text-amber-900">{work.half}</span>}</>}</td>;
                       })}
                     </tr>
                   ))}</tbody>

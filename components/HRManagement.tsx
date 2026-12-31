@@ -413,9 +413,9 @@ function MultiDateCalendar({ value, onChange, userId }: { value: string[]; onCha
   return <div className="space-y-2">
     <button type="button" onClick={openCalendar} className="w-full rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-left text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8]">
       <span className="inline-flex items-center gap-2"><CalendarDays size={15}/> 휴무 날짜 선택</span>
-      <span className="float-right rounded-full bg-blue-50 px-2 py-0.5 text-[10px] text-blue-700">{selected.size}일 선택</span>
+      <span className="float-right rounded-full bg-blue-50 px-2 py-0.5 text-2xs text-blue-700">{selected.size}일 선택</span>
     </button>
-    {selected.size > 0 && <div className="flex flex-wrap gap-1.5">{Array.from(selected).sort().map(date => <button key={date} type="button" onClick={() => toggleDate(date)} title="눌러서 날짜 해제" className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-700">{date} ×</button>)}</div>}
+    {selected.size > 0 && <div className="flex flex-wrap gap-1.5">{Array.from(selected).sort().map(date => <button key={date} type="button" onClick={() => toggleDate(date)} title="눌러서 날짜 해제" className="rounded-full border border-blue-200 bg-blue-50 px-2 py-1 text-2xs font-semibold text-blue-700">{date} ×</button>)}</div>}
     {isOpen && <div className="fixed inset-0 z-[100000] flex items-center justify-center bg-black/40 p-3" onMouseDown={(e) => { if (e.target === e.currentTarget) setIsOpen(false); }}>
       <div role="dialog" aria-modal="true" aria-label="휴무 날짜 선택" className="w-full max-w-sm rounded-2xl border border-[#E2E5E9] bg-white p-4 shadow-2xl">
         <div className="mb-3 flex items-center justify-between">
@@ -423,11 +423,11 @@ function MultiDateCalendar({ value, onChange, userId }: { value: string[]; onCha
           <div className="text-sm font-extrabold text-[#243B5A]">{year}년 {month+1}월</div>
           <button type="button" onClick={() => setViewDate(new Date(year, month+1, 1))} className="rounded-lg p-2 hover:bg-[#F5F6F8]" aria-label="다음 달"><ChevronRight size={18}/></button>
         </div>
-        <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-[#64748B]">{['일','월','화','수','목','금','토'].map(d => <div key={d} className="py-1">{d}</div>)}</div>
-        <div className="grid grid-cols-7 gap-1">{Array.from({length:firstDay}, (_,i) => <div key={`blank-${i}`} />)}{Array.from({length:days}, (_,i) => { const date=dateKey(i+1); const isSelected=selected.has(date); const code=locked ? roster?.days[date] : undefined; return <button key={date} type="button" disabled={waiting || (locked && !isSelected)} onClick={() => toggleDate(date)} aria-label={`${i+1}일${code ? ` ${displayCode(code)}` : ''}${isSelected ? ' 선택됨' : ''}`} className={`aspect-square rounded-lg text-xs font-semibold transition ${isSelected ? 'bg-blue-600 text-white' : code ? codeStyle(code) : locked ? 'bg-white text-[#94A3B8]' : date===today ? 'border border-[#243B5A] bg-white text-[#243B5A]' : 'bg-[#F5F6F8] text-[#1F2937] hover:bg-blue-50'}`}>{i+1}{code && <span className="block text-[9px] font-bold leading-tight">{displayCode(code).replace('오전반차','오전').replace('오후반차','오후')}</span>}</button>; })}</div>
-        {waiting && <p className="mt-2 text-[11px] text-[#64748B]">근무표를 확인하는 중...</p>}
-        {rosterError && <p className="mt-2 text-[11px] text-rose-700">근무표를 불러오지 못했습니다. 근무표 휴무는 표시되지 않습니다.</p>}
-        {locked && <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900">근무표가 있는 달이라 보기만 됩니다. 연차·반차·대휴는 본인이 &lsquo;근무표 보기&rsquo;에서, 그 밖의 변경은 근무표 담당자가 근무표에서 합니다.</p>}
+        <div className="grid grid-cols-7 gap-1 text-center text-2xs font-bold text-[#64748B]">{['일','월','화','수','목','금','토'].map(d => <div key={d} className="py-1">{d}</div>)}</div>
+        <div className="grid grid-cols-7 gap-1">{Array.from({length:firstDay}, (_,i) => <div key={`blank-${i}`} />)}{Array.from({length:days}, (_,i) => { const date=dateKey(i+1); const isSelected=selected.has(date); const code=locked ? roster?.days[date] : undefined; return <button key={date} type="button" disabled={waiting || (locked && !isSelected)} onClick={() => toggleDate(date)} aria-label={`${i+1}일${code ? ` ${displayCode(code)}` : ''}${isSelected ? ' 선택됨' : ''}`} className={`aspect-square rounded-lg text-xs font-semibold transition ${isSelected ? 'bg-blue-600 text-white' : code ? codeStyle(code) : locked ? 'bg-white text-[#94A3B8]' : date===today ? 'border border-[#243B5A] bg-white text-[#243B5A]' : 'bg-[#F5F6F8] text-[#1F2937] hover:bg-blue-50'}`}>{i+1}{code && <span className="block text-2xs font-bold leading-tight">{displayCode(code).replace('오전반차','오전').replace('오후반차','오후')}</span>}</button>; })}</div>
+        {waiting && <p className="mt-2 text-2xs text-[#64748B]">근무표를 확인하는 중...</p>}
+        {rosterError && <p className="mt-2 text-2xs text-rose-700">근무표를 불러오지 못했습니다. 근무표 휴무는 표시되지 않습니다.</p>}
+        {locked && <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-2xs leading-relaxed text-amber-900">근무표가 있는 달이라 보기만 됩니다. 연차·반차·대휴는 본인이 &lsquo;근무표 보기&rsquo;에서, 그 밖의 변경은 근무표 담당자가 근무표에서 합니다.</p>}
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E2E5E9] pt-3">
           <button type="button" onClick={() => onChange([])} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8]">전체 해제</button>
           <button type="button" onClick={() => setIsOpen(false)} className="rounded-lg bg-[#243B5A] px-4 py-2 text-xs font-bold text-white">선택 완료 ({selected.size}일)</button>
@@ -1775,13 +1775,13 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
           </div>
           <div>
             <h1 className="text-sm font-bold text-[#1F2937]">인사 관리</h1>
-            <p className="text-[11px] text-[#64748B]">구성원 정보를 카드와 목록으로 관리합니다.</p>
+            <p className="text-2xs text-[#64748B]">구성원 정보를 카드와 목록으로 관리합니다.</p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {activeTab !== 'CERT' && activeTab !== 'SCHEDULE' && (
-            <div className="relative flex-1 sm:w-80 sm:min-w-[320px]">
+            <div className="relative w-full sm:w-80 sm:min-w-[320px] sm:flex-1">
               <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
               <input
                 type="text"
@@ -1793,7 +1793,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
             </div>
           )}
 
-          <div className="flex bg-[#F5F6F8] border border-[#E2E5E9] p-0.5 rounded-lg">
+          <div className="flex max-w-full overflow-x-auto bg-[#F5F6F8] border border-[#E2E5E9] p-0.5 rounded-lg [&>button]:shrink-0">
             <button
               onClick={() => setActiveTab('ORG')}
               className={`px-2.5 py-1 rounded-md text-xs font-bold transition flex items-center gap-1 ${
@@ -1871,7 +1871,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
       {activeTab === 'ORG' && (
         <div className="bg-white border border-[#E2E5E9] rounded-xl p-2.5 shadow-xs space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5E9] pb-2">
-            <div className="flex items-center space-x-2">
+            <div className="flex flex-wrap items-center gap-2 [&>button]:shrink-0">
               <span className="text-xs font-bold text-[#64748B] flex items-center gap-1 mr-1">
                 <Layers className="h-3.5 w-3.5 text-[#243B5A]" /> 보기:
               </span>
@@ -1920,13 +1920,13 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
             {subGroupType !== 'DORM' && <div className="flex items-center space-x-2 text-xs">
               <button
                 onClick={() => toggleAllGroups(false)}
-                className="px-2 py-1 text-[#64748B] bg-[#F5F6F8] hover:bg-[#E2E5E9] border border-[#E2E5E9] rounded-lg font-medium transition text-[11px]"
+                className="px-2 py-1 text-[#64748B] bg-[#F5F6F8] hover:bg-[#E2E5E9] border border-[#E2E5E9] rounded-lg font-medium transition text-2xs"
               >
                 모두 펼치기
               </button>
               <button
                 onClick={() => toggleAllGroups(true)}
-                className="px-2 py-1 text-[#64748B] bg-[#F5F6F8] hover:bg-[#E2E5E9] border border-[#E2E5E9] rounded-lg font-medium transition text-[11px]"
+                className="px-2 py-1 text-[#64748B] bg-[#F5F6F8] hover:bg-[#E2E5E9] border border-[#E2E5E9] rounded-lg font-medium transition text-2xs"
               >
                 모두 접기
               </button>
@@ -1989,7 +1989,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               <span className="text-xs font-bold text-[#475569]">기숙사명 관리</span>
               <input value={newDormitoryName} onChange={(e) => setNewDormitoryName(e.target.value)} placeholder="기숙사명 입력" className="min-w-[150px] flex-1 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-xs" />
               <button type="button" onClick={addDormitoryLocation} className="rounded-lg bg-[#243B5A] px-3 py-2 text-xs font-bold text-white">추가</button>
-              {dormitoryLocations.map((name) => <span key={name} className="inline-flex items-center gap-1 rounded-full border border-[#E2E5E9] bg-white px-2 py-1 text-[11px]">{name}<button type="button" onClick={() => deleteDormitoryLocation(name)} className="font-bold text-red-600" aria-label={`${name} 삭제`}>×</button></span>)}
+              {dormitoryLocations.map((name) => <span key={name} className="inline-flex items-center gap-1 rounded-full border border-[#E2E5E9] bg-white px-2 py-1 text-2xs">{name}<button type="button" onClick={() => deleteDormitoryLocation(name)} className="font-bold text-red-600" aria-label={`${name} 삭제`}>×</button></span>)}
             </div>}
             <div className="flex flex-col gap-2 sm:flex-row">
               <div className="relative min-w-0 flex-1">
@@ -2023,17 +2023,17 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                       <div className="flex shrink-0 gap-1">
                         {canEditDormitoryRecord(row) && (
                           <>
-                            <button type="button" onClick={() => openUtilityEditor(row)} className="rounded-md border border-emerald-200 px-2 py-1 text-[11px] font-bold text-emerald-700 hover:bg-emerald-50">공과금</button>
-                            <button type="button" onClick={() => openDormitoryEditor(row)} className="rounded-md border border-[#CBD5E1] px-2 py-1 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8]">수정</button>
-                            {canManageDormitories && <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50">삭제</button>}
+                            <button type="button" onClick={() => openUtilityEditor(row)} className="rounded-md border border-emerald-200 px-2 py-1 text-2xs font-bold text-emerald-700 hover:bg-emerald-50">공과금</button>
+                            <button type="button" onClick={() => openDormitoryEditor(row)} className="rounded-md border border-[#CBD5E1] px-2 py-1 text-2xs font-bold text-[#243B5A] hover:bg-[#F5F6F8]">수정</button>
+                            {canManageDormitories && <button type="button" onClick={() => void deleteDormitoryRecord(row)} className="rounded-md border border-red-200 px-2 py-1 text-2xs font-bold text-red-600 hover:bg-red-50">삭제</button>}
                           </>
                         )}
                       </div>
                     </div>
                     <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                       <div><dt className="text-[#64748B]">입주날짜</dt><dd className="mt-0.5 font-semibold">{row.move_in_date ? String(row.move_in_date).slice(0,10).replace(/-/g,'/') : '-'}</dd></div>
-                      <div><dt className="text-[#64748B]">관리비 납부일</dt><dd className="mt-0.5 font-semibold">{sharedMRecord.management_fee_date ? String(sharedMRecord.management_fee_date).slice(0,10).replace(/-/g,'/') : '-'}</dd><dd className="text-[10px] text-[#64748B]">납부자: {sharedMRecord.management_fee_date ? feeEditor(sharedMRecord.management_fee_updated_by) : '미납'}</dd></div>
-                      <div><dt className="text-[#64748B]">가스비 납부일</dt><dd className="mt-0.5 font-semibold">{sharedGRecord.gas_fee_date ? String(sharedGRecord.gas_fee_date).slice(0,10).replace(/-/g,'/') : '-'}</dd><dd className="text-[10px] text-[#64748B]">납부자: {sharedGRecord.gas_fee_date ? feeEditor(sharedGRecord.gas_fee_updated_by) : '미납'}</dd></div>
+                      <div><dt className="text-[#64748B]">관리비 납부일</dt><dd className="mt-0.5 font-semibold">{sharedMRecord.management_fee_date ? String(sharedMRecord.management_fee_date).slice(0,10).replace(/-/g,'/') : '-'}</dd><dd className="text-2xs text-[#64748B]">납부자: {sharedMRecord.management_fee_date ? feeEditor(sharedMRecord.management_fee_updated_by) : '미납'}</dd></div>
+                      <div><dt className="text-[#64748B]">가스비 납부일</dt><dd className="mt-0.5 font-semibold">{sharedGRecord.gas_fee_date ? String(sharedGRecord.gas_fee_date).slice(0,10).replace(/-/g,'/') : '-'}</dd><dd className="text-2xs text-[#64748B]">납부자: {sharedGRecord.gas_fee_date ? feeEditor(sharedGRecord.gas_fee_updated_by) : '미납'}</dd></div>
                       <div className="col-span-2 rounded-lg bg-[#F8FAFC] p-2"><dt className="text-[#64748B]">비고 / 이상유무</dt><dd className="mt-0.5 whitespace-pre-wrap break-words">{row.condition_note || '내용 없음'}</dd></div>
                     </dl>
                   </article>;
@@ -2338,7 +2338,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                     <div>
                       <h3 className="font-bold text-[#1F2937] text-xs flex items-center gap-2">
                         {catName} 
-                        <span className="text-[10px] bg-white text-[#243B5A] font-bold px-2 py-0.2 rounded-full border border-[#E2E5E9]">
+                        <span className="text-2xs bg-white text-[#243B5A] font-bold px-2 py-0.2 rounded-full border border-[#E2E5E9]">
                           총 {groupMembers.length}명
                         </span>
                       </h3>
@@ -2357,7 +2357,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                   <div className="p-2 bg-gradient-to-b from-slate-50/50 to-white space-y-2">
                     {leaders.length > 0 && (
                       <div className="space-y-2">
-                        <div className="flex items-center gap-1 text-[11px] font-bold text-[#243B5A] px-1">
+                        <div className="flex items-center gap-1 text-2xs font-bold text-[#243B5A] px-1">
                           <GitCommit className="h-3.5 w-3.5 text-[#243B5A]" />
                           <span>파트 리더 (본부장/소장/팀장)</span>
                         </div>
@@ -2375,7 +2375,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
 
                     {members.length > 0 && (
                       <div className="space-y-2">
-                        <div className="flex items-center gap-1 text-[11px] font-bold text-[#64748B] px-1">
+                        <div className="flex items-center gap-1 text-2xs font-bold text-[#64748B] px-1">
                           <Users className="h-3.5 w-3.5 text-[#64748B]" />
                           <span>소속 구성원 ({members.length}명)</span>
                         </div>
@@ -2413,15 +2413,15 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-xs text-[#1F2937]">{u.name}</span>
-                        {age && <span className="text-[10px] text-[#243B5A] font-bold">({age}세)</span>}
-                        {u.id && <span className="text-[10px] text-[#64748B] font-mono">({u.id})</span>}
+                        {age && <span className="text-2xs text-[#243B5A] font-bold">({age}세)</span>}
+                        {u.id && <span className="text-2xs text-[#64748B] font-mono">({u.id})</span>}
                         {isSelf(u) && (
-                          <span className="text-[9px] bg-[#243B5A] text-white font-bold px-1.5 py-0.2 rounded shrink-0">
+                          <span className="text-2xs bg-[#243B5A] text-white font-bold px-1.5 py-0.2 rounded shrink-0">
                             나
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-[#64748B] flex items-center gap-1 flex-wrap">
+                      <div className="text-2xs text-[#64748B] flex items-center gap-1 flex-wrap">
                         <span className="px-1.5 py-0.5 bg-[#F5F6F8] font-medium rounded border border-[#E2E5E9]">
                           {u.department || '미지정'} · {u.position || '사원'} {u.job_title && u.job_title !== '없음' ? `(${u.job_title}${u.field ? `/${u.field}` : ''})` : ''}
                         </span>
@@ -2450,9 +2450,9 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-[11px] bg-[#F5F6F8] p-2 rounded-lg border border-[#E2E5E9]">
+                  <div className="grid grid-cols-2 gap-2 text-2xs bg-[#F5F6F8] p-2 rounded-lg border border-[#E2E5E9]">
                     <div>
-                      <span className="text-[#64748B] block text-[10px]">연락처</span>
+                      <span className="text-[#64748B] block text-2xs">연락처</span>
                       {u.phone ? (
                         <a href={`tel:${u.phone}`} className="font-medium text-[#243B5A] hover:underline flex items-center gap-1 truncate">
                           <Phone className="h-3 w-3 shrink-0" /> <span className="truncate">{u.phone}</span>
@@ -2462,21 +2462,21 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                       )}
                     </div>
                     <div>
-                      <span className="text-[#64748B] block text-[10px]">권한</span>
+                      <span className="text-[#64748B] block text-2xs">권한</span>
                       <span className={`font-bold ${u.role === 'ADMIN' ? 'text-[#243B5A]' : 'text-[#64748B]'}`}>
                         {u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? '관리자' : ['TEAM_LEADER', 'TEAMLEADER', 'LEADER'].includes(String(u.role || '').toUpperCase()) ? '팀장' : '일반'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[#64748B] block text-[10px]">자사 근속</span>
+                      <span className="text-[#64748B] block text-2xs">자사 근속</span>
                       <span className="font-semibold text-[#16A34A]">{joinCareer || '-'}</span>
                     </div>
                     <div>
-                      <span className="text-[#64748B] block text-[10px]">NDT 경력</span>
+                      <span className="text-[#64748B] block text-2xs">NDT 경력</span>
                       <span className="font-semibold text-[#2563EB]">{totalCareer || '-'}</span>
                     </div>
                   </div>
-                  <div className="text-[10px] text-[#1F2937] bg-white border border-[#E2E5E9] rounded-lg p-2 space-y-1">
+                  <div className="text-2xs text-[#1F2937] bg-white border border-[#E2E5E9] rounded-lg p-2 space-y-1">
                     <div><span className="font-bold text-[#64748B]">사내자격(NDT Level):</span> {renderCertText(getNdtCertLabels(u))}</div>
                     <div><span className="font-bold text-[#64748B]">국가 자격:</span> {renderCertText(getNationalCertLabels(u))}</div>
                     <div><span className="font-bold text-[#64748B]">YARD 자격:</span> {renderCertText(getYardCertLabels(u))}</div>
@@ -2515,11 +2515,11 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                       <td className="p-3 font-bold text-[#1F2937]">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span>{u.name}</span>
-                          <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${u.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{u.work_status === '휴무' ? '휴무' : '근무중'}</span>
+                          <span className={`px-1.5 py-0.5 rounded-full text-2xs font-bold ${u.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{u.work_status === '휴무' ? '휴무' : '근무중'}</span>
                           {age && <span className="text-xs text-[#243B5A] font-bold">({age}세)</span>}
-                          {u.id && <span className="text-[10px] text-[#64748B] font-mono font-normal">({u.id})</span>}
+                          {u.id && <span className="text-2xs text-[#64748B] font-mono font-normal">({u.id})</span>}
                           {isSelf(u) && (
-                            <span className="text-[10px] bg-[#243B5A] text-white font-bold px-1.5 py-0.2 rounded">
+                            <span className="text-2xs bg-[#243B5A] text-white font-bold px-1.5 py-0.2 rounded">
                               나
                             </span>
                           )}
@@ -2536,12 +2536,12 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                             </a>
                           ) : '-'}
                         </div>
-                        <div className="text-[10px] text-[#64748B] mt-0.5 truncate max-w-[180px]">
+                        <div className="text-2xs text-[#64748B] mt-0.5 truncate max-w-[180px]">
                           {u.private_loaded ? (u.address || '주소 미등록') : '주소 비공개'}
                         </div>
                       </td>
                       <td className="p-3">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        <span className={`px-2 py-0.5 rounded text-2xs font-bold border ${
                           u.role === 'ADMIN' ? 'bg-[#243B5A] text-white border-[#243B5A]' : 'bg-[#F5F6F8] text-[#64748B] border-[#E2E5E9]'
                         }`}>
                           {u.role === 'ADMIN' || u.role === 'SUPER_ADMIN' ? '관리자' : ['TEAM_LEADER', 'TEAMLEADER', 'LEADER'].includes(String(u.role || '').toUpperCase()) ? '팀장' : '일반'}
@@ -2549,11 +2549,11 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                       </td>
                       <td className="p-3">
                         <div className="text-[#16A34A] font-semibold">{calculateCareerDetails(u.join_date) || '-'}</div>
-                        <div className="text-[10px] text-[#64748B]">{u.join_date || ''}</div>
+                        <div className="text-2xs text-[#64748B]">{u.join_date || ''}</div>
                       </td>
                       <td className="p-3">
                         <div className="text-[#2563EB] font-semibold">{calculateCareerDetails(u.career_start_date) || '-'}</div>
-                        <div className="text-[10px] text-[#64748B]">{u.career_start_date || ''}</div>
+                        <div className="text-2xs text-[#64748B]">{u.career_start_date || ''}</div>
                       </td>
                       <td className="p-3 text-[#1F2937] font-medium">{renderCertText(getNdtCertLabels(u))}</td>
                       <td className="p-3 text-[#1F2937] font-medium">{renderCertText(getNationalCertLabels(u))}</td>
@@ -2605,17 +2605,17 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                     <h3 className="text-xs font-bold text-[#1F2937]">
                       {detailUser.name} {(calculateAge(detailUser.birth_date) ?? detailUser.age) ? `(${calculateAge(detailUser.birth_date) ?? detailUser.age}세)` : ''}
                     </h3>
-                    {detailUser.id && <span className="text-[10px] text-[#64748B] font-mono">({detailUser.id})</span>}
+                    {detailUser.id && <span className="text-2xs text-[#64748B] font-mono">({detailUser.id})</span>}
                     {isSelf(detailUser) && (
-                      <span className="text-[10px] bg-[#243B5A] text-white font-bold px-1.5 py-0.2 rounded-full">
+                      <span className="text-2xs bg-[#243B5A] text-white font-bold px-1.5 py-0.2 rounded-full">
                         나
                       </span>
                     )}
                   </div>
-                  <p className="text-[11px] text-[#64748B] font-medium">
+                  <p className="text-2xs text-[#64748B] font-medium">
                     {detailUser.department || '미지정 파트'} · {detailUser.position || '사원'} {detailUser.job_title && detailUser.job_title !== '없음' ? `(${detailUser.job_title}${detailUser.field ? `/${detailUser.field}` : ''})` : ''}
                   </p>
-                  <span className={`inline-flex mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${detailUser.is_suspended ? 'bg-rose-100 text-rose-700' : detailUser.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{detailUser.is_suspended ? '계정 정지' : detailUser.work_status === '휴무' ? '휴무' : '근무중'}</span>
+                  <span className={`inline-flex mt-1 px-2 py-0.5 rounded-full text-2xs font-bold ${detailUser.is_suspended ? 'bg-rose-100 text-rose-700' : detailUser.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{detailUser.is_suspended ? '계정 정지' : detailUser.work_status === '휴무' ? '휴무' : '근무중'}</span>
                 </div>
               </div>
               <button 
@@ -2660,7 +2660,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
 
               {canEditUser(detailUser) && (
                 <div className="rounded-lg border border-[#E2E5E9] p-2.5 space-y-2">
-                  <div className="text-[11px] font-bold text-[#475569]">근무 상태 변경</div>
+                  <div className="text-2xs font-bold text-[#475569]">근무 상태 변경</div>
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" disabled={Boolean(detailUser.is_suspended)} onClick={() => handleQuickStatusChange(detailUser, '근무중')} className={`rounded-lg border px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${detailUser.work_status !== '휴무' ? 'border-emerald-300 bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 근무중</button>
                     <button type="button" disabled={Boolean(detailUser.is_suspended)} onClick={() => handleQuickStatusChange(detailUser, '휴무')} className={`rounded-lg border px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${detailUser.work_status === '휴무' ? 'border-blue-300 bg-blue-50 text-blue-700 ring-1 ring-blue-200' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 휴무</button>
@@ -2671,21 +2671,21 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               {canManageAbsence(detailUser) && (
                 <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-2.5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-bold text-[#243B5A]">휴무 날짜 관리</div>
-                    <div className="text-[10px] text-[#64748B]">여러 날짜 선택 가능</div>
+                    <div className="text-2xs font-bold text-[#243B5A]">휴무 날짜 관리</div>
+                    <div className="text-2xs text-[#64748B]">여러 날짜 선택 가능</div>
                   </div>
                   {detailAbsenceDatesLoading ? (
-                    <div className="text-[11px] text-blue-700">등록된 휴무 날짜를 불러오는 중...</div>
+                    <div className="text-2xs text-blue-700">등록된 휴무 날짜를 불러오는 중...</div>
                   ) : (
                     <MultiDateCalendar key={detailUser.id} userId={String(detailUser.id)} value={detailAbsenceDates} onChange={setDetailAbsenceDates} />
                   )}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-[#64748B]">저장 전까지 변경 내용은 반영되지 않습니다.</span>
+                    <span className="text-2xs text-[#64748B]">저장 전까지 변경 내용은 반영되지 않습니다.</span>
                     <button
                       type="button"
                       onClick={handleSaveDetailAbsenceDates}
                       disabled={detailAbsenceDatesLoading || detailAbsenceDatesSaving || valuesEqualForSave(detailAbsenceDates, detailAbsenceDatesOriginal)}
-                      className="shrink-0 rounded-lg bg-[#243B5A] px-3 py-2 text-[11px] font-bold text-white transition hover:bg-[#1d3049] disabled:cursor-not-allowed disabled:opacity-40"
+                      className="shrink-0 rounded-lg bg-[#243B5A] px-3 py-2 text-2xs font-bold text-white transition hover:bg-[#1d3049] disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {detailAbsenceDatesSaving ? '저장 중...' : '휴무 날짜 저장'}
                     </button>
@@ -2695,14 +2695,14 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-[#F5F6F8] p-2.5 rounded-lg border border-[#E2E5E9]">
-                  <span className="text-[10px] text-[#16A34A] font-bold block mb-0.5">자사 근속</span>
+                  <span className="text-2xs text-[#16A34A] font-bold block mb-0.5">자사 근속</span>
                   <span className="text-xs font-extrabold text-[#1F2937] block">
                     {calculateCareerDetails(detailUser.join_date) || '-'}
                   </span>
                 </div>
 
                 <div className="bg-[#F5F6F8] p-2.5 rounded-lg border border-[#E2E5E9]">
-                  <span className="text-[10px] text-[#2563EB] font-bold block mb-0.5">NDT 경력</span>
+                  <span className="text-2xs text-[#2563EB] font-bold block mb-0.5">NDT 경력</span>
                   <span className="text-xs font-extrabold text-[#1F2937] block">
                     {calculateCareerDetails(detailUser.career_start_date) || '-'}
                   </span>
@@ -2710,9 +2710,9 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               </div>
 
               <div className="bg-[#F5F6F8] p-2.5 rounded-lg space-y-1 border border-[#E2E5E9]">
-                <div className="text-[11px]"><span className="font-bold text-[#64748B]">사내자격(NDT Level):</span> {renderCertText(getNdtCertLabels(detailUser))}</div>
-                <div className="text-[11px]"><span className="font-bold text-[#64748B]">국가 자격:</span> {renderCertText(getNationalCertLabels(detailUser))}</div>
-                <div className="text-[11px]"><span className="font-bold text-[#64748B]">YARD 자격:</span> {renderCertText(getYardCertLabels(detailUser))}</div>
+                <div className="text-2xs"><span className="font-bold text-[#64748B]">사내자격(NDT Level):</span> {renderCertText(getNdtCertLabels(detailUser))}</div>
+                <div className="text-2xs"><span className="font-bold text-[#64748B]">국가 자격:</span> {renderCertText(getNationalCertLabels(detailUser))}</div>
+                <div className="text-2xs"><span className="font-bold text-[#64748B]">YARD 자격:</span> {renderCertText(getYardCertLabels(detailUser))}</div>
               </div>
             </div>
 
@@ -2805,7 +2805,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
 
               {selectedUser && isSelf(selectedUser) && (
                 <div className="rounded-lg border border-[#D7DDE5] bg-[#F8FAFC] p-3 space-y-2">
-                  <div className="text-[11px] font-bold text-[#243B5A]">내 비밀번호 변경</div>
+                  <div className="text-2xs font-bold text-[#243B5A]">내 비밀번호 변경</div>
                   <div className="relative">
                     <input
                       type={showCurrentPassword ? 'text' : 'password'}
@@ -2841,28 +2841,28 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                       <button type="button" onClick={() => setShowConfirmPassword(v => !v)} aria-label={showConfirmPassword ? "비밀번호 숨기기" : "비밀번호 보기"} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-[#64748B] hover:bg-slate-100">{showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                     </div>
                   </div>
-                  <p className="text-[10px] text-[#64748B]">비밀번호를 입력한 뒤 아래 저장 버튼을 눌러주세요.</p>
+                  <p className="text-2xs text-[#64748B]">비밀번호를 입력한 뒤 아래 저장 버튼을 눌러주세요.</p>
                 </div>
               )}
 
               {isAdmin && selectedUser && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="text-[11px] font-bold text-amber-900">로그인 비밀번호 관리</div>
+                    <div className="text-2xs font-bold text-amber-900">로그인 비밀번호 관리</div>
                     <button
                       type="button"
                       onClick={() => void handleIssueTemporaryPassword(selectedUser.id)}
                       disabled={passwordResetLoading}
-                      className="rounded-lg bg-[#243B5A] px-3 py-2 text-[11px] font-semibold text-white disabled:opacity-50"
+                      className="rounded-lg bg-[#243B5A] px-3 py-2 text-2xs font-semibold text-white disabled:opacity-50"
                     >
                       {passwordResetLoading ? '발급 중...' : '임시 비밀번호 재발급'}
                     </button>
                   </div>
-                  <p className="text-[10px] leading-relaxed text-amber-800">재발급하면 기존 비밀번호는 즉시 사용할 수 없으며, 직원은 다음 로그인 후 새 비밀번호를 설정해야 합니다.</p>
+                  <p className="text-2xs leading-relaxed text-amber-800">재발급하면 기존 비밀번호는 즉시 사용할 수 없으며, 직원은 다음 로그인 후 새 비밀번호를 설정해야 합니다.</p>
                   {issuedTempPassword && (
                     <div className="flex items-center gap-2">
                       <input readOnly value={issuedTempPassword} className="min-w-0 flex-1 rounded-lg border border-amber-300 bg-white px-2 py-2 font-mono text-xs text-[#1F2937]" aria-label="발급된 임시 비밀번호" />
-                      <button type="button" onClick={() => { void navigator.clipboard.writeText(issuedTempPassword); showNotice('임시 비밀번호를 복사했습니다.', 'success'); }} className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-2 text-[11px] font-semibold text-amber-900">복사</button>
+                      <button type="button" onClick={() => { void navigator.clipboard.writeText(issuedTempPassword); showNotice('임시 비밀번호를 복사했습니다.', 'success'); }} className="shrink-0 rounded-lg border border-amber-300 bg-white px-3 py-2 text-2xs font-semibold text-amber-900">복사</button>
                     </div>
                   )}
                 </div>
@@ -2870,12 +2870,12 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
 
               {issuedTempPassword && !selectedUser && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2">
-                  <div className="text-[11px] font-bold text-emerald-900">신규 계정 임시 비밀번호</div>
+                  <div className="text-2xs font-bold text-emerald-900">신규 계정 임시 비밀번호</div>
                   <div className="flex items-center gap-2">
                     <input readOnly value={issuedTempPassword} className="min-w-0 flex-1 rounded-lg border border-emerald-300 bg-white px-2 py-2 font-mono text-xs text-[#1F2937]" aria-label="신규 계정 임시 비밀번호" />
-                    <button type="button" onClick={() => { void navigator.clipboard.writeText(issuedTempPassword); showNotice('임시 비밀번호를 복사했습니다.', 'success'); }} className="shrink-0 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-[11px] font-semibold text-emerald-900">복사</button>
+                    <button type="button" onClick={() => { void navigator.clipboard.writeText(issuedTempPassword); showNotice('임시 비밀번호를 복사했습니다.', 'success'); }} className="shrink-0 rounded-lg border border-emerald-300 bg-white px-3 py-2 text-2xs font-semibold text-emerald-900">복사</button>
                   </div>
-                  <p className="text-[10px] text-emerald-800">직원에게 전달해주세요. 최초 로그인 후 본인 비밀번호로 변경해야 합니다.</p>
+                  <p className="text-2xs text-emerald-800">직원에게 전달해주세요. 최초 로그인 후 본인 비밀번호로 변경해야 합니다.</p>
                 </div>
               )}
 
@@ -2898,9 +2898,9 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                       type="file"
                       accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
                       onChange={(e) => handlePhotoChange(e.target.files?.[0] || null)}
-                      className="block w-full text-[11px] text-[#64748B] file:mr-2 file:rounded-lg file:border-0 file:bg-[#243B5A] file:px-2.5 file:py-1.5 file:text-[11px] file:font-semibold file:text-white hover:file:bg-[#1d3049]"
+                      className="block w-full text-2xs text-[#64748B] file:mr-2 file:rounded-lg file:border-0 file:bg-[#243B5A] file:px-2.5 file:py-1.5 file:text-2xs file:font-semibold file:text-white hover:file:bg-[#1d3049]"
                     />
-                    <p className="mt-1 text-[10px] text-[#94A3B8]">JPG, PNG, WebP만 등록할 수 있습니다.</p>
+                    <p className="mt-1 text-2xs text-[#94A3B8]">JPG, PNG, WebP만 등록할 수 있습니다.</p>
                   </div>
                 </div>
               </div>
@@ -2928,7 +2928,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                   <button type="button" disabled={Boolean(formData.is_suspended)} onClick={() => setFormData(prev => ({ ...prev, work_status: '근무중' }))} className={`rounded-lg border px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${formData.work_status === '근무중' ? 'border-emerald-300 bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 근무중</button>
                   <button type="button" disabled={Boolean(formData.is_suspended)} onClick={() => setFormData(prev => ({ ...prev, work_status: '휴무' }))} className={`rounded-lg border px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${formData.work_status === '휴무' ? 'border-blue-300 bg-blue-50 text-blue-700 ring-1 ring-blue-200' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 휴무</button>
                 </div>
-                <p className="mt-1 text-[10px] text-[#64748B]">별도 상태가 등록되지 않은 구성원은 근무중으로 표시됩니다.</p>
+                <p className="mt-1 text-2xs text-[#64748B]">별도 상태가 등록되지 않은 구성원은 근무중으로 표시됩니다.</p>
                 {isAdmin && (
                   <label className={`mt-2 flex cursor-pointer items-center gap-2.5 rounded-lg border p-3 transition ${
                     formData.is_suspended
@@ -2943,17 +2943,17 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                     />
                     <span className="min-w-0 flex-1">
                       <span className={`block text-xs font-bold ${formData.is_suspended ? 'text-rose-700' : 'text-[#243B5A]'}`}>계정 정지</span>
-                      <span className="mt-0.5 block text-[10px] text-[#64748B]">체크하면 해당 구성원은 로그인할 수 없습니다. 추후 체크 해제하여 다시 활성화할 수 있습니다.</span>
+                      <span className="mt-0.5 block text-2xs text-[#64748B]">체크하면 해당 구성원은 로그인할 수 없습니다. 추후 체크 해제하여 다시 활성화할 수 있습니다.</span>
                     </span>
-                    {formData.is_suspended && <span className="shrink-0 rounded-full bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-700">정지됨</span>}
+                    {formData.is_suspended && <span className="shrink-0 rounded-full bg-rose-100 px-2 py-1 text-2xs font-bold text-rose-700">정지됨</span>}
                   </label>
                 )}
                 <div className="mt-2 rounded-lg border border-blue-100 bg-blue-50/60 p-2.5 space-y-2">
-                  <div className="text-[11px] font-bold text-blue-800">날짜별 휴무 (여러 날짜 선택 가능)</div>
+                  <div className="text-2xs font-bold text-blue-800">날짜별 휴무 (여러 날짜 선택 가능)</div>
                   {formData.is_suspended
-                    ? <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-3 text-[11px] font-semibold text-rose-700">계정 정지 상태에서는 근무 상태와 날짜별 휴무를 변경할 수 없습니다.</div>
-                    : absenceDatesLoading ? <div className="text-[11px] text-blue-700">등록된 휴무 날짜를 불러오는 중...</div> : <MultiDateCalendar key={formData.inputId} userId={formData.inputId.trim() && users.some(user => String(user.id) === formData.inputId.trim()) ? formData.inputId.trim() : undefined} value={formData.absence_dates} onChange={(dates) => setFormData(prev => ({ ...prev, absence_dates: dates }))} />}
-                  {!formData.is_suspended && <p className="text-[10px] text-blue-700">근무 상태가 ‘근무중’이어도 특정 날짜만 휴무로 등록할 수 있습니다. 선택한 날짜는 업무현황에서 해당 날짜의 휴무자로 처리됩니다.</p>}
+                    ? <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-3 text-2xs font-semibold text-rose-700">계정 정지 상태에서는 근무 상태와 날짜별 휴무를 변경할 수 없습니다.</div>
+                    : absenceDatesLoading ? <div className="text-2xs text-blue-700">등록된 휴무 날짜를 불러오는 중...</div> : <MultiDateCalendar key={formData.inputId} userId={formData.inputId.trim() && users.some(user => String(user.id) === formData.inputId.trim()) ? formData.inputId.trim() : undefined} value={formData.absence_dates} onChange={(dates) => setFormData(prev => ({ ...prev, absence_dates: dates }))} />}
+                  {!formData.is_suspended && <p className="text-2xs text-blue-700">근무 상태가 ‘근무중’이어도 특정 날짜만 휴무로 등록할 수 있습니다. 선택한 날짜는 업무현황에서 해당 날짜의 휴무자로 처리됩니다.</p>}
                 </div>
               </div>
 
@@ -3047,9 +3047,9 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               </div>
 
               <details className="rounded-xl border border-[#E2E5E9] p-3" open={false}>
-                <summary className="cursor-pointer font-bold text-[#243B5A] flex items-center justify-between">국가 자격 <span className="text-[10px] text-[#64748B] font-normal">{formData.national_cert_details.length}개 · 눌러서 펼치기</span></summary>
+                <summary className="cursor-pointer font-bold text-[#243B5A] flex items-center justify-between">국가 자격 <span className="text-2xs text-[#64748B] font-normal">{formData.national_cert_details.length}개 · 눌러서 펼치기</span></summary>
                 <div className="pt-3 space-y-2.5">
-                  <div className="text-[10px] text-[#64748B]">종목은 직접 입력하고, 종류는 메뉴에서 선택합니다.</div>
+                  <div className="text-2xs text-[#64748B]">종목은 직접 입력하고, 종류는 메뉴에서 선택합니다.</div>
                   {formData.national_cert_details.map((cert, index) => (
                     <details key={`national-${index}`} className="rounded-lg border border-[#E2E5E9] p-2">
                       <summary className="cursor-pointer font-semibold text-[#1F2937]">국가 자격 {index + 1}: {cert.method || '종목 미입력'} · {cert.kind || '종류 선택'}</summary>
@@ -3067,16 +3067,16 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               </details>
 
               <details className="rounded-xl border border-[#E2E5E9] p-3">
-                <summary className="cursor-pointer font-bold text-[#243B5A] flex items-center justify-between">YARD 자격 <span className="text-[10px] text-[#64748B] font-normal">{formData.yard_cert_details.length}개 · 눌러서 펼치기</span></summary>
+                <summary className="cursor-pointer font-bold text-[#243B5A] flex items-center justify-between">YARD 자격 <span className="text-2xs text-[#64748B] font-normal">{formData.yard_cert_details.length}개 · 눌러서 펼치기</span></summary>
                 <div className="pt-3 space-y-2.5">
-                  <div className="text-[10px] text-[#64748B]">각 교육별로 교육일과 보수일을 따로 관리합니다. 보수일은 교육일 기준 2년 주기로 자동 계산됩니다.</div>
+                  <div className="text-2xs text-[#64748B]">각 교육별로 교육일과 보수일을 따로 관리합니다. 보수일은 교육일 기준 2년 주기로 자동 계산됩니다.</div>
                   {formData.yard_cert_details.map((yard, index) => (
                     <details key={`yard-${index}`} className="rounded-lg border border-[#E2E5E9] p-2">
                       <summary className="cursor-pointer font-semibold text-[#1F2937]">{yard.name || `YARD 교육 ${index + 1}`} · {yard.education_date || '교육일 미입력'}</summary>
                       <div className="pt-2 space-y-2">
-                        <label className="block text-[10px] font-bold text-[#64748B]">교육명</label>
+                        <label className="block text-2xs font-bold text-[#64748B]">교육명</label>
                         <input value={yard.name} placeholder="교육명 입력" onChange={(e) => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, name: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs" />
-                        <label className="block text-[10px] font-bold text-[#64748B]">교육일</label>
+                        <label className="block text-2xs font-bold text-[#64748B]">교육일</label>
                         <CalendarDatePicker soft value={yard.education_date} onChange={(date) => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, education_date: date, renewal_dates: Array.from({ length: item.renewal_count }, (_, j) => addYearsToDate(date, 2 * (j + 1))) } : item) }))} />
                         <details className="rounded-lg border border-[#E2E5E9] p-2">
                           <summary className="cursor-pointer font-semibold">보수교육 횟수 선택 (현재 {yard.renewal_count}회)</summary>
@@ -3084,7 +3084,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                         </details>
                         {yard.renewal_dates.map((date, renewalIndex) => (
   <div key={`yard-${index}-renewal-${renewalIndex}`} className="space-y-1">
-    <label className="block text-[10px] text-[#64748B]">보수교육일 {renewalIndex + 1}회</label>
+    <label className="block text-2xs text-[#64748B]">보수교육일 {renewalIndex + 1}회</label>
     <CalendarDatePicker soft value={date} onChange={(nextDate) => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.map((item, i) => i === index ? { ...item, renewal_dates: item.renewal_dates.map((d, j) => j === renewalIndex ? nextDate : d) } : item) }))} />
   </div>
 ))}
@@ -3105,7 +3105,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
     }}
     className="h-4 w-4 rounded border-[#E2E5E9] text-[#243B5A] focus:ring-[#243B5A]"
   />
-  <span className="text-[11px] font-bold text-[#243B5A]">보수교육 대상 (체크 해제 시 갱신 대상에서 제외)</span>
+  <span className="text-2xs font-bold text-[#243B5A]">보수교육 대상 (체크 해제 시 갱신 대상에서 제외)</span>
 </label>
 
 <button type="button" onClick={() => setFormData(prev => ({ ...prev, yard_cert_details: prev.yard_cert_details.filter((_, i) => i !== index) }))} className="text-left text-red-600 font-semibold">이 YARD 교육 삭제</button>
@@ -3117,9 +3117,9 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               </details>
 
               <details className="rounded-xl border border-[#E2E5E9] p-3">
-                <summary className="cursor-pointer font-bold text-[#243B5A] flex items-center justify-between">사내자격 (NDT Level) <span className="text-[10px] text-[#64748B] font-normal">{formData.ndt_certificates.length}개 · 눌러서 펼치기</span></summary>
+                <summary className="cursor-pointer font-bold text-[#243B5A] flex items-center justify-between">사내자격 (NDT Level) <span className="text-2xs text-[#64748B] font-normal">{formData.ndt_certificates.length}개 · 눌러서 펼치기</span></summary>
                 <div className="pt-3 space-y-2.5">
-                  <div className="text-[10px] text-[#64748B]">종목은 드롭다운에서 선택합니다. 발행일 기준 5년 후 유효기간이 자동 입력되며, 자격별 유효일을 확인할 수 있습니다.</div>
+                  <div className="text-2xs text-[#64748B]">종목은 드롭다운에서 선택합니다. 발행일 기준 5년 후 유효기간이 자동 입력되며, 자격별 유효일을 확인할 수 있습니다.</div>
                   {formData.ndt_certificates.map((cert, index) => {
                     const isLt = isLtCertificateSubject(cert.subject);
                     const selectedLtSubjects = isLt ? getLtSubjects(cert.subject) : [];
@@ -3135,11 +3135,11 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                     <details key={`ndt-${index}`} className="rounded-lg border border-[#E2E5E9] p-2">
                       <summary className="cursor-pointer font-semibold">{isLt ? `LT ${cert.level || 'Level 선택'} (${selectedLtSubjects.map(value => LT_SUBJECTS.find(item => item.value === value)?.label || value).join(', ') || '서브종목 미선택'})` : `${cert.subject || '종목 미선택'} · ${cert.level || 'Level 선택'}`} · 유효일 {cert.expiry_date || '미입력'}</summary>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
-                        <div><label className="block text-[10px] text-[#64748B] mb-1">발행형태</label><StyledDropdown value={cert.issuer} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, issuer: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="사내">사내</option><option value="ASNT/ISO">ASNT/ISO</option></StyledDropdown></div>
-                        {isLt ? <div className="sm:col-span-2 rounded-lg bg-[#F8FAFC] border border-[#E2E5E9] p-2"><div className="text-[10px] font-bold text-[#64748B] mb-2">LT 서브종목 선택 (복수 선택 가능)</div><div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{LT_SUBJECTS.map(item => <label key={item.value} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={selectedLtSubjects.includes(item.value)} onChange={(e) => { const next = e.target.checked ? [...selectedLtSubjects, item.value] : selectedLtSubjects.filter(value => value !== item.value); updateLt(next); }} />{item.label}</label>)}</div></div> : <div><label className="block text-[10px] text-[#64748B] mb-1">종목</label><StyledDropdown value={cert.subject} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, subject: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="">종목 선택</option>{Array.from(new Set([...ndtSubjectOptions.filter(subject => !isLtCertificateSubject(subject)), ...(cert.subject && !ndtSubjectOptions.includes(cert.subject) ? [cert.subject] : [])])).map(subject => <option key={subject} value={subject}>{subject}</option>)}</StyledDropdown></div>}
-                        <div><label className="block text-[10px] text-[#64748B] mb-1">종류</label><StyledDropdown value={cert.level} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, level: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="Level I">Level I</option><option value="Level II">Level II</option><option value="Level III">Level III</option></StyledDropdown></div>
-                        <div><label className="block text-[10px] text-[#64748B] mb-1">발행일</label><CalendarDatePicker soft value={cert.issue_date} onChange={(date) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, issue_date: date, expiry_date: addYearsToDate(date, 5) } : item) }))} /></div>
-                        <div><label className="block text-[10px] text-[#64748B] mb-1">유효일 (발행일 + 5년)</label><CalendarDatePicker soft value={cert.expiry_date} onChange={(date) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, expiry_date: date } : item) }))} /></div>
+                        <div><label className="block text-2xs text-[#64748B] mb-1">발행형태</label><StyledDropdown value={cert.issuer} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, issuer: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="사내">사내</option><option value="ASNT/ISO">ASNT/ISO</option></StyledDropdown></div>
+                        {isLt ? <div className="sm:col-span-2 rounded-lg bg-[#F8FAFC] border border-[#E2E5E9] p-2"><div className="text-2xs font-bold text-[#64748B] mb-2">LT 서브종목 선택 (복수 선택 가능)</div><div className="grid grid-cols-1 sm:grid-cols-3 gap-2">{LT_SUBJECTS.map(item => <label key={item.value} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={selectedLtSubjects.includes(item.value)} onChange={(e) => { const next = e.target.checked ? [...selectedLtSubjects, item.value] : selectedLtSubjects.filter(value => value !== item.value); updateLt(next); }} />{item.label}</label>)}</div></div> : <div><label className="block text-2xs text-[#64748B] mb-1">종목</label><StyledDropdown value={cert.subject} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, subject: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="">종목 선택</option>{Array.from(new Set([...ndtSubjectOptions.filter(subject => !isLtCertificateSubject(subject)), ...(cert.subject && !ndtSubjectOptions.includes(cert.subject) ? [cert.subject] : [])])).map(subject => <option key={subject} value={subject}>{subject}</option>)}</StyledDropdown></div>}
+                        <div><label className="block text-2xs text-[#64748B] mb-1">종류</label><StyledDropdown value={cert.level} onChange={(e) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, level: e.target.value } : item) }))} className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs"><option value="Level I">Level I</option><option value="Level II">Level II</option><option value="Level III">Level III</option></StyledDropdown></div>
+                        <div><label className="block text-2xs text-[#64748B] mb-1">발행일</label><CalendarDatePicker soft value={cert.issue_date} onChange={(date) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, issue_date: date, expiry_date: addYearsToDate(date, 5) } : item) }))} /></div>
+                        <div><label className="block text-2xs text-[#64748B] mb-1">유효일 (발행일 + 5년)</label><CalendarDatePicker soft value={cert.expiry_date} onChange={(date) => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.map((item, i) => i === index ? { ...item, expiry_date: date } : item) }))} /></div>
                         <button type="button" onClick={() => setFormData(prev => ({ ...prev, ndt_certificates: prev.ndt_certificates.filter((_, i) => i !== index) }))} className="text-left text-red-600 font-semibold">이 NDT 자격 삭제</button>
                       </div>
                     </details>
@@ -3229,7 +3229,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
             <div className="flex items-center justify-between border-b border-[#E2E5E9] px-4 py-3">
               <div>
                 <h3 className="text-sm font-extrabold text-[#1F2937]">파트 추가 / 수정 / 삭제</h3>
-                <p className="mt-1 text-[11px] text-[#64748B]">파트명을 관리합니다. 수정·삭제는 해당 파트 소속 직원에게 반영됩니다.</p>
+                <p className="mt-1 text-2xs text-[#64748B]">파트명을 관리합니다. 수정·삭제는 해당 파트 소속 직원에게 반영됩니다.</p>
               </div>
               <button type="button" onClick={() => setPartManagerOpen(false)} aria-label="파트 설정 닫기" className="rounded-md p-1.5 text-[#64748B] hover:bg-[#F5F6F8]"><X className="h-4 w-4" /></button>
             </div>
@@ -3260,18 +3260,18 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                   <button type="submit" className="rounded-lg bg-[#243B5A] px-4 py-2 text-xs font-bold text-white hover:bg-[#1D3049]">추가</button>
                 </form>
                 <div className="mt-2">
-                  <label className="mb-1 block text-[10px] font-semibold text-[#475569]">초기 배정 직원 <span className="font-normal text-[#94A3B8]">(선택사항, 쉼표로 구분)</span></label>
+                  <label className="mb-1 block text-2xs font-semibold text-[#475569]">초기 배정 직원 <span className="font-normal text-[#94A3B8]">(선택사항, 쉼표로 구분)</span></label>
                   <input value={newPartMembers} onChange={(e) => setNewPartMembers(e.target.value)} placeholder="예: 홍길동, 김철수 (입력하지 않아도 됩니다)" aria-label="초기 배정 직원 이름" className="w-full rounded-lg border border-[#D7DDE5] bg-white px-3 py-2 text-xs outline-none focus:border-[#243B5A] focus:ring-2 focus:ring-[#243B5A]/10" />
                 </div>
-                <p className="mt-2 text-[10px] text-[#64748B]">직원은 파트 생성 시 배정하거나 나중에 구성원 정보 수정에서 배정할 수 있습니다.</p>
+                <p className="mt-2 text-2xs text-[#64748B]">직원은 파트 생성 시 배정하거나 나중에 구성원 정보 수정에서 배정할 수 있습니다.</p>
               </div>
               <div className="max-h-[45vh] space-y-2 overflow-y-auto">
                 {availableSubCategories.filter(part => part !== '미지정 파트').map(part => (
                   <div key={part} className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-3 py-2.5">
-                    <div className="min-w-0"><div className="text-xs font-bold text-[#243B5A]">{part}</div><div className="mt-0.5 text-[10px] text-[#64748B]">{users.filter(user => (user.department || '') === part).length}명 소속</div></div>
+                    <div className="min-w-0"><div className="text-xs font-bold text-[#243B5A]">{part}</div><div className="mt-0.5 text-2xs text-[#64748B]">{users.filter(user => (user.department || '') === part).length}명 소속</div></div>
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <button type="button" onClick={() => { setPartEditTarget(part); setPartEditName(part); }} className="rounded-md border border-[#D7DDE5] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#243B5A] hover:bg-slate-100">수정</button>
-                      <button type="button" onClick={() => setPartDeleteTarget(part)} className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-100">삭제</button>
+                      <button type="button" onClick={() => { setPartEditTarget(part); setPartEditName(part); }} className="rounded-md border border-[#D7DDE5] bg-white px-2.5 py-1 text-2xs font-semibold text-[#243B5A] hover:bg-slate-100">수정</button>
+                      <button type="button" onClick={() => setPartDeleteTarget(part)} className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-2xs font-semibold text-rose-600 hover:bg-rose-100">삭제</button>
                     </div>
                   </div>
                 ))}
@@ -3319,7 +3319,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         <TopLayer><div className="fixed inset-0 z-[140] flex items-center justify-center bg-slate-900/40 p-3 backdrop-blur-xs sm:p-4" onClick={() => setPartDeleteTarget(null)}>
           <div role="dialog" aria-modal="true" aria-label="파트 삭제 확인" className="w-full max-w-sm overflow-hidden rounded-xl border border-rose-200 bg-white shadow-[0_12px_32px_rgba(15,23,42,0.18)]" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between bg-[#243B5A] px-3.5 py-2.5"><span className="text-xs font-bold tracking-wide text-white">현장관리 알림</span><button type="button" onClick={() => setPartDeleteTarget(null)} aria-label="닫기" className="rounded-md px-1.5 text-lg leading-none text-white/80 hover:bg-white/10">×</button></div>
-            <div className="flex items-start gap-3 px-4 py-4"><div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-[11px] font-extrabold text-white">!</div><div><h3 className="text-sm font-bold text-[#1F2937]">파트 삭제 확인</h3><p className="mt-1 text-xs leading-5 text-[#475569]">'{partDeleteTarget}' 파트를 삭제하시겠습니까?<br />소속 직원은 '미지정 파트'로 변경됩니다.</p></div></div>
+            <div className="flex items-start gap-3 px-4 py-4"><div className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-600 text-2xs font-extrabold text-white">!</div><div><h3 className="text-sm font-bold text-[#1F2937]">파트 삭제 확인</h3><p className="mt-1 text-xs leading-5 text-[#475569]">'{partDeleteTarget}' 파트를 삭제하시겠습니까?<br />소속 직원은 '미지정 파트'로 변경됩니다.</p></div></div>
             <div className="flex justify-end gap-2 border-t border-[#E2E5E9] bg-[#F8FAFC] px-4 py-3"><button type="button" onClick={() => setPartDeleteTarget(null)} className="rounded-lg border border-[#E2E5E9] bg-white px-4 py-2 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8]">취소</button><button type="button" onClick={async () => {
               const part = partDeleteTarget;
               try {
@@ -3413,18 +3413,18 @@ function renderMemberCard(
           <div className="truncate">
             <div className="flex items-center space-x-1.5 flex-wrap">
               <span className="font-bold text-xs text-[#1F2937] group-hover:text-[#243B5A] transition-colors">{member.name}</span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${member.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{member.work_status === '휴무' ? '휴무' : '근무중'}</span>
-              {age && <span className="text-[10px] text-[#243B5A] font-bold">({age}세)</span>}
+              <span className={`px-1.5 py-0.5 rounded-full text-2xs font-bold ${member.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{member.work_status === '휴무' ? '휴무' : '근무중'}</span>
+              {age && <span className="text-2xs text-[#243B5A] font-bold">({age}세)</span>}
               {isSelf(member) && (
-                <span className="text-[9px] bg-[#243B5A] text-white font-bold px-1">
+                <span className="text-2xs bg-[#243B5A] text-white font-bold px-1">
                   나
                 </span>
               )}
             </div>
-            <div className="text-[10px] text-[#64748B] flex items-center gap-1 pt-0.5">
+            <div className="text-2xs text-[#64748B] flex items-center gap-1 pt-0.5">
               <span>{member.position || '사원'}</span>
               {member.job_title && member.job_title !== '없음' && (
-                <span className={`px-1.5 py-0.2 rounded text-[9px] font-bold ${
+                <span className={`px-1.5 py-0.2 rounded text-2xs font-bold ${
                   isLeader ? 'bg-[#243B5A] text-white' : 'bg-sky-50 text-sky-700 border border-sky-200'
                 }`}>
                   {member.job_title}{member.field ? `/${member.field}` : ''}
@@ -3456,7 +3456,7 @@ function renderMemberCard(
         </div>
       </div>
 
-      <div className="pt-1.5 border-t border-[#E2E5E9] text-[10px] space-y-1">
+      <div className="pt-1.5 border-t border-[#E2E5E9] text-2xs space-y-1">
         <div className="flex items-center justify-between text-[#64748B]">
           {member.phone ? (
             <button
@@ -3483,7 +3483,7 @@ function renderMemberCard(
           </div>
         </div>
       </div>
-      <div className="pt-1 border-t border-[#E2E5E9] text-[9px] text-[#64748B] space-y-0.5">
+      <div className="pt-1 border-t border-[#E2E5E9] text-2xs text-[#64748B] space-y-0.5">
         <div><span className="font-bold">사내자격(NDT Level):</span> <span className="text-[#1F2937]">{renderCertText(getNdtCertLabels(member))}</span></div>
         <div><span className="font-bold">국가 자격:</span> <span className="text-[#1F2937]">{renderCertText(getNationalCertLabels(member))}</span></div>
         <div><span className="font-bold">YARD 자격:</span> <span className="text-[#1F2937]">{renderCertText(getYardCertLabels(member))}</span></div>

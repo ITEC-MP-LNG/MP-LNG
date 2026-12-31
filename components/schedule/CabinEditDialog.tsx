@@ -108,11 +108,11 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
                     <input value={row.text} disabled={busy} maxLength={200} onChange={(e) => jobRow(i, { text: e.target.value })} aria-label={`업무 ${i + 1} 내용`} placeholder="업무 내용" className={`${input} flex-1`} />
                     <button type="button" disabled={busy} aria-label={`업무 ${i + 1} 삭제`} onClick={() => setRows(rowsOf(ship).filter((_, index) => index !== i))} className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-rose-700 hover:bg-rose-50"><X className="h-4 w-4" /></button>
                   </div>
-                  {row.orig && lastDayOf(ship, row.orig) > day && <p className="pl-[70px] pt-0.5 text-[10px] text-[#64748B]">{lastDayOf(ship, row.orig)}일까지 이어지는 업무</p>}
+                  {row.orig && lastDayOf(ship, row.orig) > day && <p className="pl-[70px] pt-0.5 text-2xs text-[#64748B]">{lastDayOf(ship, row.orig)}일까지 이어지는 업무</p>}
                 </div>
               ))}
               <button type="button" disabled={busy} onClick={() => setRows([...rowsOf(ship), { tank: '', text: '' }])} className="min-h-11 w-full rounded-lg border border-dashed border-[#94A3B8] bg-white text-xs font-semibold text-[#243B5A]">+ 업무 추가</button>
-              {(jobs.length > 0 || until > day) && <label className="block space-y-1 text-[11px] font-bold text-[#64748B]">바꾼 업무 내용을 적용할 날짜
+              {(jobs.length > 0 || until > day) && <label className="block space-y-1 text-2xs font-bold text-[#64748B]">바꾼 업무 내용을 적용할 날짜
                 <AppSelect ariaLabel="업무 내용 적용 날짜" className="min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold text-[#1F2937]" value={String(until)} onChange={(v) => setUntil(Number(v))}
                   options={Array.from({ length: daysInMonth(month) - day + 1 }, (_, i) => day + i).map((d) => ({ value: String(d), label: d === day ? `${day}일 하루만` : `${day}일 ~ ${d}일${d === processEnd ? ' (업무 끝까지)' : ''}` }))} />
               </label>}

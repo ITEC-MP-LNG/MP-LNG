@@ -431,7 +431,7 @@ function ChipPicker({
     <div className="space-y-1.5">
       {editable && (
         <div className="flex justify-end">
-          <button type="button" onClick={() => setEditing(v => !v)} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${editing ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
+          <button type="button" onClick={() => setEditing(v => !v)} className={`rounded-md px-2 py-0.5 text-2xs font-bold ${editing ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
             {editing ? '편집 완료' : '칩 편집'}
           </button>
         </div>
@@ -458,7 +458,7 @@ function ChipPicker({
             </button>
           );
         })}
-        {options.length === 0 && !editing && <span className="px-1 text-[11px] text-[#94A3B8]">등록된 칩이 없습니다.</span>}
+        {options.length === 0 && !editing && <span className="px-1 text-2xs text-[#94A3B8]">등록된 칩이 없습니다.</span>}
         {!alwaysShowInput && !editing && (
           <button
             type="button"
@@ -635,7 +635,7 @@ function CalendarDatePicker({
 
   return (
     <div ref={rootRef} className="relative w-full min-w-0 space-y-1">
-      {label && <label className="block text-[11px] font-semibold text-[#1F2937]">{label}</label>}
+      {label && <label className="block text-2xs font-semibold text-[#1F2937]">{label}</label>}
       <div className="flex min-w-0 items-center gap-1">
         <input
           type="text"
@@ -699,7 +699,7 @@ function CalendarDatePicker({
               <button type="button" onClick={() => moveMonth(1)} aria-label="다음 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronRight className="h-4 w-4" /></button>
             </div>
             <div className="grid grid-cols-7 gap-1 text-center">
-              {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => <div key={day} className={`py-1 text-[11px] font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{day}</div>)}
+              {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => <div key={day} className={`py-1 text-2xs font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{day}</div>)}
               {Array.from({ length: firstDay }, (_, index) => <div key={`empty-${index}`} />)}
               {Array.from({ length: daysInMonth }, (_, index) => {
                 const day = index + 1;
@@ -743,7 +743,7 @@ function MonthOnlyPicker({ value, onChange }: { value: string; onChange: (value:
     return () => document.removeEventListener('keydown', close);
   }, [open]);
   return <>
-    <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} className="flex items-center gap-1 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-2 py-1.5 text-[11px] font-semibold whitespace-nowrap text-[#243B5A] hover:border-[#243B5A]">
+    <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} className="flex items-center gap-1 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-2 py-1.5 text-2xs font-semibold whitespace-nowrap text-[#243B5A] hover:border-[#243B5A]">
       <CalendarIcon className="h-3 w-3 shrink-0" />{value.replace('-', '년 ')}월
     </button>
     {open && <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/25 p-4" onClick={() => setOpen(false)}>
@@ -985,7 +985,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     const consentCount = participants.length - missingNames.length;
 
     return (
-      <div className="mt-1 whitespace-normal break-words text-[9px] leading-4 text-amber-700">
+      <div className="mt-1 whitespace-normal break-words text-2xs leading-4 text-amber-700">
         <div className="font-bold">상태변경 동의 현황 : {consentCount}명 / {participants.length}명</div>
         <div>미동의자 : {missingNames.length ? missingNames.join(', ') : '없음'}</div>
       </div>
@@ -1321,7 +1321,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
   const renderTaskNewBadge = useCallback((task: Task) => {
     if (!isTaskNew(task)) return null;
-    return <span className="text-[10px] font-extrabold text-red-600 ml-1">N</span>;
+    return <span className="text-2xs font-extrabold text-red-600 ml-1">N</span>;
   }, [isTaskNew]);
 
   // 현재 불러온 업무의 가장 이른 날짜 (더 불러오기를 누르면 앞당겨짐)
@@ -2237,7 +2237,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         type="button"
         onClick={(e) => handleNextStatus(e, task)}
         title="클릭 시 상태 및 비고란 변경 모달 호출"
-        className={`px-1.5 py-0.5 rounded-full border text-[9px] font-bold flex items-center gap-0.5 transition-all shrink-0 ${config.bg}`}
+        className={`px-3 md:px-1.5 py-0.5 rounded-full border text-2xs font-bold flex items-center gap-1 transition-all shrink-0 ${config.bg}`}
       >
         <Icon className="h-2.5 w-2.5" />
         <span>{config.label}</span>
@@ -3475,7 +3475,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                     className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] hover:bg-[#F5F6F8]"
                   >
                     <Bell className="h-4 w-4" />
-                    {pendingCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-red-600 px-1 text-center text-[10px] font-bold leading-4 text-white">{pendingCount}</span>}
+                    {pendingCount > 0 && <span className="absolute -right-1 -top-1 min-w-[16px] rounded-full bg-red-600 px-1 text-center text-2xs font-bold leading-4 text-white">{pendingCount}</span>}
                   </button>
                 );
               })()}
@@ -3556,18 +3556,18 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             <ChevronDown className="h-4 w-4 shrink-0 text-[#64748B] transition-transform group-open:rotate-180" />
           </summary>
           <div className="space-y-2 border-t border-[#E2E5E9] px-3 py-2.5">
-            <div className="text-[11px] text-[#475569]">
+            <div className="text-2xs text-[#475569]">
               근무중 {workingUsers.length}명 (Cabin 주간 {cabinDayWorkers.length} · Cabin 야간 {cabinNightWorkers.length} · 공정 {processWorkers.length})
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-1 text-[11px] text-[#64748B]">
+              <div className="flex min-w-0 flex-wrap items-center gap-1 text-2xs text-[#64748B]">
                 <span className="font-semibold text-[#1F2937]">휴무자:</span>
                 {offUsers.length > 0 ? <span className="font-medium text-blue-700">{offUsers.map(u => u.name).join(', ')}</span> : <span>없음</span>}
               </div>
               <button
                 type="button"
                 onClick={() => { setOffUserViewMode('TODAY_TOMORROW'); setOffUserSelectedDate(todayForUserStatus); setIsOffUserModalOpen(true); }}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#243B5A] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#243B5A] transition-colors hover:bg-[#F5F6F8]"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#243B5A] bg-white px-2.5 py-1.5 text-2xs font-bold text-[#243B5A] transition-colors hover:bg-[#F5F6F8]"
               >
                 <CalendarIcon className="h-3.5 w-3.5" /> 휴무자 조회
               </button>
@@ -3617,14 +3617,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 <div className="flex items-center justify-between gap-3 border-b border-[#E2E5E9] bg-[#F8FAFC] px-4 py-3">
                   <div>
                     <h3 className="text-sm font-bold text-[#243B5A]">휴무자 조회</h3>
-                    <p className="mt-0.5 text-[11px] text-[#64748B]">날짜별로 휴무 등록된 인원을 확인합니다.</p>
+                    <p className="mt-0.5 text-2xs text-[#64748B]">날짜별로 휴무 등록된 인원을 확인합니다.</p>
                   </div>
                   <button type="button" onClick={() => setIsOffUserModalOpen(false)} className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#E2E8F0]" aria-label="휴무자 조회 닫기"><X className="h-4 w-4" /></button>
                 </div>
                 <div className="space-y-3 overflow-y-auto p-4">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="min-w-0 space-y-1">
-                      <label className="block text-[11px] font-semibold text-[#1F2937]">조회 범위</label>
+                      <label className="block text-2xs font-semibold text-[#1F2937]">조회 범위</label>
                       <AppStyledSelect
                         ariaLabel="휴무자 조회 범위 선택"
                         value={offUserViewMode}
@@ -3685,7 +3685,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                           <div className="min-w-0">
                             <div className="text-xs font-bold text-[#243B5A]">{dateLabel} · {formatKoreanDate(date)}</div>
                           </div>
-                          <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700">{people.length}명</span>
+                          <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-2xs font-bold text-blue-700">{people.length}명</span>
                         </div>
                         <div className="p-3">
                           {people.length > 0 ? (
@@ -3754,12 +3754,12 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
 
 
         {((taskTab === 'DAILY' && dailySubTab === 'HISTORY') || (taskTab === 'CABIN' && cabinStatusSubTab === 'HISTORY')) && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#64748B]">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-2xs text-[#64748B]">
             <span className="min-w-0">
               <span className="font-semibold text-[#243B5A]">{tasksLoadedFrom}</span> 이후 이력을 불러왔습니다.
-              {isAdmin && taskTab === 'DAILY' && <span className="block text-[10px] text-[#94A3B8]">Excel은 불러온 범위만 내려받습니다.</span>}
+              {isAdmin && taskTab === 'DAILY' && <span className="block text-2xs text-[#94A3B8]">Excel은 불러온 범위만 내려받습니다.</span>}
             </span>
-            <button type="button" onClick={() => loadMoreHistory(30)} disabled={isLoadingOlderTasks} className="shrink-0 rounded-lg border border-[#243B5A] bg-white px-3 py-1.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
+            <button type="button" onClick={() => loadMoreHistory(30)} disabled={isLoadingOlderTasks} className="shrink-0 rounded-lg border border-[#243B5A] bg-white px-3 py-1.5 text-2xs font-bold text-[#243B5A] hover:bg-[#F5F6F8] disabled:opacity-50">
               {isLoadingOlderTasks ? '불러오는 중...' : '30일 더 불러오기'}
             </button>
           </div>
@@ -3809,12 +3809,12 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           <CabinSchedule date={cabinDate} onDate={setCabinDate} data={cabinMonths[cabinMonthKey]} loading={cabinLoading} error={cabinError} onRefresh={() => loadCabinMonth(cabinMonthKey, true)} ship={cabinSubTab} onCall={handleCallWorker} />
           <div className="flex flex-wrap items-center justify-between gap-1 px-1 pt-1 text-xs font-bold text-[#243B5A]">
             직접 등록한 CABIN 업무
-            {tasks.some((t) => t.status !== 'COMPLETED' && coveredByRoster(t, cabinDate)) && <span className="text-[11px] font-semibold text-[#64748B]">근무표와 겹치는 {tasks.filter((t) => t.status !== 'COMPLETED' && coveredByRoster(t, cabinDate)).length}건은 숨겼습니다.</span>}
+            {tasks.some((t) => t.status !== 'COMPLETED' && coveredByRoster(t, cabinDate)) && <span className="text-2xs font-semibold text-[#64748B]">근무표와 겹치는 {tasks.filter((t) => t.status !== 'COMPLETED' && coveredByRoster(t, cabinDate)).length}건은 숨겼습니다.</span>}
           </div>
         </>}
 
         {(taskTab === 'WEEKLY' || taskTab === 'DAILY' || taskTab === 'CABIN') && isAdmin && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#E2E5E9] bg-white/70 px-3 py-2 text-[11px] text-[#64748B]">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#E2E5E9] bg-white/70 px-3 py-2 text-2xs text-[#64748B]">
             <span>{selectedTaskIds.length > 0 ? `${selectedTaskIds.length}개 선택됨 · 하단 메뉴에서 작업` : '업무를 선택하면 하단에 작업 메뉴가 표시됩니다.'}</span>
             <label className="flex shrink-0 items-center gap-1.5 font-semibold text-[#243B5A]">
               <input type="checkbox" checked={filteredTasks.length > 0 && filteredTasks.every((task) => selectedTaskIds.includes(task.id))} onChange={(e) => handleSelectAllVisible(e.target.checked)} className="accent-[#243B5A]" />
@@ -3827,14 +3827,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           <div className="text-center py-16 text-xs text-[#64748B]">로딩 중...</div>
         ) : taskTab === 'DAILY' && dailySubTab === 'MINE' ? (
           <div className="space-y-2">
-            <p className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#64748B]">
+            <p className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-2xs text-[#64748B]">
               완료한 내 업무를 3일 전까지 볼 수 있고, 비고를 수정할 수 있습니다. 3일이 지난 업무는 목록에서 사라집니다.
             </p>
             {myPastTasks.length === 0 ? (
               <div className="rounded-xl border bg-white py-10 text-center text-xs text-[#64748B]">최근 3일 이내에 완료한 내 업무가 없습니다.</div>
             ) : myPastTasks.map(t => (
               <div key={`mine-${t.id}`} className="rounded-xl border bg-white p-2.5 shadow-2xs">
-                <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">
+                <div className="mb-1 flex flex-wrap items-center gap-1 text-2xs">
                   <span className="font-bold text-[#243B5A]">{t.category || '호선 미지정'}</span>
                   {t.cargo_hold && <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">{t.cargo_hold}</span>}
                   <span className="font-mono text-[#64748B]">{formatToShortDate(t.start_date)}</span>
@@ -3843,7 +3843,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 </div>
                 <div className="break-words text-sm font-bold text-[#1F2937]">{t.title}</div>
                 <div className="mt-2 rounded-lg bg-[#F8FAFC] px-2.5 py-2 text-xs text-[#475569]">
-                  <span className="mb-0.5 block text-[10px] font-bold text-[#94A3B8]">비고{t.remarks_edited_at ? ' (수정됨)' : ''}</span>
+                  <span className="mb-0.5 block text-2xs font-bold text-[#94A3B8]">비고{t.remarks_edited_at ? ' (수정됨)' : ''}</span>
                   <span className="whitespace-pre-line break-words">{t.remarks || '비고 없음'}</span>
                 </div>
                 <button
@@ -3900,7 +3900,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
               <div key={`mobile-${t.id}`} className={`rounded-xl border bg-white p-2.5 shadow-2xs transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'border-[#E2E5E9] hover:border-[#243B5A]'}`} onClick={() => handleOpenTaskDetail(t)}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">
+                    <div className="mb-1 flex flex-wrap items-center gap-1 text-2xs">
                       <span className="font-bold text-[#243B5A]">{t.category || '호선 미지정'}</span>
                       {t.cargo_hold && <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">{t.cargo_hold}</span>}
                       <span className="font-mono text-[#64748B]">{formatToShortDate(t.start_date)}</span>
@@ -3911,18 +3911,18 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   </span>
 )}
                     </div>
-                    <div className="break-words text-sm font-bold text-[#1F2937]">{t.title}{renderTaskNewBadge(t)}{dailySubTab === 'HISTORY' && wasCompletedHistoryRemarksEdited(t) && <span className="ml-1 text-[10px] font-bold text-green-600">비고 수정됨</span>}</div>
+                    <div className="break-words text-sm font-bold text-[#1F2937]">{t.title}{renderTaskNewBadge(t)}{dailySubTab === 'HISTORY' && wasCompletedHistoryRemarksEdited(t) && <span className="ml-1 text-2xs font-bold text-green-600">비고 수정됨</span>}</div>
                   </div>
-                  {isAdmin && <input type="checkbox" checked={selectedTaskIds.includes(t.id)} onClick={(e) => e.stopPropagation()} onChange={(e) => toggleTaskSelection(t.id, e.target.checked)} className="mt-1 accent-[#243B5A]" aria-label="업무 선택" />}
+                  {isAdmin && <label onClick={(e) => e.stopPropagation()} className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"><input type="checkbox" checked={selectedTaskIds.includes(t.id)} onChange={(e) => toggleTaskSelection(t.id, e.target.checked)} className="accent-[#243B5A]" aria-label="업무 선택" /></label>}
                 </div>
                 {t.description && <p className="mt-2 whitespace-pre-wrap break-words text-xs text-[#64748B]">{t.description}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   {renderStatusBadge(t)}
-                  {(t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER') && t.completion_pending_review === true && <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">관리자 확인 대기</span>}
+                  {(t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER') && t.completion_pending_review === true && <span className="rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-2xs font-bold text-amber-800">관리자 확인 대기</span>}
                 </div>
                 {renderTaskConsentSummary(t)}
                 <div className="mt-3 border-t border-slate-100 pt-2" onClick={(e) => e.stopPropagation()}>
-                  <div className="mb-1 text-[10px] font-bold text-[#64748B]">인원 ({t.assigned_names?.length || 0}명)</div>
+                  <div className="mb-1 text-2xs font-bold text-[#64748B]">인원 ({t.assigned_names?.length || 0}명)</div>
                   {t.assigned_names?.length ? (
                     <div className="flex flex-wrap gap-1.5">
                       {t.assigned_names.map((name) => <button key={`${t.id}-mobile-${name}`} type="button" onClick={() => handleCallWorker(name)} className="inline-flex items-center gap-1 rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#243B5A] hover:bg-blue-100 transition-colors"><span>📞</span><span>{name}</span></button>)}
@@ -3939,7 +3939,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           </div>
 
           <div className="hidden md:block w-full rounded-xl border bg-white shadow-2xs overflow-visible">
-            <table className="w-full text-left border-collapse text-[10px] sm:text-[11px] table-fixed">
+            <table className="w-full text-left border-collapse text-2xs sm:text-2xs table-fixed">
               <thead>
                 <tr className="bg-[#243B5A] text-white">
                   {isAdmin && (
@@ -3951,14 +3951,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   <th className="p-1 font-bold text-center w-[14%] relative border-r border-white/20 last:border-r-0">
                     <div className="flex items-center justify-center gap-1 cursor-pointer" onClick={() => setActiveFilterDropdown(activeFilterDropdown === 'vessel' ? null : 'vessel')}>
                       <span className="truncate">호선{tableFilterVessel !== 'ALL' ? `(${tableFilterVessel})` : ''}</span>
-                      <span className="text-[10px] text-blue-200 font-bold">▶</span>
+                      <span className="text-2xs text-blue-200 font-bold">▶</span>
                     </div>
                     {activeFilterDropdown === 'vessel' && (
                       <div className="absolute top-full left-0 z-50 bg-white text-[#1F2937] border shadow-lg rounded-lg p-1.5 mt-1 min-w-[100px] space-y-1">
-                        <div className="font-bold text-[10px] text-[#64748B] border-b pb-1">호선 선택</div>
-                        <button onClick={() => { setTableFilterVessel('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">전체</button>
+                        <div className="font-bold text-2xs text-[#64748B] border-b pb-1">호선 선택</div>
+                        <button onClick={() => { setTableFilterVessel('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">전체</button>
                         {vessels.map(v => (
-                          <button key={v.id} onClick={() => { setTableFilterVessel(v.name); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px] truncate">{v.name}</button>
+                          <button key={v.id} onClick={() => { setTableFilterVessel(v.name); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs truncate">{v.name}</button>
                         ))}
                       </div>
                     )}
@@ -3967,14 +3967,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   <th className="p-1 font-bold text-center w-[10%] relative border-r border-white/20 last:border-r-0">
                     <div className="flex items-center justify-center gap-1 cursor-pointer" onClick={() => setActiveFilterDropdown(activeFilterDropdown === 'cargo' ? null : 'cargo')}>
                       <span className="truncate">화물창{tableFilterCargoHold !== 'ALL' ? `(${tableFilterCargoHold})` : ''}</span>
-                      <span className="text-[10px] text-blue-200 font-bold">▶</span>
+                      <span className="text-2xs text-blue-200 font-bold">▶</span>
                     </div>
                     {activeFilterDropdown === 'cargo' && (
                       <div className="absolute top-full left-0 z-50 bg-white text-[#1F2937] border shadow-lg rounded-lg p-1.5 mt-1 min-w-[100px] space-y-1">
-                        <div className="font-bold text-[10px] text-[#64748B] border-b pb-1">화물창 선택</div>
-                        <button onClick={() => { setTableFilterCargoHold('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">전체</button>
+                        <div className="font-bold text-2xs text-[#64748B] border-b pb-1">화물창 선택</div>
+                        <button onClick={() => { setTableFilterCargoHold('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">전체</button>
                         {Array.from(new Set(tasks.map(t => t.cargo_hold).filter(Boolean))).map(hold => (
-                          <button key={hold} onClick={() => { setTableFilterCargoHold(hold!); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px] truncate">{hold}</button>
+                          <button key={hold} onClick={() => { setTableFilterCargoHold(hold!); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs truncate">{hold}</button>
                         ))}
                       </div>
                     )}
@@ -3987,14 +3987,14 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                       <>
                         <div className="flex items-center justify-center gap-1 cursor-pointer" onClick={() => setActiveFilterDropdown(activeFilterDropdown === 'date' ? null : 'date')}>
                           <span className="truncate">일자{tableFilterDate !== 'ALL' ? `(${formatToShortDate(tableFilterDate)})` : ''}</span>
-                          <span className="text-[10px] text-blue-200 font-bold">▶</span>
+                          <span className="text-2xs text-blue-200 font-bold">▶</span>
                         </div>
                         {activeFilterDropdown === 'date' && (
                           <div className="absolute top-full left-0 z-50 bg-white text-[#1F2937] border shadow-lg rounded-lg p-1.5 mt-1 min-w-[110px] max-h-60 overflow-y-auto space-y-1">
-                            <div className="font-bold text-[10px] text-[#64748B] border-b pb-1">일자 선택</div>
-                            <button onClick={() => { setTableFilterDate('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">전체</button>
+                            <div className="font-bold text-2xs text-[#64748B] border-b pb-1">일자 선택</div>
+                            <button onClick={() => { setTableFilterDate('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">전체</button>
                             {Array.from(new Set(tasks.filter(t => (t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER') && Boolean(t.start_date) && t.start_date >= formatDateToYYYYMMDD(new Date())).map(t => t.start_date).filter((d): d is string => Boolean(d)))).sort((a, b) => b.localeCompare(a)).map(dStr => (
-                              <button key={dStr} onClick={() => { setTableFilterDate(dStr); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px] font-mono">{formatToShortDate(dStr)}</button>
+                              <button key={dStr} onClick={() => { setTableFilterDate(dStr); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs font-mono">{formatToShortDate(dStr)}</button>
                             ))}
                           </div>
                         )}
@@ -4006,16 +4006,16 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                     <th className="p-1 font-bold text-center w-[9%] relative border-r border-white/20 last:border-r-0">
                       <div className="flex items-center justify-center gap-1 cursor-pointer" onClick={() => setActiveFilterDropdown(activeFilterDropdown === 'timeslot' ? null : 'timeslot')}>
                         <span className="truncate">시간대{tableFilterTimeSlot !== 'ALL' ? `(${tableFilterTimeSlot})` : ''}</span>
-                        <span className="text-[10px] text-blue-200 font-bold">▶</span>
+                        <span className="text-2xs text-blue-200 font-bold">▶</span>
                       </div>
                       {activeFilterDropdown === 'timeslot' && (
                         <div className="absolute top-full left-0 z-50 bg-white text-[#1F2937] border shadow-lg rounded-lg p-1.5 mt-1 min-w-[90px] space-y-1">
-                          <div className="font-bold text-[10px] text-[#64748B] border-b pb-1">시간대 선택</div>
-                          <button onClick={() => { setTableFilterTimeSlot('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">전체</button>
-                          <button onClick={() => { setTableFilterTimeSlot('오전'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">오전</button>
-                          <button onClick={() => { setTableFilterTimeSlot('오후'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">오후</button>
-                          <button onClick={() => { setTableFilterTimeSlot('야간'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">야간</button>
-                          <button onClick={() => { setTableFilterTimeSlot('종일'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">종일</button>
+                          <div className="font-bold text-2xs text-[#64748B] border-b pb-1">시간대 선택</div>
+                          <button onClick={() => { setTableFilterTimeSlot('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">전체</button>
+                          <button onClick={() => { setTableFilterTimeSlot('오전'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">오전</button>
+                          <button onClick={() => { setTableFilterTimeSlot('오후'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">오후</button>
+                          <button onClick={() => { setTableFilterTimeSlot('야간'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">야간</button>
+                          <button onClick={() => { setTableFilterTimeSlot('종일'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">종일</button>
                         </div>
                       )}
                     </th>
@@ -4024,15 +4024,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   <th className="p-1 font-bold text-center w-[12%] relative border-r border-white/20 last:border-r-0">
                     <div className="flex items-center justify-center gap-1 cursor-pointer" onClick={() => setActiveFilterDropdown(activeFilterDropdown === 'status' ? null : 'status')}>
                       <span className="truncate">상태버튼{tableFilterStatus !== 'ALL' ? `(${tableFilterStatus === 'PENDING' ? '대기' : tableFilterStatus === 'IN_PROGRESS' ? '진행중' : '완료'})` : ''}</span>
-                      <span className="text-[10px] text-blue-200 font-bold">▶</span>
+                      <span className="text-2xs text-blue-200 font-bold">▶</span>
                     </div>
                     {activeFilterDropdown === 'status' && (
                       <div className="absolute top-full right-0 z-50 bg-white text-[#1F2937] border shadow-lg rounded-lg p-1.5 mt-1 min-w-[90px] space-y-1">
-                        <div className="font-bold text-[10px] text-[#64748B] border-b pb-1">상태 선택</div>
-                        <button onClick={() => { setTableFilterStatus('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">전체</button>
-                        <button onClick={() => { setTableFilterStatus('PENDING'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">대기</button>
-                        <button onClick={() => { setTableFilterStatus('IN_PROGRESS'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">진행중</button>
-                        <button onClick={() => { setTableFilterStatus('COMPLETED'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-[11px]">완료</button>
+                        <div className="font-bold text-2xs text-[#64748B] border-b pb-1">상태 선택</div>
+                        <button onClick={() => { setTableFilterStatus('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">전체</button>
+                        <button onClick={() => { setTableFilterStatus('PENDING'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">대기</button>
+                        <button onClick={() => { setTableFilterStatus('IN_PROGRESS'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">진행중</button>
+                        <button onClick={() => { setTableFilterStatus('COMPLETED'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">완료</button>
                       </div>
                     )}
                   </th>
@@ -4071,9 +4071,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                           {renderStatusBadge(t)}
                          {(dailySubTab === 'HISTORY' || dailySubTab === 'OTHER') &&
   wasCompletedHistoryRemarksEdited(t) &&
-  <span className="ml-1 whitespace-nowrap text-[9px] font-bold text-green-600">비고 수정됨</span>}
+  <span className="ml-1 whitespace-nowrap text-2xs font-bold text-green-600">비고 수정됨</span>}
                           {(t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER') && t.completion_pending_review === true && (
-                            <span className="px-1 py-0.5 bg-amber-50 text-amber-800 border border-amber-300 rounded text-[9px] font-bold">관리자 확인 대기</span>
+                            <span className="px-1 py-0.5 bg-amber-50 text-amber-800 border border-amber-300 rounded text-2xs font-bold">관리자 확인 대기</span>
                           )}
 
                         </div>
@@ -4082,7 +4082,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                       <td className="p-1 text-center border-r border-slate-200 last:border-r-0" onClick={(e) => e.stopPropagation()}>
                         <div className="flex items-center justify-center gap-1">
                           {isAdmin && (t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER') && t.status === 'COMPLETED' && t.completion_pending_review === true && (
-                            <button onClick={() => handleFinalizeDailyTask(t)} className="min-w-[54px] px-2 py-1 bg-emerald-600 text-white rounded font-semibold text-[10px] text-center hover:bg-emerald-700">관리자 확인</button>
+                            <button onClick={() => handleFinalizeDailyTask(t)} className="min-w-[54px] px-2 py-1 bg-emerald-600 text-white rounded font-semibold text-2xs text-center hover:bg-emerald-700">관리자 확인</button>
                           )}
                           {t.task_type === 'DAILY_OTHER' && canManageTask(t) && (
                             <>
@@ -4096,9 +4096,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                         </div>
                       </td>
                       <td className="p-1 text-[#64748B] align-top whitespace-normal border-r border-slate-200 last:border-r-0" title={t.assigned_names?.join(', ') || '미지정'}>
-                        <div className="mb-1 text-[10px] font-bold text-[#64748B]">인원 {t.assigned_names?.length || 0}명</div>
+                        <div className="mb-1 text-2xs font-bold text-[#64748B]">인원 {t.assigned_names?.length || 0}명</div>
                         {t.assigned_names?.length ? (
-                          <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-[11px] leading-4">
+                          <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-2xs leading-4">
                             {t.assigned_names.map((name, idx) => (
                               <span key={`${t.id}-${name}`} className="whitespace-nowrap">
                                 <button
@@ -4113,7 +4113,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                             ))}
                           </div>
                         ) : (
-                          <span className="text-[11px]">미지정</span>
+                          <span className="text-2xs">미지정</span>
                         )}
                       </td>
                     </tr>
@@ -4181,13 +4181,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 {isAdmin && (
                   <>
                     <MonthOnlyPicker value={selectedExportMonth} onChange={setSelectedExportMonth} />
-                    <button onClick={() => { void handleExportWeeklyExcel(); }} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-600 px-2 py-1.5 text-[10px] font-semibold text-white transition hover:bg-emerald-700 sm:px-3 sm:text-xs"><FileSpreadsheet className="h-3 w-3 sm:h-3.5 sm:w-3.5" /><span className="hidden sm:inline">Excel 내려받기</span><span className="sm:hidden">Excel</span></button>
-                    <button onClick={handleRequestMonthlyWeeklyDelete} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-red-600 px-2 py-1.5 text-[10px] font-semibold text-white transition hover:bg-red-700 sm:px-3 sm:text-xs"><Trash2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" /><span>월 삭제</span></button>
+                    <button onClick={() => { void handleExportWeeklyExcel(); }} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-600 px-2 py-1.5 text-2xs font-semibold text-white transition hover:bg-emerald-700 sm:px-3 sm:text-xs"><FileSpreadsheet className="h-3 w-3 sm:h-3.5 sm:w-3.5" /><span className="hidden sm:inline">Excel 내려받기</span><span className="sm:hidden">Excel</span></button>
+                    <button onClick={handleRequestMonthlyWeeklyDelete} className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg bg-red-600 px-2 py-1.5 text-2xs font-semibold text-white transition hover:bg-red-700 sm:px-3 sm:text-xs"><Trash2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" /><span>월 삭제</span></button>
                   </>
                 )}
                 <div className="flex shrink-0 space-x-1 rounded-lg border bg-[#F5F6F8] p-1">
-                  <button onClick={() => setWeeklyViewMode('GRID')} className={`flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold sm:px-2.5 sm:text-xs ${weeklyViewMode === 'GRID' ? 'bg-[#243B5A] text-white' : 'text-[#64748B]'}`}><LayoutGrid className="h-3 w-3 sm:h-3.5 sm:w-3.5" /><span className="hidden sm:inline">가로</span></button>
-                  <button onClick={() => setWeeklyViewMode('LIST')} className={`flex items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold sm:px-2.5 sm:text-xs ${weeklyViewMode === 'LIST' ? 'bg-[#243B5A] text-white' : 'text-[#64748B]'}`}><List className="h-3 w-3 sm:h-3.5 sm:w-3.5" /><span className="hidden sm:inline">세로</span></button>
+                  <button onClick={() => setWeeklyViewMode('GRID')} className={`flex items-center gap-1 rounded-md px-2 py-1 text-2xs font-semibold sm:px-2.5 sm:text-xs ${weeklyViewMode === 'GRID' ? 'bg-[#243B5A] text-white' : 'text-[#64748B]'}`}><LayoutGrid className="h-3 w-3 sm:h-3.5 sm:w-3.5" /><span className="hidden sm:inline">가로</span></button>
+                  <button onClick={() => setWeeklyViewMode('LIST')} className={`flex items-center gap-1 rounded-md px-2 py-1 text-2xs font-semibold sm:px-2.5 sm:text-xs ${weeklyViewMode === 'LIST' ? 'bg-[#243B5A] text-white' : 'text-[#64748B]'}`}><List className="h-3 w-3 sm:h-3.5 sm:w-3.5" /><span className="hidden sm:inline">세로</span></button>
                 </div>
               </div>
             </div>
@@ -4200,22 +4200,22 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                     return (
                       <div key={day.dateStr} className={`rounded-lg border p-1 sm:p-2 min-h-[260px] sm:min-h-[360px] min-w-0 flex flex-col ${day.isToday ? 'border-2 border-amber-400 bg-amber-50 shadow-[0_0_0_3px_rgba(251,191,36,0.25)]' : 'bg-white'}`}>
                         <div className="flex items-center justify-between gap-0.5 pb-1 mb-1 border-b min-w-0">
-                          <span className={`font-bold text-[9px] sm:text-xs truncate ${day.label.startsWith('토') ? 'text-[#2563EB]' : day.label.startsWith('일') ? 'text-[#DC2626]' : 'text-[#1F2937]'}`}>{day.isToday && <span className="mr-1 rounded bg-amber-500 px-1 py-0.5 text-[9px] font-bold text-white">오늘</span>}{day.label} <span className="text-[10px] font-mono text-[#64748B]">{day.displayDate}</span></span>
+                          <span className={`font-bold text-2xs sm:text-xs truncate ${day.label.startsWith('토') ? 'text-[#2563EB]' : day.label.startsWith('일') ? 'text-[#DC2626]' : 'text-[#1F2937]'}`}>{day.isToday && <span className="mr-1 rounded bg-amber-500 px-1 py-0.5 text-2xs font-bold text-white">오늘</span>}{day.label} <span className="text-2xs font-mono text-[#64748B]">{day.displayDate}</span></span>
                           {isAdmin && (
                             <button onClick={() => handleOpenCreateModal(day.dateStr, 'WEEKLY')} className="p-0.5 text-[#243B5A] hover:bg-slate-200 rounded"><Plus className="h-3.5 w-3.5" /></button>
                           )}
                         </div>
                         <div className="space-y-1 sm:space-y-2 flex-1 min-w-0">
                           {dayTasks.map((t) => (
-                            <div key={t.id} onClick={() => handleOpenTaskDetail(t)} className={`bg-white border rounded-md p-1 sm:p-2 text-[9px] sm:text-xs space-y-1 min-w-0 break-words shadow-2xs cursor-pointer transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'hover:border-[#243B5A]'}`}>
+                            <div key={t.id} onClick={() => handleOpenTaskDetail(t)} className={`bg-white border rounded-md p-1 sm:p-2 text-2xs sm:text-xs space-y-1 min-w-0 break-words shadow-2xs cursor-pointer transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'hover:border-[#243B5A]'}`}>
                               <div className="flex justify-between items-center">
                                 {isAdmin && <input type="checkbox" checked={selectedTaskIds.includes(t.id)} onChange={(e) => toggleTaskSelection(t.id, e.target.checked)} onClick={(e) => e.stopPropagation()} className="accent-[#243B5A]" />}
-                                {t.category && <span className="text-[9px] font-bold text-[#243B5A] bg-blue-50 px-1.5 py-0.2 rounded">{t.category}{t.cargo_hold ? `/${t.cargo_hold}` : ''}</span>}
+                                {t.category && <span className="text-2xs font-bold text-[#243B5A] bg-blue-50 px-1.5 py-0.2 rounded">{t.category}{t.cargo_hold ? `/${t.cargo_hold}` : ''}</span>}
                                 {renderStatusBadge(t)}
                               </div>
                               {renderTaskConsentSummary(t)}
                               <div className="font-bold text-[#1F2937] leading-tight line-clamp-2">{t.title}{renderTaskNewBadge(t)}</div>
-                              <div className="text-[8px] sm:text-[10px] text-[#64748B] break-words">{t.assigned_names?.join(', ') || '미지정'}</div>
+                              <div className="text-2xs sm:text-2xs text-[#64748B] break-words">{t.assigned_names?.join(', ') || '미지정'}</div>
                             </div>
                           ))}
                         </div>
@@ -4231,7 +4231,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                   return (
                     <div key={day.dateStr} className={`border rounded-xl p-3 ${day.isToday ? 'border-2 border-amber-400 bg-amber-50 shadow-[0_0_0_3px_rgba(251,191,36,0.25)]' : 'bg-white'}`}>
                       <div className="flex items-center justify-between pb-2 mb-2 border-b">
-                        <span className={`font-bold text-[9px] sm:text-xs truncate ${day.label.startsWith('토') ? 'text-[#2563EB]' : day.label.startsWith('일') ? 'text-[#DC2626]' : 'text-[#1F2937]'}`}>{day.isToday && <span className="mr-1 rounded bg-amber-500 px-1 py-0.5 text-[9px] font-bold text-white">오늘</span>}{day.label} ({day.displayDate})</span>
+                        <span className={`font-bold text-2xs sm:text-xs truncate ${day.label.startsWith('토') ? 'text-[#2563EB]' : day.label.startsWith('일') ? 'text-[#DC2626]' : 'text-[#1F2937]'}`}>{day.isToday && <span className="mr-1 rounded bg-amber-500 px-1 py-0.5 text-2xs font-bold text-white">오늘</span>}{day.label} ({day.displayDate})</span>
                         {isAdmin && (
                           <button onClick={() => handleOpenCreateModal(day.dateStr, 'WEEKLY')} className="flex items-center gap-1 text-xs text-[#243B5A] font-semibold hover:underline"><Plus className="h-3.5 w-3.5" /><span>추가</span></button>
                         )}
@@ -4245,12 +4245,12 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                               <div className="space-y-1">
                                 <div className="flex items-center space-x-2">
                                   {isAdmin && <input type="checkbox" checked={selectedTaskIds.includes(t.id)} onChange={(e) => toggleTaskSelection(t.id, e.target.checked)} onClick={(e) => e.stopPropagation()} className="accent-[#243B5A]" />}
-                                  {t.category && <span className="text-[10px] font-bold text-[#243B5A] bg-blue-50 px-1.5 py-0.5 rounded">{t.category}{t.cargo_hold ? `/${t.cargo_hold}` : ''}</span>}
+                                  {t.category && <span className="text-2xs font-bold text-[#243B5A] bg-blue-50 px-1.5 py-0.5 rounded">{t.category}{t.cargo_hold ? `/${t.cargo_hold}` : ''}</span>}
                                   <div className="font-bold text-[#1F2937]">{t.title}{renderTaskNewBadge(t)}</div>
                                   {renderStatusBadge(t)}
                                 </div>
                                 {renderTaskConsentSummary(t)}
-                                <div className="text-[11px] text-[#64748B]">인원: {t.assigned_names?.join(', ') || '미지정'}</div>
+                                <div className="text-2xs text-[#64748B]">인원: {t.assigned_names?.join(', ') || '미지정'}</div>
                               </div>
                               <Eye className="h-4 w-4 text-[#64748B]" />
                             </div>
@@ -4273,30 +4273,30 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 <div key={`cabin-mobile-${t.id}`} className={`rounded-xl border bg-white p-2.5 shadow-2xs transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'border-[#E2E5E9] hover:border-[#243B5A]'}`} onClick={() => handleOpenTaskDetail(t)}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex flex-wrap items-center gap-1 text-[11px]">
+                      <div className="mb-1 flex flex-wrap items-center gap-1 text-2xs">
                         <span className="font-bold text-[#243B5A]">{t.category || '호선 미지정'}</span>
                         {t.cargo_hold && <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-semibold text-indigo-700">{t.cargo_hold}</span>}
                         <span className="font-mono text-[#64748B]">{formatToShortDate(t.start_date)}{t.end_date && t.end_date !== t.start_date ? ` ~ ${formatToShortDate(t.end_date)}` : ''}</span>
                       </div>
                       <div className="break-words text-sm font-bold text-[#1F2937]">{t.title}{renderTaskNewBadge(t)}</div>
                     </div>
-                    {isAdmin && <input type="checkbox" checked={selectedTaskIds.includes(t.id)} onClick={(e) => e.stopPropagation()} onChange={(e) => toggleTaskSelection(t.id, e.target.checked)} className="mt-1 accent-[#243B5A]" aria-label="CABIN 업무 선택" />}
+                    {isAdmin && <label onClick={(e) => e.stopPropagation()} className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"><input type="checkbox" checked={selectedTaskIds.includes(t.id)} onChange={(e) => toggleTaskSelection(t.id, e.target.checked)} className="accent-[#243B5A]" aria-label="CABIN 업무 선택" /></label>}
                   </div>
                   <div className="mt-2" onClick={(e) => e.stopPropagation()}>{renderStatusBadge(t)}</div>
                   {renderTaskConsentSummary(t)}
                   <div className="mt-3 space-y-2 border-t border-slate-100 pt-2" onClick={(e) => e.stopPropagation()}>
                     <div>
-                      <div className="mb-1 text-[10px] font-bold text-[#64748B]">{t.shift_type === '3교대' ? 'Day 인원' : '주간 인원'} ({t.day_workers?.length || 0}명) {t.shift_type === '3교대' ? '· 06:00~14:00' : ''}</div>
+                      <div className="mb-1 text-2xs font-bold text-[#64748B]">{t.shift_type === '3교대' ? 'Day 인원' : '주간 인원'} ({t.day_workers?.length || 0}명) {t.shift_type === '3교대' ? '· 06:00~14:00' : ''}</div>
                       {t.day_workers?.length ? <div className="flex flex-wrap gap-1.5">{t.day_workers.map((name) => <button key={`${t.id}-day-${name}`} type="button" onClick={() => handleCallWorker(name)} className="inline-flex items-center gap-1 rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#243B5A] hover:bg-blue-100 transition-colors"><span>📞</span><span>{name}</span></button>)}</div> : <div className="text-xs text-[#94A3B8]">미지정</div>}
                     </div>
                     {t.shift_type === '3교대' && (
                       <div>
-                        <div className="mb-1 text-[10px] font-bold text-[#64748B]">Evening 인원 ({t.evening_workers?.length || 0}명) · 14:00~22:00</div>
+                        <div className="mb-1 text-2xs font-bold text-[#64748B]">Evening 인원 ({t.evening_workers?.length || 0}명) · 14:00~22:00</div>
                         {t.evening_workers?.length ? <div className="flex flex-wrap gap-1.5">{t.evening_workers.map((name) => <button key={`${t.id}-evening-${name}`} type="button" onClick={() => handleCallWorker(name)} className="inline-flex items-center gap-1 rounded-full border border-amber-100 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-[#243B5A] hover:bg-amber-100 transition-colors"><span>📞</span><span>{name}</span></button>)}</div> : <div className="text-xs text-[#94A3B8]">미지정</div>}
                       </div>
                     )}
                     <div>
-                      <div className="mb-1 text-[10px] font-bold text-[#64748B]">{t.shift_type === '3교대' ? 'Night 인원' : '야간 인원'} ({t.night_workers?.length || 0}명) {t.shift_type === '3교대' ? '· 22:00~06:00' : ''}</div>
+                      <div className="mb-1 text-2xs font-bold text-[#64748B]">{t.shift_type === '3교대' ? 'Night 인원' : '야간 인원'} ({t.night_workers?.length || 0}명) {t.shift_type === '3교대' ? '· 22:00~06:00' : ''}</div>
                       {t.night_workers?.length ? <div className="flex flex-wrap gap-1.5">{t.night_workers.map((name) => <button key={`${t.id}-night-${name}`} type="button" onClick={() => handleCallWorker(name)} className="inline-flex items-center gap-1 rounded-full border border-violet-100 bg-violet-50 px-2.5 py-1.5 text-xs font-semibold text-[#243B5A] hover:bg-violet-100 transition-colors"><span>📞</span><span>{name}</span></button>)}</div> : <div className="text-xs text-[#94A3B8]">미지정</div>}
                     </div>
                     {!t.day_workers?.length && !t.evening_workers?.length && !t.night_workers?.length && <div className="text-xs text-[#94A3B8]">등록된 인원이 없습니다.</div>}
@@ -4308,7 +4308,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           </div>
 
           <div className="hidden md:block w-full rounded-xl border bg-white shadow-2xs overflow-hidden">
-            <table className="w-full text-left border-collapse text-[11px] sm:text-xs table-fixed">
+            <table className="w-full text-left border-collapse text-2xs sm:text-xs table-fixed">
               <thead>
                 <tr className="bg-[#243B5A] text-white">
                   {isAdmin && (
@@ -4344,13 +4344,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                       <td className="p-1.5 font-semibold text-indigo-700 truncate" title={t.cargo_hold || '-'}>{t.cargo_hold || '-'}</td>
                       <td className="p-1.5 font-bold text-[#1F2937] break-words" title={t.title}>{t.title}{renderTaskNewBadge(t)}</td>
                       <td className="p-1.5 align-top" onClick={(e) => e.stopPropagation()}>
-                        <div className="mb-1 text-[10px] font-bold text-[#64748B]">{t.shift_type === '3교대' ? 'Day' : '주간'} ({t.day_workers?.length || 0}명) {t.shift_type === '3교대' ? '06:00~14:00' : ''}</div>
-                        {t.day_workers?.length ? <div className="flex flex-wrap gap-1">{t.day_workers.map((name) => <button key={`${t.id}-desktop-day-${name}`} type="button" onClick={() => handleCallWorker(name)} className="rounded-full border border-blue-100 bg-blue-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#243B5A] hover:bg-blue-100 transition-colors" title={`${name} 전화 연결`}>📞 {name}</button>)}</div> : <span className="text-[10px] text-[#94A3B8]">미지정</span>}
-                        {t.shift_type === '3교대' && <div className="mt-2"><div className="mb-1 text-[10px] font-bold text-[#64748B]">Evening ({t.evening_workers?.length || 0}명) · 14:00~22:00</div>{t.evening_workers?.length ? <div className="flex flex-wrap gap-1">{t.evening_workers.map((name) => <button key={`${t.id}-desktop-evening-${name}`} type="button" onClick={() => handleCallWorker(name)} className="rounded-full border border-amber-100 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#243B5A] hover:bg-amber-100 transition-colors">📞 {name}</button>)}</div> : <span className="text-[10px] text-[#94A3B8]">미지정</span>}</div>}
+                        <div className="mb-1 text-2xs font-bold text-[#64748B]">{t.shift_type === '3교대' ? 'Day' : '주간'} ({t.day_workers?.length || 0}명) {t.shift_type === '3교대' ? '06:00~14:00' : ''}</div>
+                        {t.day_workers?.length ? <div className="flex flex-wrap gap-1">{t.day_workers.map((name) => <button key={`${t.id}-desktop-day-${name}`} type="button" onClick={() => handleCallWorker(name)} className="rounded-full border border-blue-100 bg-blue-50 px-1.5 py-0.5 text-2xs font-semibold text-[#243B5A] hover:bg-blue-100 transition-colors" title={`${name} 전화 연결`}>📞 {name}</button>)}</div> : <span className="text-2xs text-[#94A3B8]">미지정</span>}
+                        {t.shift_type === '3교대' && <div className="mt-2"><div className="mb-1 text-2xs font-bold text-[#64748B]">Evening ({t.evening_workers?.length || 0}명) · 14:00~22:00</div>{t.evening_workers?.length ? <div className="flex flex-wrap gap-1">{t.evening_workers.map((name) => <button key={`${t.id}-desktop-evening-${name}`} type="button" onClick={() => handleCallWorker(name)} className="rounded-full border border-amber-100 bg-amber-50 px-1.5 py-0.5 text-2xs font-semibold text-[#243B5A] hover:bg-amber-100 transition-colors">📞 {name}</button>)}</div> : <span className="text-2xs text-[#94A3B8]">미지정</span>}</div>}
                       </td>
                       <td className="p-1.5 align-top" onClick={(e) => e.stopPropagation()}>
-                        <div className="mb-1 text-[10px] font-bold text-[#64748B]">{t.shift_type === '3교대' ? 'Night' : '야간'} ({t.night_workers?.length || 0}명) {t.shift_type === '3교대' ? '22:00~06:00' : ''}</div>
-                        {t.night_workers?.length ? <div className="flex flex-wrap gap-1">{t.night_workers.map((name) => <button key={`${t.id}-desktop-night-${name}`} type="button" onClick={() => handleCallWorker(name)} className="rounded-full border border-violet-100 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-[#243B5A] hover:bg-violet-100 transition-colors" title={`${name} 전화 연결`}>📞 {name}</button>)}</div> : <span className="text-[10px] text-[#94A3B8]">미지정</span>}
+                        <div className="mb-1 text-2xs font-bold text-[#64748B]">{t.shift_type === '3교대' ? 'Night' : '야간'} ({t.night_workers?.length || 0}명) {t.shift_type === '3교대' ? '22:00~06:00' : ''}</div>
+                        {t.night_workers?.length ? <div className="flex flex-wrap gap-1">{t.night_workers.map((name) => <button key={`${t.id}-desktop-night-${name}`} type="button" onClick={() => handleCallWorker(name)} className="rounded-full border border-violet-100 bg-violet-50 px-1.5 py-0.5 text-2xs font-semibold text-[#243B5A] hover:bg-violet-100 transition-colors" title={`${name} 전화 연결`}>📞 {name}</button>)}</div> : <span className="text-2xs text-[#94A3B8]">미지정</span>}
                       </td>
                       <td className="p-1.5 text-center" onClick={(e) => e.stopPropagation()}>
                         {renderStatusBadge(t)}
@@ -4395,11 +4395,11 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                     }
                   }}
                 />
-                <p className="text-[10px] text-[#64748B]">선택한 날짜에 해당하는 주간업무 항목들을 일일업무로 등록합니다.</p>
+                <p className="text-2xs text-[#64748B]">선택한 날짜에 해당하는 주간업무 항목들을 일일업무로 등록합니다.</p>
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-[#64748B]">
+                <span className="text-2xs text-[#64748B]">
                   선택 {selectedWeeklyIdsToImport.filter(id => tasks.some(t => t.id === id && t.task_type === 'WEEKLY' && t.start_date === importTargetDate)).length}개
                   / 전체 {tasks.filter(t => t.task_type === 'WEEKLY' && t.start_date === importTargetDate).length}개
                 </span>
@@ -4436,7 +4436,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                         />
                         <div>
                           <div className="font-bold text-[#1F2937]">{wt.title}</div>
-                          <div className="text-[10px] text-[#64748B]">{wt.start_date} {wt.category ? `[${wt.category}]` : ''}</div>
+                          <div className="text-2xs text-[#64748B]">{wt.start_date} {wt.category ? `[${wt.category}]` : ''}</div>
                         </div>
                       </div>
                     </label>
@@ -4528,7 +4528,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                     <div key={t.id} className="p-2.5 bg-[#F5F6F8] rounded-lg text-xs space-y-1 border border-[#E2E5E9] flex items-center justify-between">
                       <div>
                         <div className="mb-0.5">
-                          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${t.task_type === 'CABIN' ? 'bg-violet-50 text-violet-700' : t.task_type === 'WEEKLY' ? 'bg-indigo-50 text-indigo-700' : 'bg-blue-50 text-blue-700'}`}>
+                          <span className={`rounded px-1.5 py-0.5 text-2xs font-bold ${t.task_type === 'CABIN' ? 'bg-violet-50 text-violet-700' : t.task_type === 'WEEKLY' ? 'bg-indigo-50 text-indigo-700' : 'bg-blue-50 text-blue-700'}`}>
                             {t.task_type === 'CABIN'
                               ? `CABIN ${[
                                   (t.day_workers || []).some(name => name.trim().toLowerCase() === String(currentUser?.name || '').trim().toLowerCase()) ? '주간' : '',
@@ -4538,7 +4538,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                           </span>
                         </div>
                         <div className="font-bold text-[#1F2937]">{t.title}{renderTaskNewBadge(t)}</div>
-                        <div className="text-[11px] text-[#64748B] font-mono">{t.start_date}{t.end_date && t.end_date !== t.start_date ? ` ~ ${t.end_date}` : ''}{t.time_slot ? ` (${formatShortTimeSlot(t.time_slot)})` : ''}</div>
+                        <div className="text-2xs text-[#64748B] font-mono">{t.start_date}{t.end_date && t.end_date !== t.start_date ? ` ~ ${t.end_date}` : ''}{t.time_slot ? ` (${formatShortTimeSlot(t.time_slot)})` : ''}</div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {t.task_type === 'DAILY' && t.qr_scan_enabled === true && t.status !== 'COMPLETED' && canModifyTaskStatus(t) && (
@@ -4548,7 +4548,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                               setQrTargetTask(t);
                               setIsQrModalOpen(true);
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2 py-1.5 text-[10px] font-bold text-white hover:bg-blue-700 whitespace-nowrap"
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2 py-1.5 text-2xs font-bold text-white hover:bg-blue-700 whitespace-nowrap"
                           >
                             <Camera className="h-3 w-3" />
                             QR 스캔
@@ -4635,10 +4635,10 @@ const canChangeStatus =
                         return (
                           <div className="mt-2 rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3 space-y-2">
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-bold text-[#243B5A]">
+                              <span className="text-2xs font-bold text-[#243B5A]">
                                 {statusChangeModal.targetStatus === 'PENDING' ? '대기' : statusChangeModal.targetStatus === 'IN_PROGRESS' ? '진행중' : '완료'} 변경 동의 현황
                               </span>
-                              <span className="text-[11px] font-bold text-[#243B5A]">{agreedCount}/{participants.length}명 동의</span>
+                              <span className="text-2xs font-bold text-[#243B5A]">{agreedCount}/{participants.length}명 동의</span>
                             </div>
                             <div className="h-1.5 overflow-hidden rounded-full bg-slate-200">
                               <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${participants.length ? agreedCount / participants.length * 100 : 0}%` }} />
@@ -4647,13 +4647,13 @@ const canChangeStatus =
                               {participants.map(person => {
                                 const agreed = consentedIds.has(person.userId);
                                 return (
-                                  <span key={person.userId} className={`rounded-full border px-2 py-1 text-[10px] font-semibold ${agreed ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
+                                  <span key={person.userId} className={`rounded-full border px-2 py-1 text-2xs font-semibold ${agreed ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
                                     {agreed ? '✓' : '○'} {person.name} {agreed ? '동의' : '미동의'}
                                   </span>
                                 );
                               })}
                             </div>
-                            {participants.length === 0 && <p className="text-[10px] text-red-600">담당자를 먼저 지정해야 합니다.</p>}
+                            {participants.length === 0 && <p className="text-2xs text-red-600">담당자를 먼저 지정해야 합니다.</p>}
                           </div>
                         );
                       })()}
@@ -4697,7 +4697,7 @@ const canChangeStatus =
                 <h3 className="text-sm font-bold text-[#243B5A]">
                   {statusSafetyModal === 'START' ? '작업 시작 전 안전 확인' : '작업 완료 전 확인'}
                 </h3>
-                <p className="mt-1 text-[11px] text-[#64748B]">
+                <p className="mt-1 text-2xs text-[#64748B]">
                   사진은 해당 업무 담당자만 등록할 수 있으며, 업무당 전체 최대 9장까지 첨부할 수 있습니다. 관리자 최종 확인 전까지 모든 직원이 확인할 수 있습니다.
                 </p>
               </div>
@@ -4716,10 +4716,10 @@ const canChangeStatus =
 
               <div className="space-y-2 rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3">
                 <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] font-bold text-[#243B5A]">확인 사진 첨부 (최대 9장)</label>
-                  <span className="text-[10px] text-[#64748B]">{currentTaskSafetyPhotoCount + statusSafetyPhotoFiles.length}/9장</span>
+                  <label className="text-2xs font-bold text-[#243B5A]">확인 사진 첨부 (최대 9장)</label>
+                  <span className="text-2xs text-[#64748B]">{currentTaskSafetyPhotoCount + statusSafetyPhotoFiles.length}/9장</span>
                 </div>
-                <p className="text-[10px] text-[#64748B]">사진은 자동으로 크기와 용량을 줄여 저장합니다. 사진 첨부는 선택 사항입니다.</p>
+                <p className="text-2xs text-[#64748B]">사진은 자동으로 크기와 용량을 줄여 저장합니다. 사진 첨부는 선택 사항입니다.</p>
                 <div className="flex flex-wrap items-center gap-2">
                   {statusSafetyPhotoFiles.map((file, index) => (
                     <div key={`${file.name}-${index}`} className="relative">
@@ -4729,7 +4729,7 @@ const canChangeStatus =
                         setStatusSafetyPhotoFiles(prev => prev.filter((_, i) => i !== index));
                         setStatusSafetyPhotoPreviews(prev => prev.filter((_, i) => i !== index));
                       }} className="absolute -right-1.5 -top-1.5 rounded-full bg-slate-800 p-1 text-white" aria-label="사진 제거"><X className="h-3 w-3" /></button>
-                      <span className="mt-0.5 block max-w-16 truncate text-[9px] text-[#64748B]">{Math.round(file.size / 1024)}KB</span>
+                      <span className="mt-0.5 block max-w-16 truncate text-2xs text-[#64748B]">{Math.round(file.size / 1024)}KB</span>
                     </div>
                   ))}
                   <label className={`cursor-pointer rounded-lg border border-[#D7DEE8] bg-white px-3 py-2 text-xs font-semibold text-[#243B5A] ${currentTaskSafetyPhotoCount + statusSafetyPhotoFiles.length >= 9 ? 'pointer-events-none opacity-40' : 'hover:bg-[#F5F6F8]'}`}>
@@ -4850,7 +4850,7 @@ const canChangeStatus =
               <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#E2E5E9] pb-3">
                 <div className="min-w-0">
                   <h3 className="truncate text-sm font-bold text-[#243B5A]">안전 확인 기록</h3>
-                  <p className="truncate text-[11px] text-[#64748B]">{safetyViewerTask.title}</p>
+                  <p className="truncate text-2xs text-[#64748B]">{safetyViewerTask.title}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   {taskSafetyConfirmations.some(row => row.task_id === safetyViewerTask.id && row.photo_paths.length > 0) && (
@@ -4868,7 +4868,7 @@ const canChangeStatus =
                       } catch (zipError: any) {
                         showCustomAlert('압축 다운로드 실패', zipError?.message || '사진 압축 파일을 만들지 못했습니다.');
                       }
-                    }} className="rounded-lg bg-[#243B5A] px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-[#1B2F49]">전체 사진 ZIP</button>
+                    }} className="rounded-lg bg-[#243B5A] px-2.5 py-1.5 text-2xs font-bold text-white hover:bg-[#1B2F49]">전체 사진 ZIP</button>
                   )}
                   <button type="button" onClick={() => setSafetyViewerTask(null)} className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F5F6F8]" aria-label="안전 확인 기록 닫기"><X className="h-4 w-4" /></button>
                 </div>
@@ -4879,7 +4879,7 @@ const canChangeStatus =
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-xs font-bold text-[#243B5A]">{record.confirmation_type === 'START' ? '작업 시작 전 안전 확인' : '작업 완료 전 확인'}</p>
-                        <p className="mt-1 text-[10px] text-[#64748B]">{record.user_name} · {record.created_at ? new Date(record.created_at).toLocaleString('ko-KR') : ''}</p>
+                        <p className="mt-1 text-2xs text-[#64748B]">{record.user_name} · {record.created_at ? new Date(record.created_at).toLocaleString('ko-KR') : ''}</p>
                       </div>
                       {record.photo_paths.length > 0 && (
                         <button type="button" onClick={async () => {
@@ -4892,14 +4892,14 @@ const canChangeStatus =
                           } catch (zipError: any) {
                             showCustomAlert('압축 다운로드 실패', zipError?.message || '사진 압축 파일을 만들지 못했습니다.');
                           }
-                        }} className="inline-flex items-center gap-1 rounded-lg border border-[#D7DEE8] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8]">
+                        }} className="inline-flex items-center gap-1 rounded-lg border border-[#D7DEE8] bg-white px-2.5 py-1.5 text-2xs font-bold text-[#243B5A] hover:bg-[#F5F6F8]">
                           <FileText className="h-3.5 w-3.5" />사진 ZIP 다운로드
                         </button>
                       )}
                     </div>
                     <div className="space-y-1">
                       {record.checked_items.map((item, index) => (
-                        <p key={`${record.id}-item-${index}`} className="text-[11px] text-[#334155]">✓ {item}</p>
+                        <p key={`${record.id}-item-${index}`} className="text-2xs text-[#334155]">✓ {item}</p>
                       ))}
                     </div>
                     {record.photo_paths.length > 0 && (
@@ -4935,7 +4935,7 @@ const canChangeStatus =
           const singleTask = selectedVisibleTasks.length === 1 ? selectedVisibleTasks[0] : null;
 
           const getStatusBadge = (status: Task['status']) => {
-            const badgeBase = "inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] leading-none font-bold";
+            const badgeBase = "inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-0.5 rounded-full border px-1.5 py-0.5 text-2xs leading-none font-bold";
             switch (status) {
               case 'PENDING':
                 return <span className={`${badgeBase} border-amber-300 bg-amber-100 text-amber-800`}><AlertCircle className="h-3 w-3 shrink-0" />대기</span>;
@@ -4963,7 +4963,7 @@ const canChangeStatus =
                     </div>
                     {singleTask && getStatusBadge(singleTask.status)}
                   </div>
-                  <button type="button" onClick={() => setSelectedTaskIds([])} className="shrink-0 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-bold text-[#64748B] hover:bg-[#F5F6F8] hover:text-[#1F2937] transition-colors">
+                  <button type="button" onClick={() => setSelectedTaskIds([])} className="shrink-0 whitespace-nowrap rounded-lg px-2 py-1 text-2xs font-bold text-[#64748B] hover:bg-[#F5F6F8] hover:text-[#1F2937] transition-colors">
                     선택 해제 ✕
                   </button>
                 </div>
@@ -5026,20 +5026,20 @@ const canChangeStatus =
                   <div className="flex flex-wrap items-center gap-2">
                     {/* 안전 확인 보기 버튼 — [비활성화] 다시 쓰려면 이 주석의 시작/끝 표시만 지우세요.
                     {singleTask && singleTask.task_type === 'DAILY' && taskSafetyConfirmations.some(row => row.task_id === singleTask.id) && (
-                      <button type="button" onClick={() => setSafetyViewerTask(singleTask)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 sm:px-3 sm:py-2 sm:text-xs">
+                      <button type="button" onClick={() => setSafetyViewerTask(singleTask)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-2xs font-bold text-emerald-800 hover:bg-emerald-100 sm:px-3 sm:py-2 sm:text-xs">
                         <Eye className="h-3.5 w-3.5" />안전 확인 보기 ({taskSafetyConfirmations.filter(row => row.task_id === singleTask.id).length})
                       </button>
                     )}
                     [비활성화 끝: 안전 확인 보기] */}
                     {singleTask && singleTask.task_type === 'DAILY' && (singleTask.photo_paths || []).length > 0 && (
-                      <button type="button" onClick={() => setPhotoViewerTask(singleTask)} className="inline-flex items-center gap-1 rounded-lg border border-[#D7DEE8] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#243B5A] hover:bg-[#F5F6F8] sm:px-3 sm:py-2 sm:text-xs">
+                      <button type="button" onClick={() => setPhotoViewerTask(singleTask)} className="inline-flex items-center gap-1 rounded-lg border border-[#D7DEE8] bg-white px-2.5 py-1.5 text-2xs font-bold text-[#243B5A] hover:bg-[#F5F6F8] sm:px-3 sm:py-2 sm:text-xs">
                         <Eye className="h-3.5 w-3.5" />사진 보기 ({singleTask.photo_paths?.length})
                       </button>
                     )}
                     {/* 상태 변경 버튼 — [비활성화] 다시 쓰려면 이 주석의 시작/끝 표시만 지우세요.
                     {singleTask && canModifyTaskStatus(singleTask) && (
                       <>
-                        <button type="button" onClick={() => setStatusChangeModal({ open: true, task: singleTask, targetStatus: singleTask.status, remarks: singleTask.remarks || '' })} className="inline-flex items-center gap-1 rounded-lg bg-[#243B5A] px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-[#1B2F49] sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs">
+                        <button type="button" onClick={() => setStatusChangeModal({ open: true, task: singleTask, targetStatus: singleTask.status, remarks: singleTask.remarks || '' })} className="inline-flex items-center gap-1 rounded-lg bg-[#243B5A] px-2.5 py-1.5 text-2xs font-bold text-white shadow-xs transition-colors hover:bg-[#1B2F49] sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs">
                           <CheckCircle2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />상태 변경
                         </button>
                         
@@ -5130,7 +5130,7 @@ const canChangeStatus =
                     <div key={team.id} className="p-2.5 border border-[#E2E5E9] rounded-lg text-xs bg-white flex items-center justify-between">
                       <div>
                         <div className="font-bold text-[#243B5A]">{team.name}</div>
-                        <div className="text-[11px] text-[#64748B]">{team.members?.join(', ')}</div>
+                        <div className="text-2xs text-[#64748B]">{team.members?.join(', ')}</div>
                       </div>
                       <button onClick={() => handleDeleteTeam(team.id)} className="p-1 text-red-600 hover:bg-red-50 rounded"><Trash2 className="h-3.5 w-3.5" /></button>
                     </div>
@@ -5154,7 +5154,7 @@ const canChangeStatus =
               <form onSubmit={handleSubmitTask} className="space-y-3.5">
                 {formData.task_type !== 'DAILY_OTHER' && (
                 <div>
-                  <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">구분</label>
+                  <label className="block text-2xs font-semibold mb-1 text-[#1F2937]">구분</label>
                   <div className="grid grid-cols-3 gap-1.5 bg-[#F5F6F8] p-1 rounded-lg border border-[#E2E5E9]">
                     <button type="button" onClick={() => setFormData({ ...formData, task_type: 'DAILY' })} className={`py-1 text-xs font-semibold rounded-md transition-colors ${formData.task_type === 'DAILY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B]'}`}>일일 업무</button>
                     <button type="button" onClick={() => setFormData({ ...formData, task_type: 'WEEKLY' })} className={`py-1 text-xs font-semibold rounded-md transition-colors ${formData.task_type === 'WEEKLY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B]'}`}>주간 업무</button>
@@ -5165,17 +5165,17 @@ const canChangeStatus =
 
                 {!editingTask && formData.task_type !== 'DAILY_OTHER' && (recentTemplates.length > 0 || hiddenRecentKeys.size > 0) && (
                   <details className="rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8FAFC]">
-                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-[11px] font-bold text-[#243B5A] [&::-webkit-details-marker]:hidden">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2.5 text-2xs font-bold text-[#243B5A] [&::-webkit-details-marker]:hidden">
                       <span>최근 업무 불러오기 ({recentTemplates.length})</span>
                       <ChevronDown className="h-4 w-4 text-[#64748B]" />
                     </summary>
                     <div className="space-y-2 border-t border-[#E2E5E9] p-2.5">
                       <div className="flex items-center justify-between gap-2">
-                        <label className="flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#64748B]">
+                        <label className="flex cursor-pointer items-center gap-1 text-2xs font-semibold text-[#64748B]">
                           <input type="checkbox" checked={copyWithWorkers} onChange={(e) => setCopyWithWorkers(e.target.checked)} className="h-3.5 w-3.5 accent-[#243B5A]" />
                           작업자도 복사
                         </label>
-                        <button type="button" onClick={() => setEditRecent(v => !v)} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${editRecent ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
+                        <button type="button" onClick={() => setEditRecent(v => !v)} className={`rounded-md px-2 py-0.5 text-2xs font-bold ${editRecent ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
                           {editRecent ? '편집 완료' : '목록 편집'}
                         </button>
                       </div>
@@ -5189,19 +5189,19 @@ const canChangeStatus =
                               className={`max-w-full rounded-lg border border-[#E2E5E9] bg-white px-2.5 py-1.5 text-left ${editRecent ? 'pr-8 opacity-80' : 'active:bg-[#F5F6F8]'}`}
                             >
                               <span className="block truncate text-xs font-bold text-[#1F2937]">{template.title}</span>
-                              <span className="block truncate text-[10px] text-[#64748B]">{[template.category, template.cargo_hold].filter(Boolean).join(' / ') || '호선·화물창 없음'}</span>
+                              <span className="block truncate text-2xs text-[#64748B]">{[template.category, template.cargo_hold].filter(Boolean).join(' / ') || '호선·화물창 없음'}</span>
                             </button>
                             {editRecent && (
                               <button type="button" aria-label="목록에서 숨기기" onClick={() => void hideRecent(template)} className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-red-600 hover:bg-red-50"><X className="h-3.5 w-3.5" /></button>
                             )}
                           </div>
                         ))}
-                        {recentTemplates.length === 0 && <span className="px-1 text-[11px] text-[#94A3B8]">표시할 업무가 없습니다.</span>}
+                        {recentTemplates.length === 0 && <span className="px-1 text-2xs text-[#94A3B8]">표시할 업무가 없습니다.</span>}
                       </div>
                       {editRecent && hiddenRecentKeys.size > 0 && (
-                        <button type="button" onClick={() => void restoreRecent()} className="text-[11px] font-semibold text-[#2563EB] hover:underline">숨긴 업무 {hiddenRecentKeys.size}개 모두 복원</button>
+                        <button type="button" onClick={() => void restoreRecent()} className="text-2xs font-semibold text-[#2563EB] hover:underline">숨긴 업무 {hiddenRecentKeys.size}개 모두 복원</button>
                       )}
-                      <p className="text-[10px] text-[#94A3B8]">누르면 업무명·호선·화물창·시간대·상세 내용이 채워집니다. 날짜는 아래에서 선택하세요.</p>
+                      <p className="text-2xs text-[#94A3B8]">누르면 업무명·호선·화물창·시간대·상세 내용이 채워집니다. 날짜는 아래에서 선택하세요.</p>
                     </div>
                   </details>
                 )}
@@ -5209,14 +5209,14 @@ const canChangeStatus =
                 <div className="grid grid-cols-1 gap-3">
                   <div>
                     <div className="flex justify-between items-center mb-1">
-                      <label className="block text-[11px] font-semibold text-[#1F2937]">호선</label>
+                      <label className="block text-2xs font-semibold text-[#1F2937]">호선</label>
                       {isAdmin && (
                         <div className="flex items-center gap-2">
-                          <button type="button" onClick={() => setIsVesselManagerOpen(true)} className="text-[10px] text-red-600 hover:underline font-semibold">호선 삭제/관리</button>
+                          <button type="button" onClick={() => setIsVesselManagerOpen(true)} className="text-2xs text-red-600 hover:underline font-semibold">호선 삭제/관리</button>
                           <button
                             type="button"
                             onClick={() => setIsQuickVesselInputOpen(!isQuickVesselInputOpen)}
-                            className="text-[10px] text-[#2563EB] hover:underline font-semibold"
+                            className="text-2xs text-[#2563EB] hover:underline font-semibold"
                           >
                             {isQuickVesselInputOpen ? '닫기' : '+ 호선 추가'}
                           </button>
@@ -5252,7 +5252,7 @@ const canChangeStatus =
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">화물창</label>
+                    <label className="block text-2xs font-semibold mb-1 text-[#1F2937]">화물창</label>
                     <ChipPicker
                       options={cargoHoldChipOptions}
                       value={formData.cargo_hold}
@@ -5268,7 +5268,7 @@ const canChangeStatus =
                 {formData.task_type === 'CABIN' ? (
                   <>
                     <div>
-                      <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">근무/점검명</label>
+                      <label className="block text-2xs font-semibold mb-1 text-[#1F2937]">근무/점검명</label>
                       <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 메인 캐빈 정기 점검" alwaysShowInput allowClear={false} required editable={isAdmin} onAddOption={(label) => addChip(titleKind, titleDefaults, label)} onRemoveOption={(label) => removeChip(titleKind, titleDefaults, label)} />
                     </div>
                     <div className="grid grid-cols-2 gap-3">
@@ -5285,41 +5285,41 @@ const canChangeStatus =
                     </div>
                     <div className="space-y-3 rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5E9] pb-2">
-                        <span className="text-[11px] font-bold text-[#243B5A]">근무 형태</span>
+                        <span className="text-2xs font-bold text-[#243B5A]">근무 형태</span>
                         <AppSelect ariaLabel="근무 형태" value={cabinShiftType} onChange={(v) => setCabinShiftType(v as '2교대' | '3교대')} options={[{ value: '2교대', label: '2교대 (주간 / 야간)' }, { value: '3교대', label: '3교대 (Day / Evening / Night)' }]} className="rounded-lg border border-[#D7DEE8] bg-white px-3 py-2 text-xs font-semibold text-[#243B5A] focus:outline-none focus:ring-2 focus:ring-[#243B5A]/20" />
                       </div>
                       <div className="space-y-1.5">
-                        <label className="block text-[11px] font-semibold text-[#1F2937]">{cabinShiftType === '3교대' ? 'Day 근무자' : '주간 근무자'} ({dayWorkerList.length}명) · {cabinShiftType === '3교대' ? '06:00~14:00' : '주간'}</label>
+                        <label className="block text-2xs font-semibold text-[#1F2937]">{cabinShiftType === '3교대' ? 'Day 근무자' : '주간 근무자'} ({dayWorkerList.length}명) · {cabinShiftType === '3교대' ? '06:00~14:00' : '주간'}</label>
                         <div className="flex gap-2">
                           <input type="text" placeholder="주간 근무자 이름 입력" value={singleWorkerInput} onChange={(e) => setSingleWorkerInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddWorkerSingle('DAY'); } }} className={inputClass} />
                           <button type="button" onClick={() => handleAddWorkerSingle('DAY')} className="px-3 py-1.5 bg-[#243B5A] text-white text-xs font-semibold rounded-lg hover:bg-[#1B2F49] transition-colors">추가</button>
                         </div>
-                        <div className="flex flex-wrap gap-1 pt-1">{dayWorkerList.length ? dayWorkerList.map(name => <span key={`day-${name}`} className="bg-blue-50 text-[#1F2937] border border-blue-100 text-[11px] px-2 py-1 rounded-full flex items-center gap-1">{name}<button type="button" onClick={() => handleRemoveWorker(name, 'DAY')} aria-label={`${name} 주간 근무자 삭제`}><X className="h-3 w-3" /></button></span>) : <span className="text-[11px] text-[#64748B]">주간 근무자가 지정되지 않았습니다.</span>}</div>
+                        <div className="flex flex-wrap gap-1 pt-1">{dayWorkerList.length ? dayWorkerList.map(name => <span key={`day-${name}`} className="bg-blue-50 text-[#1F2937] border border-blue-100 text-2xs px-2 py-1 rounded-full flex items-center gap-1">{name}<button type="button" onClick={() => handleRemoveWorker(name, 'DAY')} aria-label={`${name} 주간 근무자 삭제`}><X className="h-3 w-3" /></button></span>) : <span className="text-2xs text-[#64748B]">주간 근무자가 지정되지 않았습니다.</span>}</div>
                       </div>
                       {cabinShiftType === '3교대' && (
                         <div className="space-y-1.5">
-                          <label className="block text-[11px] font-semibold text-[#1F2937]">Evening 근무자 ({eveningWorkerList.length}명) · 14:00~22:00</label>
+                          <label className="block text-2xs font-semibold text-[#1F2937]">Evening 근무자 ({eveningWorkerList.length}명) · 14:00~22:00</label>
                           <div className="flex gap-2">
                             <input type="text" placeholder="Evening 근무자 이름 입력" value={singleWorkerInput} onChange={(e) => setSingleWorkerInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddWorkerSingle('EVENING'); } }} className={inputClass} />
                             <button type="button" onClick={() => handleAddWorkerSingle('EVENING')} className="px-3 py-1.5 bg-amber-600 text-white text-xs font-semibold rounded-lg hover:bg-amber-700 transition-colors">추가</button>
                           </div>
-                          <div className="flex flex-wrap gap-1 pt-1">{eveningWorkerList.length ? eveningWorkerList.map(name => <span key={`evening-${name}`} className="bg-amber-50 text-[#1F2937] border border-amber-100 text-[11px] px-2 py-1 rounded-full flex items-center gap-1">{name}<button type="button" onClick={() => handleRemoveWorker(name, 'EVENING')} aria-label={`${name} Evening 근무자 삭제`}><X className="h-3 w-3" /></button></span>) : <span className="text-[11px] text-[#64748B]">Evening 근무자가 지정되지 않았습니다.</span>}</div>
+                          <div className="flex flex-wrap gap-1 pt-1">{eveningWorkerList.length ? eveningWorkerList.map(name => <span key={`evening-${name}`} className="bg-amber-50 text-[#1F2937] border border-amber-100 text-2xs px-2 py-1 rounded-full flex items-center gap-1">{name}<button type="button" onClick={() => handleRemoveWorker(name, 'EVENING')} aria-label={`${name} Evening 근무자 삭제`}><X className="h-3 w-3" /></button></span>) : <span className="text-2xs text-[#64748B]">Evening 근무자가 지정되지 않았습니다.</span>}</div>
                         </div>
                       )}
                       <div className="space-y-1.5">
-                        <label className="block text-[11px] font-semibold text-[#1F2937]">{cabinShiftType === '3교대' ? 'Night 근무자' : '야간 근무자'} ({nightWorkerList.length}명) · {cabinShiftType === '3교대' ? '22:00~06:00' : '야간'}</label>
+                        <label className="block text-2xs font-semibold text-[#1F2937]">{cabinShiftType === '3교대' ? 'Night 근무자' : '야간 근무자'} ({nightWorkerList.length}명) · {cabinShiftType === '3교대' ? '22:00~06:00' : '야간'}</label>
                         <div className="flex gap-2">
                           <input type="text" placeholder="야간 근무자 이름 입력" value={singleWorkerInput} onChange={(e) => setSingleWorkerInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddWorkerSingle('NIGHT'); } }} className={inputClass} />
                           <button type="button" onClick={() => handleAddWorkerSingle('NIGHT')} className="px-3 py-1.5 bg-violet-700 text-white text-xs font-semibold rounded-lg hover:bg-violet-800 transition-colors">추가</button>
                         </div>
-                        <div className="flex flex-wrap gap-1 pt-1">{nightWorkerList.length ? nightWorkerList.map(name => <span key={`night-${name}`} className="bg-violet-50 text-[#1F2937] border border-violet-100 text-[11px] px-2 py-1 rounded-full flex items-center gap-1">{name}<button type="button" onClick={() => handleRemoveWorker(name, 'NIGHT')} aria-label={`${name} 야간 근무자 삭제`}><X className="h-3 w-3" /></button></span>) : <span className="text-[11px] text-[#64748B]">야간 근무자가 지정되지 않았습니다.</span>}</div>
+                        <div className="flex flex-wrap gap-1 pt-1">{nightWorkerList.length ? nightWorkerList.map(name => <span key={`night-${name}`} className="bg-violet-50 text-[#1F2937] border border-violet-100 text-2xs px-2 py-1 rounded-full flex items-center gap-1">{name}<button type="button" onClick={() => handleRemoveWorker(name, 'NIGHT')} aria-label={`${name} 야간 근무자 삭제`}><X className="h-3 w-3" /></button></span>) : <span className="text-2xs text-[#64748B]">야간 근무자가 지정되지 않았습니다.</span>}</div>
                       </div>
                     </div>
                   </>
                 ) : (
                   <>
                     <div>
-                      <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">업무명</label>
+                      <label className="block text-2xs font-semibold mb-1 text-[#1F2937]">업무명</label>
                       <ChipPicker options={titleChipOptions} value={formData.title} onChange={(val) => setFormData({ ...formData, title: val })} placeholder="예) 시설 정기 점검" alwaysShowInput allowClear={false} required editable={isAdmin} onAddOption={(label) => addChip(titleKind, titleDefaults, label)} onRemoveOption={(label) => removeChip(titleKind, titleDefaults, label)} />
                     </div>
 
@@ -5331,7 +5331,7 @@ const canChangeStatus =
                       />
                       {formData.task_type !== 'DAILY_OTHER' && (
                         <div>
-                          <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">시간대</label>
+                          <label className="block text-2xs font-semibold mb-1 text-[#1F2937]">시간대</label>
                           <AppStyledSelect
                             ariaLabel="시간대 선택"
                             value={formData.time_slot}
@@ -5348,7 +5348,7 @@ const canChangeStatus =
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-[#64748B]">빠른 날짜</span>
+                      <span className="text-2xs font-semibold text-[#64748B]">빠른 날짜</span>
                       {[['오늘', 0], ['내일', 1], ['모레', 2]].map(([label, offset]) => {
                         const target = shiftDateString(formatDateToYYYYMMDD(new Date()), offset as number);
                         const active = formData.start_date === target;
@@ -5361,8 +5361,8 @@ const canChangeStatus =
                     {formData.task_type === 'DAILY_OTHER' ? (
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <label className="block text-[11px] font-semibold text-[#1F2937]">참여 인원 ({assignedList.length}/3명)</label>
-                          {!isAdmin && <span className="text-[10px] font-semibold text-[#64748B]">작성자 자동 포함</span>}
+                          <label className="block text-2xs font-semibold text-[#1F2937]">참여 인원 ({assignedList.length}/3명)</label>
+                          {!isAdmin && <span className="text-2xs font-semibold text-[#64748B]">작성자 자동 포함</span>}
                         </div>
                         <div className="flex gap-2">
                           <input type="text" placeholder="참여 인원 이름 입력 (쉼표 구분)" value={singleWorkerInput} onChange={(e) => setSingleWorkerInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddWorkerSingle('ASSIGNED'); } }} className={inputClass} />
@@ -5370,19 +5370,19 @@ const canChangeStatus =
                         </div>
                         <div className="flex flex-wrap gap-1 pt-1">
                           {assignedList.length ? assignedList.map(name => (
-                            <span key={`night-${name}`} className="inline-flex items-center gap-1 rounded-full border border-violet-100 bg-violet-50 px-2 py-1 text-[11px] font-semibold text-[#243B5A]">
+                            <span key={`night-${name}`} className="inline-flex items-center gap-1 rounded-full border border-violet-100 bg-violet-50 px-2 py-1 text-2xs font-semibold text-[#243B5A]">
                               {name}
                               {(isAdmin || name.trim().toLowerCase() !== String(currentUser?.name || '').trim().toLowerCase()) && <button type="button" onClick={() => handleRemoveWorker(name, 'ASSIGNED')} aria-label={`${name} 참여 인원 삭제`}><X className="h-3 w-3" /></button>}
                             </span>
-                          )) : <span className="text-[11px] text-[#64748B]">참여 인원을 추가해 주세요.</span>}
+                          )) : <span className="text-2xs text-[#64748B]">참여 인원을 추가해 주세요.</span>}
                         </div>
-                        <p className="text-[10px] text-[#64748B]">최대 3명까지 등록할 수 있습니다. 관리자 등록 시 관리자는 참여 인원에 자동 포함되지 않습니다.</p>
+                        <p className="text-2xs text-[#64748B]">최대 3명까지 등록할 수 있습니다. 관리자 등록 시 관리자는 참여 인원에 자동 포함되지 않습니다.</p>
                       </div>
                     ) : (
                       <div className="space-y-1.5">
                         <div className="flex justify-between items-center gap-2">
-                          <label className="block text-[11px] font-semibold text-[#1F2937]">인원 추가</label>
-                          <button type="button" onClick={() => setIsTeamManagerOpen(true)} className="rounded-md px-2 py-1 text-[10px] text-[#243B5A] hover:bg-[#EEF2F7] font-semibold transition-colors">Team 관리</button>
+                          <label className="block text-2xs font-semibold text-[#1F2937]">인원 추가</label>
+                          <button type="button" onClick={() => setIsTeamManagerOpen(true)} className="rounded-md px-2 py-1 text-2xs text-[#243B5A] hover:bg-[#EEF2F7] font-semibold transition-colors">Team 관리</button>
                         </div>
                         <div className="flex gap-2">
                           <input type="text" placeholder="이름 입력 (여러 명은 쉼표로 구분)" value={singleWorkerInput} onChange={(e) => setSingleWorkerInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddWorkerSingle('ASSIGNED'); } }} className={inputClass} />
@@ -5402,10 +5402,10 @@ const canChangeStatus =
                         </div>
                         <div className="flex flex-wrap gap-1 pt-1">
                           {assignedList.length === 0 ? (
-                            <span className="text-[11px] text-[#64748B]">지정된 인원이 없습니다.</span>
+                            <span className="text-2xs text-[#64748B]">지정된 인원이 없습니다.</span>
                           ) : (
                             assignedList.map(name => (
-                              <span key={name} className="bg-slate-100 text-[#1F2937] border border-[#E2E5E9] text-[11px] px-2 py-0.5 rounded-full flex items-center gap-1">
+                              <span key={name} className="bg-slate-100 text-[#1F2937] border border-[#E2E5E9] text-2xs px-2 py-0.5 rounded-full flex items-center gap-1">
                                 {name}{formData.task_type === 'DAILY' && restCodeByName(name, formData.start_date) && <b className={isAwayCode(restCodeByName(name, formData.start_date)) ? 'text-rose-700' : 'text-amber-700'}>{restCodeByName(name, formData.start_date)}</b>}
                                 <button type="button" onClick={() => handleRemoveWorker(name, 'ASSIGNED')} aria-label={`${name} 인원 삭제`}><X className="h-3 w-3" /></button>
                               </span>
@@ -5414,14 +5414,14 @@ const canChangeStatus =
                         </div>
                         {formData.task_type === 'DAILY' && (
                           <div className="mt-2 rounded-xl border border-amber-200 bg-amber-50/70 p-2.5">
-                            <div className="flex items-center gap-1.5 text-[11px] font-bold text-amber-900">
+                            <div className="flex items-center gap-1.5 text-2xs font-bold text-amber-900">
                               <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                               {formatShortTimeSlot(formData.time_slot)} 미배정 공정인원 ({unassignedWorkersForForm.length}명)
                             </div>
-                            <p className="mt-1 text-[10px] leading-relaxed text-amber-800">
+                            <p className="mt-1 text-2xs leading-relaxed text-amber-800">
                               선택한 날짜·시간대에 다른 일일업무로 배정되지 않은 공정인원입니다. 운영·관리 파트, 휴무·교육·출장 인원 및 CABIN 주간·야간 인원은 제외합니다. 종일 업무는 오전·오후 모두 배정된 것으로 계산합니다.
                             </p>
-                            <div className="mt-1.5 text-[11px] leading-relaxed text-[#1F2937] break-words">
+                            <div className="mt-1.5 text-2xs leading-relaxed text-[#1F2937] break-words">
                               {unassignedWorkersForForm.length > 0 ? (
                                 <div className="flex flex-wrap gap-1.5">
                                   {unassignedWorkersForForm.filter(name => !assignedList.includes(name)).map(name => (
@@ -5446,7 +5446,7 @@ const canChangeStatus =
                       <input type="checkbox" checked={qrScanEnabled} onChange={(event) => setQrScanEnabled(event.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600" />
                       <span>QR SCAN 사용</span>
                     </label>
-                    <p className="pl-6 text-[10px] leading-relaxed text-blue-800">체크한 일일업무에만 QR 스캔 상태변경 버튼이 표시됩니다. 테스트할 업무에 체크해 주세요.</p>
+                    <p className="pl-6 text-2xs leading-relaxed text-blue-800">체크한 일일업무에만 QR 스캔 상태변경 버튼이 표시됩니다. 테스트할 업무에 체크해 주세요.</p>
                   </div>
                 )}
 
@@ -5460,7 +5460,7 @@ const canChangeStatus =
                     />
                     <span>담당자 전원 동의 후 상태 변경</span>
                   </label>
-                  <p className="pl-6 text-[10px] leading-relaxed text-[#64748B]">
+                  <p className="pl-6 text-2xs leading-relaxed text-[#64748B]">
                     체크하면 배정된 모든 인원이 각각 동의해야 대기·진행중·완료 상태로 변경됩니다. 체크하지 않으면 기존 방식과 동일합니다.
                   </p>
                 </div>
@@ -5469,19 +5469,19 @@ const canChangeStatus =
                 </details>
 
                 <div>
-                  <label className="block text-[11px] font-semibold mb-1 text-[#1F2937]">상세 설명 / 업무 내용</label>
+                  <label className="block text-2xs font-semibold mb-1 text-[#1F2937]">상세 설명 / 업무 내용</label>
                   <textarea rows={2} value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} className="w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-xs text-[#1F2937] outline-none transition-colors focus:border-[#243B5A] focus:bg-white resize-none" />
                 </div>
 
                 {formData.task_type === 'DAILY' && (
                   <div className="space-y-2 rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-[11px] font-bold text-[#243B5A]">업무 사진 첨부 (최대 3장)</label>
-                      <span className="text-[10px] text-[#64748B]">{keptExistingPhotoPaths.length + selectedPhotoFiles.length}/3장</span>
+                      <label className="text-2xs font-bold text-[#243B5A]">업무 사진 첨부 (최대 3장)</label>
+                      <span className="text-2xs text-[#64748B]">{keptExistingPhotoPaths.length + selectedPhotoFiles.length}/3장</span>
                     </div>
-                    <p className="text-[10px] text-[#64748B]">사진은 자동으로 크기와 용량을 줄여 저장합니다. 업무 등록 후에도 추가할 수 있습니다.</p>
+                    <p className="text-2xs text-[#64748B]">사진은 자동으로 크기와 용량을 줄여 저장합니다. 업무 등록 후에도 추가할 수 있습니다.</p>
                     {keptExistingPhotoPaths.length > 0 && (
-                      <p className="text-[10px] font-medium text-emerald-700">기존 등록 사진 {keptExistingPhotoPaths.length}장 유지 중 (각 사진의 ×로 삭제 가능)</p>
+                      <p className="text-2xs font-medium text-emerald-700">기존 등록 사진 {keptExistingPhotoPaths.length}장 유지 중 (각 사진의 ×로 삭제 가능)</p>
                     )}
                     <div className="flex flex-wrap items-center gap-2">
                       {keptExistingPhotoPaths.map((path, index) => {
@@ -5490,7 +5490,7 @@ const canChangeStatus =
                           <div key={path} className="relative">
                             <img src={data.publicUrl} alt={`기존 등록 사진 ${index + 1}`} className="h-16 w-16 rounded-lg border border-[#E2E5E9] object-cover" />
                             <button type="button" onClick={() => setKeptExistingPhotoPaths(prev => prev.filter(item => item !== path))} className="absolute -right-1.5 -top-1.5 rounded-full bg-red-600 p-1 text-white" aria-label="기존 사진 삭제"><X className="h-3 w-3" /></button>
-                            <span className="mt-0.5 block max-w-16 truncate text-[9px] text-[#64748B]">기존 사진 {index + 1}</span>
+                            <span className="mt-0.5 block max-w-16 truncate text-2xs text-[#64748B]">기존 사진 {index + 1}</span>
                           </div>
                         );
                       })}
@@ -5530,7 +5530,7 @@ const canChangeStatus =
                             setSelectedPhotoFiles(prev => prev.filter((_, i) => i !== index));
                             setSelectedPhotoPreviews(prev => prev.filter((_, i) => i !== index));
                           }} className="absolute -right-1.5 -top-1.5 rounded-full bg-slate-800 p-1 text-white" aria-label="선택 사진 제거"><X className="h-3 w-3" /></button>
-                          <span className="mt-0.5 block max-w-16 truncate text-[9px] text-[#64748B]">{Math.round(file.size / 1024)}KB</span>
+                          <span className="mt-0.5 block max-w-16 truncate text-2xs text-[#64748B]">{Math.round(file.size / 1024)}KB</span>
                         </div>
                       ))}
                     </div>
@@ -5554,7 +5554,7 @@ const canChangeStatus =
             <div className="mb-3 flex items-center justify-between gap-2 border-b border-[#E2E5E9] pb-3">
               <div className="min-w-0">
                 <h3 className="truncate text-sm font-bold text-[#243B5A]">업무 사진</h3>
-                <p className="truncate text-[11px] text-[#64748B]">{photoViewerTask.title}</p>
+                <p className="truncate text-2xs text-[#64748B]">{photoViewerTask.title}</p>
               </div>
               <button type="button" onClick={() => setPhotoViewerTask(null)} className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F5F6F8]" aria-label="사진 닫기"><X className="h-4 w-4" /></button>
             </div>
@@ -5684,7 +5684,7 @@ const canChangeStatus =
                 return <div key={`${record.user_name}-${record.scan_phase}-${index}`} className="border-b last:border-b-0 border-[#E2E5E9] p-2.5 text-xs space-y-1">
                   <div className="flex justify-between gap-2"><span className="font-bold text-[#1F2937]">{record.user_name}</span><span className={`font-bold ${record.scan_phase === 'START' ? 'text-emerald-700' : 'text-blue-700'}`}>{record.scan_phase === 'START' ? '시작 스캔' : '종료 스캔'}</span></div>
                   <div className="text-[#64748B]">{recordTime} (KST)</div>
-                  <div className="flex justify-between items-center gap-2"><span className="font-mono text-[11px]">{recordHasCoords ? `${Number(record.latitude).toFixed(6)}, ${Number(record.longitude).toFixed(6)}` : '좌표 없음'}</span>{recordHasCoords && <a className="font-bold text-blue-600 underline whitespace-nowrap" href={`https://www.google.com/maps?q=${record.latitude},${record.longitude}`} target="_blank" rel="noopener noreferrer">위치보기</a>}</div>
+                  <div className="flex justify-between items-center gap-2"><span className="font-mono text-2xs">{recordHasCoords ? `${Number(record.latitude).toFixed(6)}, ${Number(record.longitude).toFixed(6)}` : '좌표 없음'}</span>{recordHasCoords && <a className="font-bold text-blue-600 underline whitespace-nowrap" href={`https://www.google.com/maps?q=${record.latitude},${record.longitude}`} target="_blank" rel="noopener noreferrer">위치보기</a>}</div>
                 </div>;
               })}
             </div>

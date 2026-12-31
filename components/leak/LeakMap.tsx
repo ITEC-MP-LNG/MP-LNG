@@ -95,7 +95,7 @@ export default function LeakMap({
           >
             <Minus className="h-4 w-4" />
           </button>
-          <span className="w-9 text-center text-[11px] font-mono text-[#64748B]">{zoom}x</span>
+          <span className="w-9 text-center text-2xs font-mono text-[#64748B]">{zoom}x</span>
           <button
             type="button"
             aria-label="확대"

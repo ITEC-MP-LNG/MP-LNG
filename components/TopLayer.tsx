@@ -175,7 +175,7 @@ export function TopNotice({
       <div className={`pointer-events-none fixed inset-x-3 top-3 ${TOP_LAYER_CLASS} flex justify-center pt-[env(safe-area-inset-top)] sm:inset-x-auto sm:right-5 sm:top-5`}>
         <div role="status" aria-live="polite" className={`pointer-events-auto w-full overflow-hidden rounded-xl border bg-white shadow-[0_12px_32px_rgba(15,23,42,0.16)] sm:w-[min(92vw,420px)] ${border}`}>
           <div className="flex items-center justify-between bg-[#243B5A] px-3.5 py-2">
-            <span className="text-[11px] font-bold tracking-wide text-white">현장관리 알림</span>
+            <span className="text-2xs font-bold tracking-wide text-white">현장관리 알림</span>
             {onClose && (
               <button type="button" onClick={onClose} aria-label="알림 닫기" className="rounded-md px-1.5 text-lg leading-none text-white/80 hover:bg-white/10 hover:text-white">
                 ×
@@ -183,7 +183,7 @@ export function TopNotice({
             )}
           </div>
           <div className="flex items-start gap-3 px-4 py-3">
-            <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold text-white ${dot}`}>{mark}</div>
+            <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs font-extrabold text-white ${dot}`}>{mark}</div>
             <div className="min-w-0 flex-1 whitespace-pre-line break-words pt-0.5 text-sm font-medium leading-5 text-[#1F2937]">{message}</div>
           </div>
         </div>

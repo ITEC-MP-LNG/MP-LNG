@@ -485,17 +485,17 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex flex-wrap items-center gap-1.5">
-            {task.category && <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-[10px] font-bold text-[#243B5A]">{task.category}</span>}
-            {task.cargo_hold && <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{task.cargo_hold}</span>}
-            {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{isNight ? '야간' : task.time_slot}</span>}
-            {task.completion_pending_review && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700">관리자 확인 대기</span>}
-            {(task.photo_paths || []).length > 0 && <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-700">사진 {(task.photo_paths || []).length}</span>}
+            {task.category && <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-2xs font-bold text-[#243B5A]">{task.category}</span>}
+            {task.cargo_hold && <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-2xs font-semibold text-indigo-700">{task.cargo_hold}</span>}
+            {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-2xs font-semibold text-slate-600">{isNight ? '야간' : task.time_slot}</span>}
+            {task.completion_pending_review && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-2xs font-semibold text-amber-700">관리자 확인 대기</span>}
+            {(task.photo_paths || []).length > 0 && <span className="rounded-md bg-blue-50 px-2 py-0.5 text-2xs font-semibold text-blue-700">사진 {(task.photo_paths || []).length}</span>}
           </div>
           <p className="break-words text-sm font-bold text-slate-800">{task.title}</p>
           {task.description && <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-slate-500">{task.description}</p>}
           {taskView === 'ALL' && !isNight && (
             <div className="mt-2 border-t border-slate-100 pt-2">
-              <p className="mb-1 text-[10px] font-bold text-slate-400">담당 인원 · {getTaskWorkers(task).length}명</p>
+              <p className="mb-1 text-2xs font-bold text-slate-400">담당 인원 · {getTaskWorkers(task).length}명</p>
               {getTaskWorkers(task).length ? (
                 <div className="flex flex-wrap gap-x-2 gap-y-1">
                   {getTaskWorkers(task).map(name => (
@@ -503,7 +503,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
   key={`${task.id}-${name}`}
   type="button"
   onClick={event => { event.stopPropagation(); void handleCallWorker(name); }}
-  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#243B5A] hover:text-blue-600"
+  className="inline-flex items-center gap-1 text-2xs font-medium text-[#243B5A] hover:text-blue-600"
   title="전화 연결"
   aria-label={`${name}님에게 전화 연결`}
 >
@@ -524,11 +524,11 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
 </button>
                   ))}
                 </div>
-              ) : <span className="text-[11px] text-slate-400">미지정</span>}
+              ) : <span className="text-2xs text-slate-400">미지정</span>}
             </div>
           )}
         </div>
-        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${task.status === 'IN_PROGRESS' ? 'bg-emerald-100 text-emerald-700' : task.status === 'COMPLETED' ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-2xs font-bold ${task.status === 'IN_PROGRESS' ? 'bg-emerald-100 text-emerald-700' : task.status === 'COMPLETED' ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>
           {statusText[task.status] || '대기'}
         </span>
       </div>
@@ -539,7 +539,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
     <section className="space-y-1.5">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-bold text-slate-800">{title}</h3>
-        <span className="text-[11px] text-slate-400">{list.length}건</span>
+        <span className="text-2xs text-slate-400">{list.length}건</span>
       </div>
       {list.length ? <div className="space-y-2">{list.map(task => renderTask(task))}</div> : <p className="rounded-xl border border-dashed bg-white px-3 py-2.5 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>{emptyText}</p>}
     </section>
@@ -574,7 +574,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
 
       {!isLoading && safetyConfirmed && taskView === 'PAST' && (
         <div className="space-y-2">
-          <p className="rounded-lg border bg-white px-3 py-2 text-[11px]" style={{ borderColor: BORDER, color: MUTED }}>
+          <p className="rounded-lg border bg-white px-3 py-2 text-2xs" style={{ borderColor: BORDER, color: MUTED }}>
             완료한 내 업무를 3일 전까지 볼 수 있고 비고를 수정할 수 있습니다. 3일이 지나면 목록에서 사라집니다.
           </p>
           {pastTasks.length === 0 ? (
@@ -582,15 +582,15 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
           ) : pastTasks.map(task => (
             <div key={task.id} className="rounded-xl border bg-white p-2.5 shadow-sm" style={{ borderColor: BORDER }}>
               <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                {task.category && <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-[10px] font-bold text-[#243B5A]">{task.category}</span>}
-                {task.cargo_hold && <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700">{task.cargo_hold}</span>}
-                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{normalizeTaskDate(task.start_date)}</span>
-                {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{task.task_type === 'DAILY_OTHER' ? '야간' : task.time_slot}</span>}
-                <span className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${task.completion_pending_review ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{task.completion_pending_review ? '관리자 확인 대기' : '완료'}</span>
+                {task.category && <span className="rounded-md bg-[#EEF2F7] px-2 py-0.5 text-2xs font-bold text-[#243B5A]">{task.category}</span>}
+                {task.cargo_hold && <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-2xs font-semibold text-indigo-700">{task.cargo_hold}</span>}
+                <span className="rounded-md bg-slate-100 px-2 py-0.5 text-2xs font-semibold text-slate-600">{normalizeTaskDate(task.start_date)}</span>
+                {task.time_slot && <span className="rounded-md bg-slate-100 px-2 py-0.5 text-2xs font-semibold text-slate-600">{task.task_type === 'DAILY_OTHER' ? '야간' : task.time_slot}</span>}
+                <span className={`rounded-md px-2 py-0.5 text-2xs font-semibold ${task.completion_pending_review ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>{task.completion_pending_review ? '관리자 확인 대기' : '완료'}</span>
               </div>
               <p className="break-words text-sm font-bold text-slate-800">{task.title}</p>
               <div className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                <span className="mb-0.5 block text-[10px] font-bold text-slate-400">비고{task.remarks_edited_at ? ' (수정됨)' : ''}</span>
+                <span className="mb-0.5 block text-2xs font-bold text-slate-400">비고{task.remarks_edited_at ? ' (수정됨)' : ''}</span>
                 <span className="whitespace-pre-wrap break-words">{task.remarks || '비고 없음'}</span>
               </div>
               <button type="button" onClick={() => setRemarkEditor({ task, text: task.remarks || '' })} className="mt-2 w-full rounded-lg border py-2.5 text-xs font-bold" style={{ borderColor: NAVY, color: NAVY }}>비고 수정</button>
@@ -606,9 +606,9 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '오늘 전체 업무' : '오늘 업무'}</h3>
-                  <p className="mt-0.5 text-[11px] text-slate-400">{today}</p>
+                  <p className="mt-0.5 text-2xs text-slate-400">{today}</p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{todayTasks.length}건</span>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-2xs font-semibold text-slate-600">{todayTasks.length}건</span>
               </div>
               <div className="space-y-2.5">
                 {renderSection('오전 업무', groupedToday.morning, '등록된 오전 업무가 없습니다.')}
@@ -622,9 +622,9 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '내일 전체 업무' : '내일 업무'}</h3>
-                  <p className="mt-0.5 text-[11px] text-slate-400">{tomorrow}</p>
+                  <p className="mt-0.5 text-2xs text-slate-400">{tomorrow}</p>
                 </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-semibold text-slate-600">{tomorrowTasks.length}건</span>
+                <span className="rounded-full bg-slate-100 px-2.5 py-1 text-2xs font-semibold text-slate-600">{tomorrowTasks.length}건</span>
               </div>
               {tomorrowTasks.length ? <div className="space-y-2">{tomorrowTasks.map(task => renderTask(task))}</div> : <p className="rounded-xl border border-dashed px-3 py-2.5 text-center text-xs text-slate-400" style={{ borderColor: BORDER }}>등록된 내일 업무가 없습니다.</p>}
             </div>
@@ -633,7 +633,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-extrabold" style={{ color: NAVY }}>야간 자율업무</h3>
-                  <p className="mt-0.5 text-[11px] text-slate-400">본인이 작성한 야간업무만 표시됩니다.</p>
+                  <p className="mt-0.5 text-2xs text-slate-400">본인이 작성한 야간업무만 표시됩니다.</p>
                 </div>
                 <button type="button" onClick={() => setNightEditor({ task: null, title: '', description: '', date: today })} className="rounded-lg px-3 py-2 text-xs font-bold text-white" style={{ background: NAVY }}>+ 야간 등록</button>
               </div>
@@ -702,7 +702,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
             <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold" style={{ color: NAVY }}>업무 사진</h3>
-                <p className="truncate text-[11px] text-slate-500">{photoViewerTask.title}</p>
+                <p className="truncate text-2xs text-slate-500">{photoViewerTask.title}</p>
               </div>
               <button type="button" onClick={() => setPhotoViewerTask(null)} className="rounded-lg px-2 py-1 text-lg text-slate-400" aria-label="사진 닫기">×</button>
             </div>
@@ -717,7 +717,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
                 );
               })}
             </div>
-            <p className="text-center text-[10px] text-slate-400">사진을 누르면 원본이 새 탭에서 열립니다.</p>
+            <p className="text-center text-2xs text-slate-400">사진을 누르면 원본이 새 탭에서 열립니다.</p>
           </div>
         </div>
       )}
@@ -756,7 +756,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
               <li className="rounded-lg border p-3" style={{ borderColor: BORDER }}>안전줄 상태 점검 확인</li>
               <li className="rounded-lg border p-3" style={{ borderColor: BORDER }}>개인 안전보호구(보안경, 마스크 등) 착용 확인</li>
             </ul>
-            <p className="text-[11px] text-slate-500">이 화면은 안전 안내를 표시하기 위한 것으로, 서명이나 별도 확인 기록은 저장하지 않습니다.</p>
+            <p className="text-2xs text-slate-500">이 화면은 안전 안내를 표시하기 위한 것으로, 서명이나 별도 확인 기록은 저장하지 않습니다.</p>
             <label className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-2.5 text-xs font-medium text-slate-600">
               <input
                 type="checkbox"

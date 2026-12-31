@@ -78,7 +78,7 @@ export default function CalendarDatePicker({
 
   return (
     <div ref={rootRef} className={`relative w-full min-w-0 ${soft ? '' : 'space-y-1'}`}>
-      {label && <label className="block text-[11px] font-semibold text-[#1F2937]">{label}</label>}
+      {label && <label className="block text-2xs font-semibold text-[#1F2937]">{label}</label>}
       <div className="flex min-w-0 items-center gap-1">
         <input type="text" inputMode="numeric" value={inputText}
           onChange={event => setInputText(event.target.value)} onBlur={commitTypedDate}
@@ -107,7 +107,7 @@ export default function CalendarDatePicker({
             <button type="button" onClick={() => moveMonth(1)} aria-label="다음 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronRight className="h-4 w-4" /></button>
           </div>
           <div className="grid grid-cols-7 gap-1 text-center">
-            {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => <div key={day} className={`py-1 text-[11px] font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{day}</div>)}
+            {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => <div key={day} className={`py-1 text-2xs font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{day}</div>)}
             {Array.from({ length: firstDay }, (_, index) => <div key={`empty-${index}`} />)}
             {Array.from({ length: daysInMonth }, (_, index) => {
               const day = index + 1;

@@ -193,7 +193,7 @@ export default function EducationManagement({
 
   const renderScheduleNewBadge = (type: 'education' | 'event', item: any) => {
     if (!isScheduleNew(type, item)) return null;
-    return <span className="text-[10px] font-extrabold text-red-600 ml-1">N</span>;
+    return <span className="text-2xs font-extrabold text-red-600 ml-1">N</span>;
   };
 
   // 이벤트 데이터 불러오기 (useCallback 최적화)
@@ -589,7 +589,7 @@ export default function EducationManagement({
                           <div
                             key={`edu-${edu.id}`}
                             onClick={() => handleOpenEducationDetail(edu)}
-                            className="p-1 rounded text-[10px] bg-slate-100 border border-slate-300 text-[#243B5A] cursor-pointer hover:bg-slate-200 transition truncate font-medium flex items-center gap-1"
+                            className="p-1 rounded text-2xs bg-slate-100 border border-slate-300 text-[#243B5A] cursor-pointer hover:bg-slate-200 transition truncate font-medium flex items-center gap-1"
                           >
                             <span className="w-1.5 h-1.5 rounded-full bg-[#243B5A] shrink-0" />
                             <span className="truncate"><strong className="font-semibold">[교육]</strong> {edu.title}{renderScheduleNewBadge('education', edu)}</span>
@@ -599,7 +599,7 @@ export default function EducationManagement({
                           <div
                             key={`evt-${ev.id}`}
                             onClick={() => handleOpenEventDetail(ev)}
-                            className="p-1 rounded text-[10px] bg-teal-50 border border-teal-200 text-teal-900 cursor-pointer hover:bg-teal-100 transition truncate font-medium flex items-center gap-1"
+                            className="p-1 rounded text-2xs bg-teal-50 border border-teal-200 text-teal-900 cursor-pointer hover:bg-teal-100 transition truncate font-medium flex items-center gap-1"
                           >
                             <span className="w-1.5 h-1.5 rounded-full bg-[#0D9488] shrink-0" />
                             <span className="truncate"><strong className="font-semibold">[EVENT]</strong> {ev.title}{renderScheduleNewBadge('event', ev)}</span>
@@ -635,13 +635,13 @@ export default function EducationManagement({
                         idx !== visibleEducations.length - 1 ? 'border-b border-[#E2E5E9]' : ''
                       }`}
                     >
-                      <span className="shrink-0 text-[10px] font-semibold px-2 py-1 rounded bg-slate-100 text-[#243B5A] border border-slate-200">
+                      <span className="shrink-0 text-2xs font-semibold px-2 py-1 rounded bg-slate-100 text-[#243B5A] border border-slate-200">
                         {edu.edu_date}
                       </span>
                       <span className="min-w-0 flex-1 text-xs font-semibold text-[#1F2937] truncate">
                         {edu.title}{renderScheduleNewBadge('education', edu)}
                       </span>
-                      <span className="hidden sm:block shrink-0 text-[10px] text-[#64748B]">
+                      <span className="hidden sm:block shrink-0 text-2xs text-[#64748B]">
                         {edu.time_slot}
                       </span>
                       {isAdmin && (
@@ -688,13 +688,13 @@ export default function EducationManagement({
                         idx !== visibleEvents.length - 1 ? 'border-b border-[#E2E5E9]' : ''
                       }`}
                     >
-                      <span className="shrink-0 text-[10px] font-semibold px-2 py-1 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                      <span className="shrink-0 text-2xs font-semibold px-2 py-1 rounded bg-teal-50 text-teal-800 border border-teal-200">
                         {ev.event_date}
                       </span>
                       <span className="min-w-0 flex-1 text-xs font-semibold text-[#1F2937] truncate">
                         {ev.title}{renderScheduleNewBadge('event', ev)}
                       </span>
-                      <span className="hidden sm:block shrink-0 text-[10px] text-[#64748B]">
+                      <span className="hidden sm:block shrink-0 text-2xs text-[#64748B]">
                         {ev.time_slot || ''}
                       </span>
                       {isAdmin && (
@@ -763,7 +763,7 @@ export default function EducationManagement({
               <span className="text-[#243B5A]">{currentUser.name}</span>님, 교육 대상자로 지정되었습니다.
             </h3>
 
-            <p className="text-[11px] text-[#64748B] mb-3">
+            <p className="text-2xs text-[#64748B] mb-3">
               배정된 교육 일정을 확인해 주세요.
             </p>
 
@@ -892,10 +892,10 @@ export default function EducationManagement({
 
                   <div className="flex flex-wrap gap-1 p-2 bg-slate-50 border border-[#E2E5E9] rounded-lg min-h-[36px] max-h-24 overflow-y-auto">
                     {assignedWorkers.length === 0 ? (
-                      <span className="text-[11px] text-[#64748B]">배정된 인원이 없습니다.</span>
+                      <span className="text-2xs text-[#64748B]">배정된 인원이 없습니다.</span>
                     ) : (
                       assignedWorkers.map((worker, idx) => (
-                        <span key={idx} className="inline-flex items-center gap-1 bg-white text-[#243B5A] text-[11px] px-2 py-0.5 rounded border border-[#E2E5E9] font-medium">
+                        <span key={idx} className="inline-flex items-center gap-1 bg-white text-[#243B5A] text-2xs px-2 py-0.5 rounded border border-[#E2E5E9] font-medium">
                           {worker}
                           <button
                             type="button"
@@ -978,7 +978,7 @@ export default function EducationManagement({
             </div>
 
             <div className="mb-4">
-              <h3 className="text-[11px] font-bold text-[#64748B] mb-1.5 flex items-center gap-1">
+              <h3 className="text-2xs font-bold text-[#64748B] mb-1.5 flex items-center gap-1">
                 <Users className="h-3 w-3 text-[#243B5A]" />
                 <span>교육 대상자 목록</span>
               </h3>
@@ -990,7 +990,7 @@ export default function EducationManagement({
                     </span>
                   ))
                 ) : (
-                  <span className="text-[11px] text-[#64748B]">배정된 교육 대상자가 없습니다.</span>
+                  <span className="text-2xs text-[#64748B]">배정된 교육 대상자가 없습니다.</span>
                 )}
               </div>
             </div>
@@ -1054,7 +1054,7 @@ export default function EducationManagement({
             </div>
 
             <div className="mb-4">
-              <h3 className="text-[11px] font-bold text-[#64748B] mb-1.5">EVENT 내용</h3>
+              <h3 className="text-2xs font-bold text-[#64748B] mb-1.5">EVENT 내용</h3>
               <div className="p-3 bg-slate-50 rounded-lg border border-[#E2E5E9] text-xs text-[#1F2937] min-h-[60px] whitespace-pre-wrap">
                 {selectedEventForDetail.description || '작성된 내용이 없습니다.'}
               </div>

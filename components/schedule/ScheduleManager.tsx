@@ -109,7 +109,7 @@ function UploadDialog({ fileName, sheets, people, retiredNames, data, onClose, o
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
           {sheets.map((sheet) => <label key={sheet.month} className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-2.5 text-xs ${months.has(sheet.month) ? 'border-[#243B5A] bg-[#EEF2F7]' : 'border-[#E2E5E9]'}`}>
             <input type="checkbox" checked={months.has(sheet.month)} disabled={busy} onChange={() => { toggleMonth(sheet.month); setError(''); }} className="h-4 w-4 accent-[#243B5A]" />
-            <span><b className="block">{monthLabel(sheet.month)}</b><span className="text-[10px] text-[#64748B]">{sheet.rows.length}명{exists(sheet.month) ? ' · 이미 있음' : ''}</span></span>
+            <span><b className="block">{monthLabel(sheet.month)}</b><span className="text-2xs text-[#64748B]">{sheet.rows.length}명{exists(sheet.month) ? ' · 이미 있음' : ''}</span></span>
           </label>)}
         </div>
       </div>
@@ -117,7 +117,7 @@ function UploadDialog({ fileName, sheets, people, retiredNames, data, onClose, o
       {noChart.length > 0 && <div className="rounded-lg bg-[#F5F6F8] p-3 text-xs leading-relaxed text-[#1F2937]">{noChart.join(', ')}은 공정 스케줄이 없습니다. 이미 올라온 공정 스케줄은 그대로 두고, 새로 올리는 달은 CABIN 업무명이 비어 있게 됩니다.</div>}
       <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs text-[#1F2937]">
         <input type="checkbox" checked={announce} disabled={busy} onChange={(e) => setAnnounce(e.target.checked)} className="h-4 w-4 accent-[#243B5A]" />
-        <span><b>전 직원에게 알림 보내기</b><span className="block text-[11px] text-[#64748B]">여러 달을 올려도 한 번만 가고, 이번 달부터의 근무표만 알립니다.</span></span>
+        <span><b>전 직원에게 알림 보내기</b><span className="block text-2xs text-[#64748B]">여러 달을 올려도 한 번만 가고, 이번 달부터의 근무표만 알립니다.</span></span>
       </label>
       {todo.size > 0 && <div className="space-y-2">
         <div className="text-xs font-bold text-[#1F2937]">계정 확인이 필요한 사람</div>
@@ -209,7 +209,7 @@ function EditDialog({ row, initialDay, data, people, onClose, onSaved }: { row: 
     </>}>
       {single ? <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2"><b className="text-base text-[#243B5A]">{Number(data.month.slice(5))}월 {single}일 ({WEEKDAYS[weekdayOf(dateKey(data.month, single))]})</b>
-          <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(cells[single].code, isRestDay(dateKey(data.month, single), data.holidays))}`}>{displayCode(cells[single].code) || '근무 없음'}</span>{cells[single].mark && <span className="text-[11px] font-bold text-violet-700">{cells[single].mark}</span>}</div>
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(cells[single].code, isRestDay(dateKey(data.month, single), data.holidays))}`}>{displayCode(cells[single].code) || '근무 없음'}</span>{cells[single].mark && <span className="text-2xs font-bold text-violet-700">{cells[single].mark}</span>}</div>
         <button type="button" onClick={openCalendar} className={`${subButton} shrink-0`}><CalendarDays className="h-4 w-4" /> 다른 날도 선택</button>
       </div> : <>
         <MonthGrid month={data.month} cells={cells} selected={selected} onSelect={toggle} holidays={data.holidays} />
@@ -221,7 +221,7 @@ function EditDialog({ row, initialDay, data, people, onClose, onSaved }: { row: 
           <input value={noteValue} disabled={!selected.size || busy} maxLength={200} onChange={(e) => setNoteText(e.target.value)} aria-label="비고" placeholder="비고 (예: 병원 진료, 밀폐공간 특별교육)" className={noteInput} />
           {!single && <button type="button" disabled={!selected.size || noteText === null} onClick={() => apply()} className={`${chip} shrink-0 bg-white px-3 text-[#243B5A]`}>비고 넣기</button>}
         </div>
-        <p className="text-[11px] text-[#64748B]">비고는 본인과 관리자에게 보입니다.{!single && ' 비고를 적고 아래 근무를 누르면 함께 들어갑니다.'}</p>
+        <p className="text-2xs text-[#64748B]">비고는 본인과 관리자에게 보입니다.{!single && ' 비고를 적고 아래 근무를 누르면 함께 들어갑니다.'}</p>
         <div className="grid grid-cols-4 gap-1.5">
           {EDIT_CODES.map((code) => <button key={code} type="button" disabled={!selected.size} onClick={() => apply(code)} className={`${chip} ${codeStyle(code)}`}>{code}</button>)}
         </div>
@@ -236,7 +236,7 @@ function EditDialog({ row, initialDay, data, people, onClose, onSaved }: { row: 
         <button type="button" disabled={!selected.size} onClick={() => apply(null)} className={`${chip} w-full bg-white text-rose-700`}>근무 비우기</button>
       </div>
       <div className="space-y-1">
-        <div className="text-[11px] font-bold text-[#64748B]">연결된 계정</div>
+        <div className="text-2xs font-bold text-[#64748B]">연결된 계정</div>
         <AppSelect ariaLabel="연결 계정" className={selectClass} value={account} onChange={setAccount} options={[{ value: NONE, label: '미등록 (연결 안 함)' }, ...people.map((p) => ({ value: p.id, label: `${p.name} (${p.id})` }))]} />
       </div>
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>}
@@ -278,7 +278,7 @@ function ManagersDialog({ data, people, onClose, onSaved }: { data: ManageMonth;
           </label>
         ))}
       </div>
-      <p className="text-[11px] text-[#64748B]">인사관리 메뉴를 쓰는 관리자 계정만 표시됩니다.</p>
+      <p className="text-2xs text-[#64748B]">인사관리 메뉴를 쓰는 관리자 계정만 표시됩니다.</p>
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>}
     </Modal>
   );
@@ -310,7 +310,7 @@ function LeaveHistory({ items, busy, onDelete }: { items: NonNullable<ManageMont
   return (
     <div className={`${panel} space-y-1.5`}>
       <div className="flex items-center justify-between text-xs font-bold text-[#1F2937]">
-        <span>전체 직원 휴가 등록·취소 내역 <span className="font-semibold text-[#64748B]">(최근 7일)</span>{fresh > 0 && <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-rose-600 px-2 py-0.5 text-[10px] text-white">새 내역 {fresh}</span>}</span>
+        <span>전체 직원 휴가 등록·취소 내역 <span className="font-semibold text-[#64748B]">(최근 7일)</span>{fresh > 0 && <span className="ml-1.5 inline-block whitespace-nowrap rounded-full bg-rose-600 px-2 py-0.5 text-2xs text-white">새 내역 {fresh}</span>}</span>
         <span className="flex shrink-0">
           {items.length > 3 && <button type="button" onClick={() => setOpen(!open)} className="min-h-9 px-2 text-[#243B5A] underline">{open ? '접기' : `전체 ${items.length}건`}</button>}
           <button type="button" disabled={busy} onClick={() => onDelete(items.map((item) => item.id))} className="min-h-9 px-2 text-rose-700 underline disabled:opacity-40">모두 지우기</button>
@@ -320,7 +320,7 @@ function LeaveHistory({ items, busy, onDelete }: { items: NonNullable<ManageMont
         {(open ? items : items.slice(0, 3)).map((item) => (
           <li key={item.id} className="flex min-h-9 items-center justify-between gap-2 py-1.5 text-xs">
             <span className={item.action === 'cancel' ? 'text-[#64748B]' : ''}>{item.id > seen && <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-rose-600 align-middle" aria-label="새 내역" />}<b>{item.name || '이름 없음'}</b> {item.date} ({WEEKDAYS[weekdayOf(item.date)]}) <b>{item.kind}</b> {item.action === 'cancel' ? '취소' : item.kind === '대휴' ? '신청' : '등록'}</span>
-            <span className="flex shrink-0 items-center text-[11px] text-[#94A3B8]">{new Date(item.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}
+            <span className="flex shrink-0 items-center text-2xs text-[#94A3B8]">{new Date(item.at).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })}
               <button type="button" disabled={busy} onClick={() => onDelete([item.id])} aria-label={`${item.name || '이름 없음'} ${item.date} 내역 지우기`} className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F5F6F8] disabled:opacity-40"><X className="h-4 w-4" /></button>
             </span>
           </li>
@@ -447,7 +447,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="이름·팀·호선 검색 (예: 8203)" aria-label="근무표 인원 검색" className="min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white pl-9 pr-3 text-base outline-none focus:border-[#243B5A] sm:text-xs" />
         </label>}
-        {data?.info && <p className="break-all text-[11px] text-[#64748B]">{data.info.source} · {new Date(data.info.uploadedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} {data.info.uploadedBy || ''} 업로드</p>}
+        {data?.info && <p className="break-all text-2xs text-[#64748B]">{data.info.source} · {new Date(data.info.uploadedAt).toLocaleString('ko-KR', { dateStyle: 'short', timeStyle: 'short' })} {data.info.uploadedBy || ''} 업로드</p>}
       </div>
       {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error} <button type="button" className="ml-2 underline" onClick={() => load()}>다시 시도</button></div>}
       {!data && busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>근무표를 불러오는 중...</div>}
@@ -481,12 +481,12 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
           </div>
           {teams.map((team) => (
             <div key={team}>
-              <div className="mb-1 text-[11px] font-bold text-[#64748B]">{team}</div>
+              <div className="mb-1 text-2xs font-bold text-[#64748B]">{team}</div>
               <div className="divide-y divide-[#E2E5E9] rounded-lg border border-[#E2E5E9]">
                 {rows.filter((row) => row.team === team).map((row) => (
                   <button key={row.id} type="button" onClick={() => setEditing({ row, day })} className="flex min-h-11 w-full items-center justify-between px-3 text-left text-xs">
-                    <span className="font-bold text-[#1F2937]">{row.name}{!row.userId && <em className="ml-1.5 text-[10px] font-semibold not-italic text-amber-700">미등록</em>}{row.notes?.[day] && <span className="block text-[11px] font-normal text-amber-800">{row.notes[day]}</span>}</span>
-                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${codeStyle(codeOf(row, day), restDay(day))}`}>{codeOf(row, day) || '-'}</span>
+                    <span className="font-bold text-[#1F2937]">{row.name}{!row.userId && <em className="ml-1.5 text-2xs font-semibold not-italic text-amber-700">미등록</em>}{row.notes?.[day] && <span className="block text-2xs font-normal text-amber-800">{row.notes[day]}</span>}</span>
+                    <span className={`shrink-0 rounded-full px-2.5 py-1 text-2xs font-bold ${codeStyle(codeOf(row, day), restDay(day))}`}>{codeOf(row, day) || '-'}</span>
                   </button>
                 ))}
               </div>
@@ -496,7 +496,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
 
         {/* PC: 한 달 전체 표. 표 안에서 스크롤하므로 날짜·요일과 이름이 항상 보입니다. */}
         <div className="hidden max-h-[calc(100dvh-90px)] overflow-auto rounded-xl border border-[#E2E5E9] bg-white shadow-xs md:block">
-          <table className="w-full border-separate border-spacing-0 text-center text-[10px]">
+          <table className="w-full border-separate border-spacing-0 text-center text-2xs">
             <thead><tr className="bg-[#F5F6F8]">
               <th className="sticky left-0 top-0 z-30 min-w-24 border-b border-r border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-left text-xs">이름</th>
               {Array.from({ length: total }, (_, i) => {
@@ -508,12 +508,12 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
               <tr><td colSpan={total + 1} className="border-b border-[#E2E5E9] bg-slate-50 p-1.5 text-left text-xs font-bold text-[#64748B]"><span className="sticky left-1.5">{team}</span></td></tr>
               {rows.filter((row) => row.team === team).map((row) => (
                 <tr key={row.id} onClick={() => setEditing({ row, day: null })} className="cursor-pointer hover:outline hover:outline-2 hover:outline-[#243B5A]">
-                  <th className="sticky left-0 z-10 border-b border-r border-[#E2E5E9] bg-white p-1.5 text-left text-xs"><button type="button" className="font-bold">{row.name}</button>{!row.userId && <em className="ml-1 text-[10px] not-italic text-amber-700">미등록</em>}</th>
+                  <th className="sticky left-0 z-10 border-b border-r border-[#E2E5E9] bg-white p-1.5 text-left text-xs"><button type="button" className="font-bold">{row.name}</button>{!row.userId && <em className="ml-1 text-2xs not-italic text-amber-700">미등록</em>}</th>
                   {Array.from({ length: total }, (_, i) => {
                     const code = codeOf(row, i + 1);
                     const cabin = cabinOf(code);
                     const note = row.notes?.[i + 1];
-                    return <td key={i} title={note} onClick={(e) => { e.stopPropagation(); setEditing({ row, day: i + 1 }); }} className={`break-keep hover:ring-2 hover:ring-inset hover:ring-[#243B5A] border-b border-r border-[#E2E5E9] p-0.5 font-semibold [overflow-wrap:anywhere] leading-tight ${codeStyle(code, restDay(i + 1))}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : spacedCode(code)}{note && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-300 px-1 text-[8px] leading-tight text-amber-950">비고</span>}</td>;
+                    return <td key={i} title={note} onClick={(e) => { e.stopPropagation(); setEditing({ row, day: i + 1 }); }} className={`break-keep hover:ring-2 hover:ring-inset hover:ring-[#243B5A] border-b border-r border-[#E2E5E9] p-0.5 font-semibold [overflow-wrap:anywhere] leading-tight ${codeStyle(code, restDay(i + 1))}`}>{cabin ? <>{cabin.ship}<br />{cabin.shift}</> : spacedCode(code)}{note && <span className="mx-auto mt-0.5 block w-fit rounded bg-amber-300 px-1 text-2xs leading-tight text-amber-950">비고</span>}</td>;
                   })}
                 </tr>
               ))}

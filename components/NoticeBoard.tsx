@@ -631,7 +631,7 @@ export default function NoticeBoard({
           <div className="flex items-center gap-2">
             <Bell className="h-4 w-4 text-[#243B5A]" />
             <span className="text-xs font-bold text-[#1F2937]">공지사항 목록</span>
-            <span className="text-[10px] text-[#64748B]">총 {notices.length}건</span>
+            <span className="text-2xs text-[#64748B]">총 {notices.length}건</span>
           </div>
         </div>
 
@@ -662,16 +662,16 @@ export default function NoticeBoard({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       {notice.is_pinned && (
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#243B5A] text-white font-bold shrink-0">
+                        <span className="text-2xs px-1.5 py-0.5 rounded bg-[#243B5A] text-white font-bold shrink-0">
                           중요
                         </span>
                       )}
                       <h3 className="text-xs sm:text-sm font-bold text-[#1F2937] truncate">{notice.title}</h3>
                       {isBoardItemNew('notice', notice.id, notice.updated_at || notice.created_at) && (
-                        <span className="text-[10px] font-extrabold text-red-600 shrink-0">N</span>
+                        <span className="text-2xs font-extrabold text-red-600 shrink-0">N</span>
                       )}
                     </div>
-                    <div className="flex items-center gap-3 text-[10px] text-[#64748B]">
+                    <div className="flex items-center gap-3 text-2xs text-[#64748B]">
                       <span>작성자: {notice.author_name}</span>
                       <span>{formatDate(notice.created_at)}</span>
                     </div>
@@ -708,7 +708,7 @@ export default function NoticeBoard({
           <div className="flex items-center gap-2">
             <Lightbulb className="h-4 w-4 text-[#243B5A]" />
             <span className="text-xs font-bold text-[#1F2937]">개선 및 건의, 구매 요청</span>
-            <span className="text-[10px] text-[#64748B]">총 {suggestions.length}건</span>
+            <span className="text-2xs text-[#64748B]">총 {suggestions.length}건</span>
           </div>
         </div>
 
@@ -738,16 +738,16 @@ export default function NoticeBoard({
                       <div className="flex items-center gap-2 mb-1">
                         <h3 className="text-xs sm:text-sm font-bold text-[#1F2937] truncate">{item.title}</h3>
                         {isBoardItemNew('suggestion', item.id, item.updated_at || item.created_at) && (
-                          <span className="text-[10px] font-extrabold text-red-600 shrink-0">N</span>
+                          <span className="text-2xs font-extrabold text-red-600 shrink-0">N</span>
                         )}
                         {item.has_comment && (
-                          <span className="text-[10px] font-bold text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full shrink-0">
+                          <span className="text-2xs font-bold text-green-700 bg-green-50 border border-green-200 px-2 py-0.5 rounded-full shrink-0">
                             댓글 등록 완료
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-[#64748B] line-clamp-1 mb-1.5">{item.content}</p>
-                      <div className="flex items-center gap-3 text-[10px] text-[#64748B]">
+                      <div className="flex items-center gap-3 text-2xs text-[#64748B]">
                         <span>작성자: {item.author_name}</span>
                         <span>{formatDate(item.created_at)}</span>
                       </div>
@@ -788,7 +788,7 @@ export default function NoticeBoard({
             <div className="p-4 sm:p-5 border-b border-[#E2E5E9] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 pr-6">
                 {selectedNotice.is_pinned && (
-                  <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md bg-[#243B5A] text-white font-bold shrink-0">
+                  <span className="inline-flex items-center gap-1 text-2xs px-2 py-0.5 rounded-md bg-[#243B5A] text-white font-bold shrink-0">
                     <Pin className="h-3 w-3" />
                     중요 공지
                   </span>
@@ -805,7 +805,7 @@ export default function NoticeBoard({
 
             {/* 메인 콘텐츠 영역 (스크롤 가능) */}
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3">
-              <div className="flex items-center gap-3 text-[10px] text-[#64748B] pb-2 border-b border-[#E2E5E9]">
+              <div className="flex items-center gap-3 text-2xs text-[#64748B] pb-2 border-b border-[#E2E5E9]">
                 <span>작성자: {selectedNotice.author_name}</span>
                 <span className="flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
@@ -854,7 +854,7 @@ export default function NoticeBoard({
             {/* 상단 고정 영역 */}
             <div className="p-4 sm:p-5 border-b border-[#E2E5E9] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 pr-6 min-w-0">
-                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded bg-[#F5F6F8] border border-[#E2E5E9] text-[#243B5A] font-bold shrink-0">
+                <span className="inline-flex items-center gap-1 text-2xs px-2 py-0.5 rounded bg-[#F5F6F8] border border-[#E2E5E9] text-[#243B5A] font-bold shrink-0">
                   <Lightbulb className="h-3 w-3" />
                   건의
                 </span>
@@ -870,7 +870,7 @@ export default function NoticeBoard({
 
             {/* 스크롤 가능한 본문 및 댓글 영역 */}
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
-              <div className="flex items-center gap-3 text-[10px] text-[#64748B] pb-2 border-b border-[#E2E5E9]">
+              <div className="flex items-center gap-3 text-2xs text-[#64748B] pb-2 border-b border-[#E2E5E9]">
                 <span>작성자: {selectedSuggestion.author_name}</span>
                 <span className="flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
@@ -891,13 +891,13 @@ export default function NoticeBoard({
 
                 <div className="space-y-2 mb-3">
                   {comments.length === 0 ? (
-                    <p className="text-[11px] text-[#64748B] bg-[#F5F6F8] p-3 rounded-lg text-center">
+                    <p className="text-2xs text-[#64748B] bg-[#F5F6F8] p-3 rounded-lg text-center">
                       아직 등록된 답변이 없습니다.
                     </p>
                   ) : (
                     comments.map((c) => (
                       <div key={c.id} className="bg-[#F5F6F8] p-3 rounded-lg border border-[#E2E5E9] space-y-1">
-                        <div className="flex justify-between items-center text-[10px] text-[#64748B]">
+                        <div className="flex justify-between items-center text-2xs text-[#64748B]">
                           <div className="flex items-center gap-2">
                             <span className="font-bold text-[#243B5A] flex items-center gap-1">
                               <User className="h-3 w-3" />
@@ -962,7 +962,7 @@ export default function NoticeBoard({
                     </button>
                   </form>
                 ) : (
-                  <p className="text-[10px] text-[#64748B] text-center pt-1">
+                  <p className="text-2xs text-[#64748B] text-center pt-1">
                     * 답변 작성을 위한 권한은 관리자 계정에게만 부여됩니다.
                   </p>
                 )}
@@ -1034,7 +1034,7 @@ export default function NoticeBoard({
                 />
                 <div>
                   <div className="text-xs font-semibold text-[#1F2937]">중요 공지로 상단 고정</div>
-                  <div className="text-[10px] text-[#64748B]">중요 공지는 일반 공지보다 위에 표시됩니다.</div>
+                  <div className="text-2xs text-[#64748B]">중요 공지는 일반 공지보다 위에 표시됩니다.</div>
                 </div>
               </label>
 
@@ -1143,7 +1143,7 @@ export default function NoticeBoard({
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4 z-50">
           <div className="bg-white border border-[#E2E5E9] rounded-xl max-w-lg w-full max-h-[85vh] shadow-xl relative text-[#1F2937] overflow-hidden flex flex-col">
             <div className="p-4 sm:p-5 border-b border-[#E2E5E9] flex items-center justify-between shrink-0">
-              <span className="inline-flex items-center gap-1 text-[10px] px-2 py-1 rounded-md bg-[#243B5A] text-white font-bold">
+              <span className="inline-flex items-center gap-1 text-2xs px-2 py-1 rounded-md bg-[#243B5A] text-white font-bold">
                 <Pin className="h-3 w-3" />
                 중요 공지 알림
               </span>
@@ -1157,7 +1157,7 @@ export default function NoticeBoard({
 
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3">
               <h2 className="text-sm sm:text-base font-bold text-[#1F2937]">{popupNotice.title}</h2>
-              <div className="flex items-center gap-3 text-[10px] text-[#64748B] pb-2 border-b border-[#E2E5E9]">
+              <div className="flex items-center gap-3 text-2xs text-[#64748B] pb-2 border-b border-[#E2E5E9]">
                 <span>작성자: {popupNotice.author_name}</span>
                 <span className="flex items-center gap-1">
                   <Calendar className="h-3 w-3" />

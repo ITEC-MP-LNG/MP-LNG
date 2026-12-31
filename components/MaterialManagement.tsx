@@ -2722,7 +2722,7 @@ if (cat !== 'VBT') return false;
 
             <form onSubmit={handleCabinBatchIssue} className="space-y-3 text-xs">
               <div className="bg-blue-50 p-2.5 rounded-md border border-blue-200 space-y-1">
-                <span className="text-[10px] text-blue-700 block font-semibold">선택된 품목 수량</span>
+                <span className="text-2xs text-blue-700 block font-semibold">선택된 품목 수량</span>
                 <p className="font-bold text-blue-900 text-sm">총 {selectedCabinIds.length}개 품목</p>
               </div>
 
@@ -2757,7 +2757,7 @@ if (cat !== 'VBT') return false;
 
             <form onSubmit={handleCabinBatchReturn} className="space-y-3 text-xs">
               <div className="bg-blue-50 p-2.5 rounded-md border border-blue-200 space-y-1">
-                <span className="text-[10px] text-blue-700 block font-semibold">선택된 반납 대상 품목</span>
+                <span className="text-2xs text-blue-700 block font-semibold">선택된 반납 대상 품목</span>
                 <p className="font-bold text-blue-900 text-sm">총 {selectedCabinIds.length}개 품목 일괄 반납</p>
               </div>
 
@@ -2768,7 +2768,7 @@ if (cat !== 'VBT') return false;
                 </label>
                 {cabinBatchReturnHasIssue && (
                   <>
-                    <p className="text-[10px] text-amber-800">선택된 불출 품목 중 이상이 있는 자재에만 체크하세요.</p>
+                    <p className="text-2xs text-amber-800">선택된 불출 품목 중 이상이 있는 자재에만 체크하세요.</p>
                     <div className="max-h-36 overflow-y-auto space-y-1.5">
                       {cabinInventoryList.filter(item => selectedCabinIds.includes(String(item.id))).map(item => {
                         const id = String(item.id);
@@ -2776,8 +2776,8 @@ if (cat !== 'VBT') return false;
                         return (
                           <label key={id} className="flex items-start gap-2 rounded-md border border-amber-200 bg-white p-2 cursor-pointer">
                             <input type="checkbox" checked={checked} onChange={e => setCabinBatchIssueIds(prev => e.target.checked ? Array.from(new Set([...prev, id])) : prev.filter(value => value !== id))} className="mt-0.5 h-4 w-4 accent-amber-600 rounded" />
-                            <span className="min-w-0 flex-1 text-[11px] text-[#1F2937]">{item.item || item.no || '품목명 미확인'} <span className="text-[#64748B]">({item.no || '-'})</span></span>
-                            {checked && <span className="shrink-0 text-[10px] font-bold text-amber-800">이상 있음</span>}
+                            <span className="min-w-0 flex-1 text-2xs text-[#1F2937]">{item.item || item.no || '품목명 미확인'} <span className="text-[#64748B]">({item.no || '-'})</span></span>
+                            {checked && <span className="shrink-0 text-2xs font-bold text-amber-800">이상 있음</span>}
                           </label>
                         );
                       })}
@@ -2817,7 +2817,7 @@ if (cat !== 'VBT') return false;
 
             <form onSubmit={handleSubmitReturn} className="space-y-3 text-xs">
               <div className="bg-[#F5F6F8] p-2.5 rounded-md border border-[#E2E5E9] space-y-1">
-                <span className="text-[10px] text-[#64748B] block">품목명</span>
+                <span className="text-2xs text-[#64748B] block">품목명</span>
                 <p className="font-bold text-[#1F2937]">{targetReturnLog.item_name}</p>
               </div>
 
@@ -2831,7 +2831,7 @@ if (cat !== 'VBT') return false;
                   onChange={e => setReturnQty(Number(e.target.value))} 
                   className="w-full px-2.5 py-1.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937] font-bold" 
                 />
-                <span className="text-[10px] text-[#64748B] mt-1 block">불출된 수량과 실제 반납 수량이 일치하는지 확인해주세요.</span>
+                <span className="text-2xs text-[#64748B] mt-1 block">불출된 수량과 실제 반납 수량이 일치하는지 확인해주세요.</span>
               </div>
 
               {targetReturnLog.batch_id && returnBatchItems.length > 0 ? (
@@ -2842,7 +2842,7 @@ if (cat !== 'VBT') return false;
                   </label>
                   {returnHasIssue && (
                     <>
-                      <p className="text-[10px] text-amber-800">불출된 자재 전체가 표시됩니다. 이상이 있는 자재에만 개별 체크하세요.</p>
+                      <p className="text-2xs text-amber-800">불출된 자재 전체가 표시됩니다. 이상이 있는 자재에만 개별 체크하세요.</p>
                       <div className="max-h-40 overflow-y-auto space-y-1.5">
                         {returnBatchItems.map((row: any) => {
                           const id = String(row.inventory_id);
@@ -2855,8 +2855,8 @@ if (cat !== 'VBT') return false;
                                 onChange={e => setReturnIssueItemIds(prev => e.target.checked ? Array.from(new Set([...prev, id])) : prev.filter(value => value !== id))}
                                 className="mt-0.5 h-4 w-4 accent-amber-600 rounded"
                               />
-                              <span className="min-w-0 flex-1 text-[11px] text-[#1F2937]">{row.item_name || row.item_code || '품목명 미확인'} <span className="text-[#64748B]">({row.quantity || 1}개)</span></span>
-                              {checked && <span className="shrink-0 text-[10px] font-bold text-amber-800">이상 있음</span>}
+                              <span className="min-w-0 flex-1 text-2xs text-[#1F2937]">{row.item_name || row.item_code || '품목명 미확인'} <span className="text-[#64748B]">({row.quantity || 1}개)</span></span>
+                              {checked && <span className="shrink-0 text-2xs font-bold text-amber-800">이상 있음</span>}
                             </label>
                           );
                         })}
@@ -2902,8 +2902,8 @@ if (cat !== 'VBT') return false;
 
             <form onSubmit={handleSubmitEditLog} className="space-y-3 text-xs">
               <div className="bg-[#F5F6F8] p-2.5 rounded-md border border-[#E2E5E9] space-y-1">
-                <span className="text-[10px] text-[#64748B] block">품목명 / 구분</span>
-                <p className="font-bold text-[#1F2937]">{targetEditLog.item_name} <span className="text-[10px] font-normal text-blue-600">[{targetEditLog.type}]</span></p>
+                <span className="text-2xs text-[#64748B] block">품목명 / 구분</span>
+                <p className="font-bold text-[#1F2937]">{targetEditLog.item_name} <span className="text-2xs font-normal text-blue-600">[{targetEditLog.type}]</span></p>
               </div>
 
               <div>
@@ -3031,7 +3031,7 @@ if (cat !== 'VBT') return false;
                         type="button"
                         onClick={() => moveCabinSheet(index, -1)}
                         disabled={index === 0}
-                        className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-[10px] disabled:opacity-30"
+                        className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-2xs disabled:opacity-30"
                         title="위로 이동"
                       >
                         ▲
@@ -3040,7 +3040,7 @@ if (cat !== 'VBT') return false;
                         type="button"
                         onClick={() => moveCabinSheet(index, 1)}
                         disabled={index === customCabinSheets.length - 1}
-                        className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-[10px] disabled:opacity-30"
+                        className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-2xs disabled:opacity-30"
                         title="아래로 이동"
                       >
                         ▼
@@ -3065,7 +3065,7 @@ if (cat !== 'VBT') return false;
                               showCenterToast('CABIN 종류 수정 실패: ' + (error?.message || '알 수 없는 오류'));
                             }
                           }}
-                          className="px-1.5 py-0.5 bg-blue-600 text-white rounded text-[10px]"
+                          className="px-1.5 py-0.5 bg-blue-600 text-white rounded text-2xs"
                         >
                           저장
                         </button>
@@ -3075,7 +3075,7 @@ if (cat !== 'VBT') return false;
                             setEditingSheetIndex(index);
                             setEditSheetInputValue(sheet);
                           }}
-                          className="px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded text-[10px]"
+                          className="px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded text-2xs"
                         >
                           수정
                         </button>
@@ -3094,7 +3094,7 @@ if (cat !== 'VBT') return false;
                             }
                           });
                         }}
-                        className="px-1.5 py-0.5 bg-red-100 text-red-600 rounded text-[10px]"
+                        className="px-1.5 py-0.5 bg-red-100 text-red-600 rounded text-2xs"
                       >
                         삭제
                       </button>
@@ -3114,17 +3114,17 @@ if (cat !== 'VBT') return false;
               <h3 className="text-sm font-bold">{inventoryTab === 'CABIN' ? '자재명 추가 / 수정 / 삭제' : '자재 종류 추가 / 수정 / 삭제'}</h3>
               <button onClick={() => { setIsItemSubCatModalOpen(false); setEditingItemSubCatId(null); }}><X className="h-4 w-4" /></button>
             </div>
-            <p className="text-[11px] text-[#64748B]">{inventoryTab === 'CABIN' ? 'CABIN 자재명 탭을 추가하거나 이름 및 연결 자재를 수정할 수 있습니다. 삭제해도 실제 CABIN 자재 데이터는 삭제되지 않습니다.' : '실제 자재명은 변경하지 않고, 선택한 자재들을 하나의 종류로 묶어 보여줍니다.'}</p>
+            <p className="text-2xs text-[#64748B]">{inventoryTab === 'CABIN' ? 'CABIN 자재명 탭을 추가하거나 이름 및 연결 자재를 수정할 수 있습니다. 삭제해도 실제 CABIN 자재 데이터는 삭제되지 않습니다.' : '실제 자재명은 변경하지 않고, 선택한 자재들을 하나의 종류로 묶어 보여줍니다.'}</p>
 
             <div className="border border-[#E2E5E9] rounded-lg p-3 space-y-2 bg-[#F8FAFC]">
               <div className="flex gap-1">
                 <input type="text" placeholder="예: 몽키 스패너" value={newItemSubCatName} onChange={e=>setNewItemSubCatName(e.target.value)} className="flex-1 px-2.5 py-1.5 border border-[#E2E5E9] rounded text-xs bg-white" />
                 <button type="button" onClick={handleAddItemSubCategory} className="px-3 py-1.5 bg-[#243B5A] text-white rounded text-xs font-semibold">추가</button>
               </div>
-              <div className="text-[10px] text-[#64748B]">연결할 실제 자재명 선택 (선택하지 않으면 종류만 먼저 만들 수 있습니다)</div>
+              <div className="text-2xs text-[#64748B]">연결할 실제 자재명 선택 (선택하지 않으면 종류만 먼저 만들 수 있습니다)</div>
               <div className="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1">
                 {currentMaterialNames.map(name => (
-                  <label key={name} className="flex items-center gap-1.5 text-[11px] bg-white border border-[#E2E5E9] rounded px-2 py-1">
+                  <label key={name} className="flex items-center gap-1.5 text-2xs bg-white border border-[#E2E5E9] rounded px-2 py-1">
                     <input type="checkbox" checked={newItemSubCatMaterialNames.includes(name)} onChange={e=>setNewItemSubCatMaterialNames(prev=>e.target.checked ? [...prev,name] : prev.filter(v=>v!==name))} />
                     <span className="truncate" title={name}>{name}</span>
                   </label>
@@ -3140,29 +3140,29 @@ if (cat !== 'VBT') return false;
                       <input type="text" value={editingItemSubCatName} onChange={e=>setEditingItemSubCatName(e.target.value)} className="w-full px-2 py-1 border border-[#E2E5E9] rounded text-xs bg-white" />
                       <div className="max-h-28 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1">
                         {currentMaterialNames.map(name => (
-                          <label key={name} className="flex items-center gap-1.5 text-[10px] bg-white border border-[#E2E5E9] rounded px-2 py-1">
+                          <label key={name} className="flex items-center gap-1.5 text-2xs bg-white border border-[#E2E5E9] rounded px-2 py-1">
                             <input type="checkbox" checked={editingItemSubCatMaterialNames.includes(name)} onChange={e=>setEditingItemSubCatMaterialNames(prev=>e.target.checked ? [...prev,name] : prev.filter(v=>v!==name))} />
                             <span className="truncate" title={name}>{name}</span>
                           </label>
                         ))}
                       </div>
                       <div className="flex gap-1 justify-end">
-                        <button type="button" onClick={handleSaveItemSubCategoryEdit} className="px-2 py-1 bg-blue-600 text-white rounded text-[10px]">저장</button>
-                        <button type="button" onClick={()=>setEditingItemSubCatId(null)} className="px-2 py-1 bg-gray-200 text-[#64748B] rounded text-[10px]">취소</button>
+                        <button type="button" onClick={handleSaveItemSubCategoryEdit} className="px-2 py-1 bg-blue-600 text-white rounded text-2xs">저장</button>
+                        <button type="button" onClick={()=>setEditingItemSubCatId(null)} className="px-2 py-1 bg-gray-200 text-[#64748B] rounded text-2xs">취소</button>
                       </div>
                     </div>
                   ) : (
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="font-semibold text-xs truncate">{entry.name}</div>
-                        <div className="text-[10px] text-[#64748B] truncate">{entry.materialNames.length ? `${entry.materialNames.length}개 자재 연결` : '연결된 자재 없음'}</div>
+                        <div className="text-2xs text-[#64748B] truncate">{entry.materialNames.length ? `${entry.materialNames.length}개 자재 연결` : '연결된 자재 없음'}</div>
                       </div>
                       <div className="flex gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => moveCurrentItemSubCategory(currentItemSubCategoryEntries.findIndex(item => item.name === entry.name), -1)}
                           disabled={currentItemSubCategoryEntries.findIndex(item => item.name === entry.name) === 0}
-                          className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-[10px] disabled:opacity-30"
+                          className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-2xs disabled:opacity-30"
                           title="위로 이동"
                         >
                           ▲
@@ -3171,19 +3171,19 @@ if (cat !== 'VBT') return false;
                           type="button"
                           onClick={() => moveCurrentItemSubCategory(currentItemSubCategoryEntries.findIndex(item => item.name === entry.name), 1)}
                           disabled={currentItemSubCategoryEntries.findIndex(item => item.name === entry.name) === currentItemSubCategoryEntries.length - 1}
-                          className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-[10px] disabled:opacity-30"
+                          className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-2xs disabled:opacity-30"
                           title="아래로 이동"
                         >
                           ▼
                         </button>
-                        <button type="button" onClick={()=>{ setEditingItemSubCatId(entry.id); setEditingItemSubCatName(entry.name); setEditingItemSubCatMaterialNames([...entry.materialNames]); }} className="px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded text-[10px]">수정</button>
-                        <button type="button" onClick={()=>handleDeleteItemSubCategory(entry.name)} className="px-1.5 py-0.5 bg-red-100 text-red-600 rounded text-[10px]">삭제</button>
+                        <button type="button" onClick={()=>{ setEditingItemSubCatId(entry.id); setEditingItemSubCatName(entry.name); setEditingItemSubCatMaterialNames([...entry.materialNames]); }} className="px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded text-2xs">수정</button>
+                        <button type="button" onClick={()=>handleDeleteItemSubCategory(entry.name)} className="px-1.5 py-0.5 bg-red-100 text-red-600 rounded text-2xs">삭제</button>
                       </div>
                     </div>
                   )}
                 </div>
               ))}
-              {currentItemSubCategoryEntries.length === 0 && <div className="text-[11px] text-[#94A3B8] text-center py-3">등록된 자재 종류가 없습니다.</div>}
+              {currentItemSubCategoryEntries.length === 0 && <div className="text-2xs text-[#94A3B8] text-center py-3">등록된 자재 종류가 없습니다.</div>}
             </div>
           </div>
         </div>
@@ -3249,7 +3249,7 @@ if (cat !== 'VBT') return false;
                         type="button"
                         onClick={() => moveCurrentSubCategory(index, -1)}
                         disabled={index === 0}
-                        className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-[10px] disabled:opacity-30"
+                        className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-2xs disabled:opacity-30"
                         title="위로 이동"
                       >
                         ▲
@@ -3258,7 +3258,7 @@ if (cat !== 'VBT') return false;
                         type="button"
                         onClick={() => moveCurrentSubCategory(index, 1)}
                         disabled={index === getCurrentSubCategories().length - 1}
-                        className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-[10px] disabled:opacity-30"
+                        className="px-1 py-0.5 bg-white border border-[#E2E5E9] text-[#64748B] rounded text-2xs disabled:opacity-30"
                         title="아래로 이동"
                       >
                         ▼
@@ -3288,7 +3288,7 @@ if (cat !== 'VBT') return false;
                               showCenterToast('서브 카테고리 수정 실패: ' + (error?.message || '알 수 없는 오류'));
                             }
                           }}
-                          className="px-1.5 py-0.5 bg-blue-600 text-white rounded text-[10px]"
+                          className="px-1.5 py-0.5 bg-blue-600 text-white rounded text-2xs"
                         >
                           저장
                         </button>
@@ -3298,7 +3298,7 @@ if (cat !== 'VBT') return false;
                             setEditingSubCatIndex(index);
                             setEditSubCatInputValue(cat);
                           }}
-                          className="px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded text-[10px]"
+                          className="px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded text-2xs"
                         >
                           수정
                         </button>
@@ -3326,7 +3326,7 @@ if (cat !== 'VBT') return false;
                             }
                           });
                         }}
-                        className="px-1.5 py-0.5 bg-red-100 text-red-600 rounded text-[10px]"
+                        className="px-1.5 py-0.5 bg-red-100 text-red-600 rounded text-2xs"
                       >
                         삭제
                       </button>
@@ -3380,7 +3380,7 @@ if (cat !== 'VBT') return false;
                   </button>
                 ))}
               </div>
-              <p className="mt-1 px-1 text-[10px] text-[#94A3B8]">부족: 최소 보유수량 이하 · 주의: 최소 보유수량의 {CAUTION_RATIO}배 이하 · 기준 미설정 자재는 정상으로 분류</p>
+              <p className="mt-1 px-1 text-2xs text-[#94A3B8]">부족: 최소 보유수량 이하 · 주의: 최소 보유수량의 {CAUTION_RATIO}배 이하 · 기준 미설정 자재는 정상으로 분류</p>
             </div>
           );
         })()}
@@ -3408,20 +3408,20 @@ if (cat !== 'VBT') return false;
                 >
                   <div className="min-w-0 pr-2 flex-1">
                     <div className="flex items-center space-x-1 mb-0.5 min-w-0">
-                      <span className="bg-amber-100 text-amber-800 text-[10px] font-mono font-bold px-1 py-0.2 rounded shrink-0">{item.code || item.no}</span>
+                      <span className="bg-amber-100 text-amber-800 text-2xs font-mono font-bold px-1 py-0.2 rounded shrink-0">{item.code || item.no}</span>
                       <span className="font-semibold text-[#1F2937] truncate text-xs">{item.name || item.item}</span>
                     </div>
-                    <span className="text-[10px] text-[#64748B] block truncate">만료 예정: {nextCalDate}</span>
+                    <span className="text-2xs text-[#64748B] block truncate">만료 예정: {nextCalDate}</span>
                   </div>
                   <div className="flex flex-col items-end gap-1 shrink-0">
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full text-white ${daysLeft < 0 ? 'bg-rose-600' : 'bg-amber-500'}`}>
+                    <span className={`text-2xs font-bold px-2 py-0.5 rounded-full text-white ${daysLeft < 0 ? 'bg-rose-600' : 'bg-amber-500'}`}>
                       {daysLeft < 0 ? `${-daysLeft}일 지남` : daysLeft === 0 ? 'D-DAY' : `D-${daysLeft}`}
                     </span>
                     {item.type !== 'CABIN' && (
                       <button
                         type="button"
                         onClick={(event) => { event.stopPropagation(); handleOpenLogModal(item, '교정 반출'); }}
-                        className="px-2 py-1 rounded border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 text-[10px] font-semibold whitespace-nowrap"
+                        className="px-2 py-1 rounded border border-blue-300 bg-blue-50 text-blue-700 hover:bg-blue-100 text-2xs font-semibold whitespace-nowrap"
                       >
                         교정 반출
                       </button>
@@ -3461,7 +3461,7 @@ if (cat !== 'VBT') return false;
           >
             <BarChart3 className="h-3.5 w-3.5 shrink-0" />
             <span>소모품 사용량</span>
-            <span className="rounded-full bg-[#243B5A] px-1.5 py-0.5 text-[9px] font-bold leading-none text-white">주별·월별</span>
+            <span className="rounded-full bg-[#243B5A] px-1.5 py-0.5 text-2xs font-bold leading-none text-white">주별·월별</span>
           </button>
         )}
         <div className="relative w-full sm:w-auto">
@@ -3550,7 +3550,7 @@ if (cat !== 'VBT') return false;
             <button
               key={subCat}
               onClick={() => { setSelectedVbtSubCategory(subCat); setSelectedItemSubCategory('전체 보기'); }}
-              className={`flex-1 min-w-[42px] py-1 rounded-md text-[11px] font-semibold transition shrink-0 ${
+              className={`flex-1 min-w-[42px] py-1 rounded-md text-2xs font-semibold transition shrink-0 ${
                 selectedVbtSubCategory === subCat ? 'bg-slate-700 text-white shadow-2xs' : 'bg-[#F5F6F8] text-[#64748B]'
               }`}
             >
@@ -3598,7 +3598,7 @@ if (cat !== 'VBT') return false;
           <button
             type="button"
             onClick={toggleSelectAllCabin}
-            className="px-2.5 py-1 bg-white border border-[#E2E5E9] hover:bg-[#F5F6F8] text-[#243B5A] rounded text-[10px] font-semibold transition shrink-0"
+            className="px-2.5 py-1 bg-white border border-[#E2E5E9] hover:bg-[#F5F6F8] text-[#243B5A] rounded text-2xs font-semibold transition shrink-0"
           >
             {(selectedCabinIds.length === filteredInventory.length) ? '전체 선택 해제' : '전체 선택'}
           </button>
@@ -3623,12 +3623,12 @@ if (cat !== 'VBT') return false;
           return (
             <details className="rounded-lg border border-blue-100 bg-blue-50/60 p-2.5">
               <summary className="flex cursor-pointer flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold text-[#243B5A]">현재 목록 총 수량</span>
+                <span className="text-2xs font-bold text-[#243B5A]">현재 목록 총 수량</span>
                 <span className="text-xs font-bold text-[#243B5A]">{totalQuantity.toLocaleString()} EA</span>
               </summary>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {Array.from(quantityGroups.entries()).map(([name, quantity]) => (
-                  <span key={name} className="inline-flex items-center gap-1 rounded-md border border-[#E2E5E9] bg-white px-2 py-1 text-[10px] text-[#475569]">
+                  <span key={name} className="inline-flex items-center gap-1 rounded-md border border-[#E2E5E9] bg-white px-2 py-1 text-2xs text-[#475569]">
                     <span>{name}</span><strong className="text-[#1F2937]">{quantity.toLocaleString()}</strong>
                   </span>
                 ))}
@@ -3665,20 +3665,20 @@ if (cat !== 'VBT') return false;
                 */}
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                    <span className="text-[10px] font-mono font-bold bg-[#F5F6F8] text-[#243B5A] border border-[#E2E5E9] px-1.5 py-0.5 rounded shrink-0">
+                    <span className="text-2xs font-mono font-bold bg-[#F5F6F8] text-[#243B5A] border border-[#E2E5E9] px-1.5 py-0.5 rounded shrink-0">
                       {isCabin ? (item.no || 'NO-CODE') : item.code}
                     </span>
                     <h3 className="font-bold text-xs sm:text-sm text-[#1F2937] truncate">
                       {isCabin ? item.item : item.name}
                     </h3>
                     {item.vbt_type && (
-                      <span className="text-[10px] bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.2 rounded shrink-0 font-medium">
+                      <span className="text-2xs bg-slate-100 text-slate-700 border border-slate-200 px-1.5 py-0.2 rounded shrink-0 font-medium">
                         {item.vbt_type}
                       </span>
                     )}
                   </div>
 
-                  <div className="text-[11px] text-[#64748B] flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
+                  <div className="text-2xs text-[#64748B] flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
                     {isCabin ? (
                       <>
                         {item.maker_model && <span>제조사/모델: <strong className="text-[#1F2937] font-semibold">{item.maker_model}</strong></span>}
@@ -3713,15 +3713,15 @@ if (cat !== 'VBT') return false;
                   const chip = 'rounded bg-slate-100 px-1.5 py-0.5 text-slate-700';
                   return (
                     <div className="text-right">
-                      <span className="text-[10px] text-[#64748B] block">보유</span>
+                      <span className="text-2xs text-[#64748B] block">보유</span>
                       <span className={`font-bold text-sm ${stock?.status === '부족' ? 'text-red-600' : stock?.status === '주의' ? 'text-amber-600' : 'text-[#1F2937]'}`}>
                         {item.quantity} <span className="text-xs font-normal text-[#64748B]">{item.unit}</span>
                       </span>
                       {stock && stock.status !== '정상' && (
-                        <span className={`ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${stock.status === '부족' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>{stock.status}</span>
+                        <span className={`ml-1.5 rounded px-1.5 py-0.5 text-2xs font-bold ${stock.status === '부족' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-800'}`}>{stock.status}</span>
                       )}
                       {flow && (
-                        <div className="mt-1 flex flex-wrap justify-end gap-1 text-[10px]">
+                        <div className="mt-1 flex flex-wrap justify-end gap-1 text-2xs">
                           {flow.reliable ? (
                             <>
                               <span className={chip}>입고 {flow.totalIn}</span>
@@ -3735,7 +3735,7 @@ if (cat !== 'VBT') return false;
                         </div>
                       )}
                       {!flow && hasInitial && (
-                        <div className="mt-1 flex flex-wrap justify-end gap-1 text-[10px]">
+                        <div className="mt-1 flex flex-wrap justify-end gap-1 text-2xs">
                           <span className={chip}>전체 {initialQty}</span>
                           {/* [보류] 불출중 표시 (아날로그 처리)
                           {initialQty > Number(item.quantity || 0) && <span className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-700">불출중 {initialQty - Number(item.quantity || 0)}</span>}
@@ -3803,7 +3803,7 @@ if (cat !== 'VBT') return false;
                   )}
                   {!isCabin && item.type !== '소모성' && isCalibrationItem(item) && (
                     <Select value="" onValueChange={(value) => handleOpenLogModal(item, value as '교정 반출' | '교정 반입')}>
-                      <SelectTrigger aria-label="교정 작업 선택" className="h-8 w-[76px] sm:w-[92px] max-w-full border-blue-200 bg-blue-50 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold text-blue-700 shadow-none focus:ring-0">
+                      <SelectTrigger aria-label="교정 작업 선택" className="h-8 w-[76px] sm:w-[92px] max-w-full border-blue-200 bg-blue-50 px-1.5 sm:px-2 text-2xs sm:text-xs font-semibold text-blue-700 shadow-none focus:ring-0">
                         <SelectValue placeholder="교정 ▾" />
                       </SelectTrigger>
                       <SelectContent>
@@ -3851,7 +3851,7 @@ if (cat !== 'VBT') return false;
 
         {filteredInventory.length > inventoryListPageSize && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E2E5E9] px-2 py-3">
-            <span className="text-[11px] text-[#64748B]">총 {filteredInventory.length}개 중 {((inventoryListPage - 1) * inventoryListPageSize) + 1}–{Math.min(inventoryListPage * inventoryListPageSize, filteredInventory.length)}개</span>
+            <span className="text-2xs text-[#64748B]">총 {filteredInventory.length}개 중 {((inventoryListPage - 1) * inventoryListPageSize) + 1}–{Math.min(inventoryListPage * inventoryListPageSize, filteredInventory.length)}개</span>
             <div className="flex items-center gap-1">
               <button type="button" disabled={inventoryListPage <= 1} onClick={() => setInventoryListPage(1)} className="rounded-md border border-[#E2E5E9] px-2.5 py-1.5 text-xs font-semibold text-[#243B5A] disabled:opacity-40">처음</button>
               <button type="button" disabled={inventoryListPage <= 1} onClick={() => setInventoryListPage(page => Math.max(1, page - 1))} className="rounded-md border border-[#E2E5E9] px-2.5 py-1.5 text-xs font-semibold text-[#243B5A] disabled:opacity-40">이전</button>
@@ -3908,7 +3908,7 @@ if (cat !== 'VBT') return false;
                       key={value}
                       type="button"
                       onClick={() => { setHistoryTypeFilter(value); setHistoryCategoryFilter('전체'); setSelectedLogIds([]); }}
-                      className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold transition ${historyTypeFilter === value ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}
+                      className={`rounded-full border px-3 py-1.5 text-2xs font-semibold transition ${historyTypeFilter === value ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}
                     >
                       {label}
                     </button>
@@ -3921,14 +3921,14 @@ if (cat !== 'VBT') return false;
                         key={category}
                         type="button"
                         onClick={() => { setHistoryCategoryFilter(category); setSelectedLogIds([]); }}
-                        className={`rounded-md border px-2 py-1 text-[10px] font-semibold ${historyCategoryFilter === category ? 'border-[#243B5A] bg-[#E8EEF6] text-[#243B5A]' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}
+                        className={`rounded-md border px-2 py-1 text-2xs font-semibold ${historyCategoryFilter === category ? 'border-[#243B5A] bg-[#E8EEF6] text-[#243B5A]' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}
                       >
                         {category === '전체' ? '전체 종류' : category}
                       </button>
                     ))}
                   </div>
                 )}
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-[#64748B]">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-[#64748B]">
                   <span>최근 {filteredRecentInventoryLogs.length}건 · 반납 완료 건은 아래 반납 이력에서 확인</span>
                   <div className="flex items-center gap-1.5">
                     <button type="button" onClick={handleOpenReturnHistory} className="rounded-md border border-[#E2E5E9] bg-white px-2 py-1 font-semibold text-[#243B5A]">기자재 반납 이력</button>
@@ -3940,7 +3940,7 @@ if (cat !== 'VBT') return false;
                   </div>
                 </div>
                 {isAdmin && logSelectMode && (
-                  <div className="flex items-center justify-between rounded-lg bg-[#F5F6F8] px-3 py-2 text-[11px] font-semibold text-[#64748B]">
+                  <div className="flex items-center justify-between rounded-lg bg-[#F5F6F8] px-3 py-2 text-2xs font-semibold text-[#64748B]">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
@@ -3951,7 +3951,7 @@ if (cat !== 'VBT') return false;
                       전체 선택
                     </label>
                     {selectedLogIds.length > 0 && (
-                      <button onClick={handleOpenBatchDeleteLogs} className="flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
+                      <button onClick={handleOpenBatchDeleteLogs} className="flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 text-2xs font-bold text-white">
                         <Trash2 className="h-3 w-3" /> 선택 삭제 ({selectedLogIds.length})
                       </button>
                     )}
@@ -3981,12 +3981,12 @@ if (cat !== 'VBT') return false;
                       <button type="button" onClick={() => setExpandedLogId(isExpanded ? null : log.id)} className="min-w-0 flex-1 text-left">
                         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                           {log.is_new && <span className="text-xs font-extrabold leading-none text-red-600" title="신규/변경 이력">N</span>}
-                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${badgeClass}`}>{log.type}</span>
+                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-2xs font-bold ${badgeClass}`}>{log.type}</span>
                           <span className="min-w-0 break-words text-xs font-bold text-[#1F2937]">{cleanName}</span>
-                          <span className="shrink-0 text-[10px] text-[#64748B]">{log.quantity}EA</span>
-                          {isIssueAlert && <span className="shrink-0 rounded border border-red-200 bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-red-700">이상 발생</span>}
+                          <span className="shrink-0 text-2xs text-[#64748B]">{log.quantity}EA</span>
+                          {isIssueAlert && <span className="shrink-0 rounded border border-red-200 bg-red-100 px-1.5 py-0.5 text-2xs font-bold text-red-700">이상 발생</span>}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#64748B]">
+                        <div className="mt-0.5 text-2xs text-[#64748B]">
                           {issuedBy || '-'}{log.returned_by ? ` → ${log.returned_by}` : ''} · {formatLogTime(log.created_at)}
                         </div>
                       </button>
@@ -3995,14 +3995,14 @@ if (cat !== 'VBT') return false;
                           type="button"
                           disabled={batchReturnProcessingId === log.batch_id && Boolean(log.batch_id)}
                           onClick={() => handleOpenReturnModal(log)}
-                          className={`shrink-0 rounded-lg px-3 py-2 text-[11px] font-bold text-white disabled:bg-gray-300 ${flags.type.includes('교정 반출') ? 'bg-blue-600' : 'bg-emerald-600'}`}
+                          className={`shrink-0 rounded-lg px-3 py-2 text-2xs font-bold text-white disabled:bg-gray-300 ${flags.type.includes('교정 반출') ? 'bg-blue-600' : 'bg-emerald-600'}`}
                         >
                           {batchReturnProcessingId === log.batch_id && Boolean(log.batch_id) ? '처리중...' : flags.type.includes('교정 반출') ? '교정 반입' : flags.isBatch ? '일괄 반납' : '반납'}
                         </button>
                       ) : null}
                     </div>
                     {isExpanded && (
-                      <div className="space-y-1.5 border-t border-[#E2E5E9] bg-[#F8FAFC] px-3 py-2 text-[11px] text-[#475569]">
+                      <div className="space-y-1.5 border-t border-[#E2E5E9] bg-[#F8FAFC] px-3 py-2 text-2xs text-[#475569]">
                         <div>{new Date(log.created_at).toLocaleString('ko-KR')}</div>
                         {serialNo && <div>시리얼번호: <span className="font-mono">{serialNo}</span></div>}
                         {log.memo ? <div className="whitespace-pre-wrap break-words">메모: {log.memo}</div> : <div className="text-[#94A3B8]">메모 없음</div>}
@@ -4035,7 +4035,7 @@ if (cat !== 'VBT') return false;
                 <div className="space-y-3 max-h-[28rem] overflow-y-auto pr-0.5">
                   {groupedHistoryLogs.map(group => (
                     <div key={group.label} className="space-y-1.5">
-                      <div className="sticky top-0 z-10 bg-white/95 py-0.5 text-[11px] font-bold text-[#64748B]">{group.label}</div>
+                      <div className="sticky top-0 z-10 bg-white/95 py-0.5 text-2xs font-bold text-[#64748B]">{group.label}</div>
                       {group.logs.map(renderLog)}
                     </div>
                   ))}
@@ -4089,7 +4089,7 @@ if (cat !== 'VBT') return false;
               <div className="flex items-center space-x-2">
                 <History className="h-4 w-4 text-[#243B5A]" />
                 <h3 className="text-sm font-bold">기자재 반납 이력</h3>
-                <span className="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-semibold">{filteredReturnHistories.length}건</span>
+                <span className="text-2xs bg-emerald-100 text-emerald-800 px-1.5 py-0.2 rounded font-semibold">{filteredReturnHistories.length}건</span>
               </div>
               <div className="flex items-center space-x-2">
                 {isAdmin && selectedReturnHistoryIds.length > 0 && (
@@ -4121,7 +4121,7 @@ if (cat !== 'VBT') return false;
             )}
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <label htmlFor="return-history-category" className="text-[11px] font-semibold text-[#64748B]">기자재 종류</label>
+              <label htmlFor="return-history-category" className="text-2xs font-semibold text-[#64748B]">기자재 종류</label>
               <Select value={returnHistoryCategoryFilter} onValueChange={value => { setReturnHistoryCategoryFilter(value); setSelectedReturnHistoryIds([]); }}>
                 <SelectTrigger id="return-history-category" className="h-8 min-w-0 max-w-full border-[#E2E5E9] bg-white text-xs text-[#1F2937]">
                   <SelectValue placeholder="전체 종류" />
@@ -4131,7 +4131,7 @@ if (cat !== 'VBT') return false;
                   {Array.from(new Set(inventoryList.filter(item => item.type === '고정' && (item.category || item.sheet_name)).map(item => String(item.category || item.sheet_name)))).sort((a, b) => a.localeCompare(b, 'ko-KR')).map(category => <SelectItem key={category} value={category}>{category}</SelectItem>)}
                 </SelectContent>
               </Select>
-              {returnHistoryCategoryFilter !== '전체' && <button type="button" onClick={() => { setReturnHistoryCategoryFilter('전체'); setSelectedReturnHistoryIds([]); }} className="text-[11px] text-[#64748B] underline">필터 초기화</button>}
+              {returnHistoryCategoryFilter !== '전체' && <button type="button" onClick={() => { setReturnHistoryCategoryFilter('전체'); setSelectedReturnHistoryIds([]); }} className="text-2xs text-[#64748B] underline">필터 초기화</button>}
             </div>
 
             <div className="overflow-y-auto max-h-[65vh] space-y-1.5 flex-1 pr-1">
@@ -4160,12 +4160,12 @@ if (cat !== 'VBT') return false;
                         )}
                         <div className="min-w-0 space-y-1 flex-1">
                           <div className="flex items-center flex-wrap gap-1.5">
-                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">반납완료</span>
+                            <span className="px-1.5 py-0.2 rounded text-2xs font-bold bg-emerald-100 text-emerald-800">반납완료</span>
                             <span className="font-bold text-[#1F2937] truncate">{history.item_name || '-'}</span>
-                            <span className="text-[10px] font-mono bg-white border border-[#E2E5E9] text-[#475569] px-1.5 py-0.2 rounded">시리얼번호: {inventoryList.find(item => item.type === '고정' && (item.code === history.item_code || item.name === history.item_name))?.serial_number || '-'}</span>
-                            <span className="text-[10px] text-[#64748B]">({history.quantity} EA)</span>
+                            <span className="text-2xs font-mono bg-white border border-[#E2E5E9] text-[#475569] px-1.5 py-0.2 rounded">시리얼번호: {inventoryList.find(item => item.type === '고정' && (item.code === history.item_code || item.name === history.item_name))?.serial_number || '-'}</span>
+                            <span className="text-2xs text-[#64748B]">({history.quantity} EA)</span>
                           </div>
-                          <div className="text-[11px] text-[#64748B] flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <div className="text-2xs text-[#64748B] flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span>불출자: <strong className="text-[#1F2937]">{history.issued_by || '-'}</strong></span><span>|</span>
                             <span>반납자: <strong className="text-[#1F2937]">{history.returned_by || '-'}</strong></span><span>|</span>
                             <span>불출일시: {history.issued_at ? new Date(history.issued_at).toLocaleString('ko-KR') : '-'}</span><span>|</span>
@@ -4196,7 +4196,7 @@ if (cat !== 'VBT') return false;
             <div className="flex items-start justify-between border-b border-[#E2E5E9] px-4 py-3">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold">자재 폐기</h3>
-                <p className="mt-1 text-[11px] text-[#64748B] break-words">{disposeItem.name || disposeItem.item} · 현재 보유 {disposeItem.quantity} {disposeItem.unit || 'EA'}</p>
+                <p className="mt-1 text-2xs text-[#64748B] break-words">{disposeItem.name || disposeItem.item} · 현재 보유 {disposeItem.quantity} {disposeItem.unit || 'EA'}</p>
               </div>
               <button type="button" onClick={() => setDisposeItem(null)} disabled={disposeSubmitting} aria-label="닫기"><X className="h-4 w-4" /></button>
             </div>
@@ -4205,7 +4205,7 @@ if (cat !== 'VBT') return false;
                 <div>
                   <label className="mb-1 block font-semibold text-[#64748B]">폐기 수량</label>
                   <input type="number" inputMode="numeric" onFocus={e => e.target.select()} min="1" max={Number(disposeItem.quantity || 0)} step="1" required value={disposeQty} onChange={e => setDisposeQty(Number(e.target.value))} className="w-full rounded-md border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 py-2 font-bold text-[#1F2937]" />
-                  <p className="mt-1 text-[11px] text-red-700">폐기 후 보유수량: {Math.max(0, Number(disposeItem.quantity || 0) - (Number(disposeQty) > 0 ? Number(disposeQty) : 0))} {disposeItem.unit || 'EA'}</p>
+                  <p className="mt-1 text-2xs text-red-700">폐기 후 보유수량: {Math.max(0, Number(disposeItem.quantity || 0) - (Number(disposeQty) > 0 ? Number(disposeQty) : 0))} {disposeItem.unit || 'EA'}</p>
                 </div>
                 <div>
                   <label className="mb-1 block font-semibold text-[#64748B]">폐기 사유 <span className="text-red-500">*</span></label>
@@ -4236,7 +4236,7 @@ if (cat !== 'VBT') return false;
             <div className="flex items-start justify-between">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold">최소 보유수량 설정</h3>
-                <p className="mt-1 text-[11px] text-[#64748B] break-words">{minQtyItem.name || minQtyItem.item} · 현재 보유 {minQtyItem.quantity} {minQtyItem.unit || 'EA'}</p>
+                <p className="mt-1 text-2xs text-[#64748B] break-words">{minQtyItem.name || minQtyItem.item} · 현재 보유 {minQtyItem.quantity} {minQtyItem.unit || 'EA'}</p>
               </div>
               <button type="button" onClick={() => setMinQtyItem(null)} disabled={minQtySaving} aria-label="닫기"><X className="h-4 w-4" /></button>
             </div>
@@ -4245,7 +4245,7 @@ if (cat !== 'VBT') return false;
                 <label className="mb-1 block font-semibold text-[#64748B]">최소 보유수량</label>
                 <input type="number" inputMode="numeric" onFocus={e => e.target.select()} min="0" step="1" autoFocus value={minQtyInput} onChange={e => setMinQtyInput(Number(e.target.value))} className="w-full rounded-md border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 py-2 font-bold text-[#1F2937]" />
               </div>
-              <div className="space-y-1 rounded-lg bg-[#F8FAFC] p-2.5 text-[11px] text-[#475569]">
+              <div className="space-y-1 rounded-lg bg-[#F8FAFC] p-2.5 text-2xs text-[#475569]">
                 <p><strong className="text-red-600">부족</strong>: {Number(minQtyInput) > 0 ? `${Number(minQtyInput)} 이하` : '기준을 입력하세요'}</p>
                 <p><strong className="text-amber-600">주의</strong>: {Number(minQtyInput) > 0 ? `${Number(minQtyInput) + 1} ~ ${Math.floor(Number(minQtyInput) * CAUTION_RATIO)}` : '-'}</p>
                 <p><strong className="text-emerald-600">정상</strong>: {Number(minQtyInput) > 0 ? `${Math.floor(Number(minQtyInput) * CAUTION_RATIO) + 1} 이상` : '0이면 기준 없이 정상으로 분류'}</p>
@@ -4266,7 +4266,7 @@ if (cat !== 'VBT') return false;
             <div className="flex justify-between items-center pb-2 border-b border-[#E2E5E9]">
               <div>
                 <h3 className="text-sm font-bold">자재 입고</h3>
-                <p className="text-[11px] text-[#64748B] mt-1">{inboundItem.name || inboundItem.item} · 현재 보유 {inboundItem.quantity} {inboundItem.unit || 'EA'}</p>
+                <p className="text-2xs text-[#64748B] mt-1">{inboundItem.name || inboundItem.item} · 현재 보유 {inboundItem.quantity} {inboundItem.unit || 'EA'}</p>
               </div>
               <button type="button" onClick={() => setInboundItem(null)} disabled={inboundSubmitting}><X className="h-4 w-4" /></button>
             </div>
@@ -4274,7 +4274,7 @@ if (cat !== 'VBT') return false;
               <div>
                 <label className="block text-[#64748B] font-semibold mb-1">추가 입고 수량</label>
                 <input type="number" inputMode="numeric" onFocus={e => e.target.select()} min="1" step="1" required autoFocus value={inboundQty} onChange={e => setInboundQty(Number(e.target.value))} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
-                <p className="text-[11px] text-emerald-700 mt-1">입고 후 보유수량: {Number(inboundItem.quantity || 0) + (Number(inboundQty) > 0 ? Number(inboundQty) : 0)} {inboundItem.unit || 'EA'}</p>
+                <p className="text-2xs text-emerald-700 mt-1">입고 후 보유수량: {Number(inboundItem.quantity || 0) + (Number(inboundQty) > 0 ? Number(inboundQty) : 0)} {inboundItem.unit || 'EA'}</p>
               </div>
               <div>
                 <label className="block text-[#64748B] font-semibold mb-1">메모 (선택)</label>
@@ -4412,7 +4412,7 @@ if (cat !== 'VBT') return false;
                   <div>
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <label className="block font-semibold text-[#64748B]">카테고리</label>
-                      {isAdmin && <button type="button" onClick={() => setIsSubCatModalOpen(true)} className="text-[10px] font-semibold text-[#243B5A] underline">추가 · 수정 · 삭제</button>}
+                      {isAdmin && <button type="button" onClick={() => setIsSubCatModalOpen(true)} className="text-2xs font-semibold text-[#243B5A] underline">추가 · 수정 · 삭제</button>}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {sheetCategories.map(cat => (
@@ -4420,7 +4420,7 @@ if (cat !== 'VBT') return false;
                           key={cat}
                           type="button"
                           onClick={() => { setItemCategory(cat); setItemNameCategory(''); }}
-                          className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold ${itemCategory === cat ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}
+                          className={`rounded-full border px-3 py-1.5 text-2xs font-semibold ${itemCategory === cat ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}
                         >
                           {cat === '교정' ? '교정 대상' : cat}
                         </button>
@@ -4512,12 +4512,12 @@ if (cat !== 'VBT') return false;
                         <div>
                           <div className="mb-1 flex items-center justify-between gap-2">
                             <label className="block font-semibold text-[#64748B]">자재명 카테고리 <span className="font-normal text-[#94A3B8]">(선택)</span></label>
-                            {isAdmin && <button type="button" onClick={() => { void handleOpenItemSubCategorySettings(); }} className="text-[10px] font-semibold text-[#243B5A] underline">추가 · 수정 · 삭제</button>}
+                            {isAdmin && <button type="button" onClick={() => { void handleOpenItemSubCategorySettings(); }} className="text-2xs font-semibold text-[#243B5A] underline">추가 · 수정 · 삭제</button>}
                           </div>
                           <div className="flex flex-wrap gap-1.5">
-                            <button type="button" onClick={() => setItemNameCategory('')} className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold ${itemNameCategory === '' ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>연결 안 함</button>
+                            <button type="button" onClick={() => setItemNameCategory('')} className={`rounded-full border px-3 py-1.5 text-2xs font-semibold ${itemNameCategory === '' ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>연결 안 함</button>
                             {nameCategoryOptions.map(name => (
-                              <button key={name} type="button" onClick={() => setItemNameCategory(name)} className={`rounded-full border px-3 py-1.5 text-[11px] font-semibold ${itemNameCategory === name ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>{name}</button>
+                              <button key={name} type="button" onClick={() => setItemNameCategory(name)} className={`rounded-full border px-3 py-1.5 text-2xs font-semibold ${itemNameCategory === name ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>{name}</button>
                             ))}
                           </div>
                         </div>
@@ -4539,7 +4539,7 @@ if (cat !== 'VBT') return false;
                       setCabinCertNo('');
                       showCenterToast('복사 모드입니다. 달라지는 값만 바꿔서 저장하세요.');
                     }}
-                    className="w-full rounded-lg border border-dashed border-[#CBD5E1] py-2.5 text-[11px] font-semibold text-[#475569]"
+                    className="w-full rounded-lg border border-dashed border-[#CBD5E1] py-2.5 text-2xs font-semibold text-[#475569]"
                   >
                     이 자재를 복사해서 새로 등록
                   </button>
@@ -4572,10 +4572,10 @@ if (cat !== 'VBT') return false;
 
             <form onSubmit={handleSubmitLog} className="space-y-3 text-xs">
               <div className="bg-[#F5F6F8] p-2.5 rounded-md border border-[#E2E5E9] space-y-1">
-                <span className="text-[10px] text-[#64748B] block">선택 품목</span>
+                <span className="text-2xs text-[#64748B] block">선택 품목</span>
                 <p className="font-bold text-[#1F2937]">{targetItem.name || targetItem.item}</p>
-                <p className="text-[10px] text-[#64748B]">자재코드: <strong className="font-mono text-[#243B5A]">{targetItem.code || targetItem.no || '-'}</strong></p>
-                <p className="text-[10px] text-[#64748B]">현재 보유 재고: {targetItem.quantity} {targetItem.unit}</p>
+                <p className="text-2xs text-[#64748B]">자재코드: <strong className="font-mono text-[#243B5A]">{targetItem.code || targetItem.no || '-'}</strong></p>
+                <p className="text-2xs text-[#64748B]">현재 보유 재고: {targetItem.quantity} {targetItem.unit}</p>
               </div>
 
               <div>
@@ -4624,7 +4624,7 @@ if (cat !== 'VBT') return false;
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:justify-start">
             {(inventoryTab === '고정' || inventoryTab === '소모성') && (
               <div className="flex min-w-0 items-center gap-1.5">
-                <label className="shrink-0 text-[10px] sm:text-xs font-semibold text-[#64748B]">카테고리</label>
+                <label className="shrink-0 text-2xs sm:text-xs font-semibold text-[#64748B]">카테고리</label>
                 <Select
                   value={(inventoryTab === '고정' ? selectedFixedSubCategory : selectedConsumableCategory) || '전체 보기'}
                   onValueChange={(value) => {
@@ -4640,7 +4640,7 @@ if (cat !== 'VBT') return false;
                     // 선택된 품목과 수량은 카테고리 이동 후에도 유지합니다.
                   }}
                 >
-                  <SelectTrigger aria-label="플로팅바 카테고리 이동" className="h-8 w-[118px] sm:w-[150px] min-w-0 border-[#E2E5E9] bg-white px-2 text-[11px] font-semibold text-[#243B5A]">
+                  <SelectTrigger aria-label="플로팅바 카테고리 이동" className="h-8 w-[118px] sm:w-[150px] min-w-0 border-[#E2E5E9] bg-white px-2 text-2xs font-semibold text-[#243B5A]">
                     <SelectValue placeholder="카테고리 이동" />
                   </SelectTrigger>
                   <SelectContent>
@@ -4653,7 +4653,7 @@ if (cat !== 'VBT') return false;
             <span className="text-xs sm:text-sm font-bold text-[#243B5A] whitespace-nowrap">
               {inventoryTab === '고정' ? selectedFixedIds.length : inventoryTab === '소모성' ? selectedConsumableIds.length : selectedCabinIds.length}건 선택됨
             </span>
-            <button type="button" onClick={() => { setSelectedFixedIds([]); setSelectedConsumableIds([]); setSelectedCabinIds([]); }} className="px-2.5 py-1.5 rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[11px] sm:text-xs font-semibold text-[#64748B] hover:bg-[#EEF0F3] whitespace-nowrap">선택 해제</button>
+            <button type="button" onClick={() => { setSelectedFixedIds([]); setSelectedConsumableIds([]); setSelectedCabinIds([]); }} className="px-2.5 py-1.5 rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-2xs sm:text-xs font-semibold text-[#64748B] hover:bg-[#EEF0F3] whitespace-nowrap">선택 해제</button>
           </div>
           <div className={`grid gap-2 ${inventoryTab === 'CABIN' ? 'grid-cols-2' : 'grid-cols-1'} sm:flex sm:flex-1 sm:justify-end`}>
             {inventoryTab === 'CABIN' && <>

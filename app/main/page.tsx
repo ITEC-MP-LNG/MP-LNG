@@ -958,14 +958,14 @@ const bottomMenuItems = isAdmin
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/55 backdrop-blur-md" />
         <div className="relative max-w-full mx-auto px-2 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
-            <div className="bg-[#243B5A] p-2 rounded-lg text-white shadow-xs">
+            <div className="hidden sm:block bg-[#243B5A] p-2 rounded-lg text-white shadow-xs">
               <Layers className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div>
               <h1 className="text-sm sm:text-base font-bold text-[#1F2937] tracking-tight leading-none break-keep">
                 통합현장<wbr />관리 <span className="hidden sm:inline text-[#243B5A]">SYSTEM</span>
               </h1>
-              <span className="text-[10px] text-[#64748B] hidden sm:inline-block">Enterprise Field Management</span>
+              <span className="text-2xs text-[#64748B] hidden sm:inline-block">Enterprise Field Management</span>
             </div>
           </div>
 
@@ -1040,7 +1040,7 @@ const bottomMenuItems = isAdmin
               aria-label="절차서 AI"
             >
               <Sparkles className="h-4 w-4 shrink-0" />
-              <span className="text-[11px] font-bold leading-none">AI</span>
+              <span className="text-2xs font-bold leading-none">AI</span>
             </button>
             )}
 <TopNotice message={toastMessage} tone="auto" />
@@ -1049,16 +1049,16 @@ const bottomMenuItems = isAdmin
               <button type="button" onClick={toggleAccountMenu} aria-expanded={accountMenuOpen} aria-haspopup="menu" className="flex items-center space-x-1.5 sm:space-x-2 bg-[#F5F6F8] px-2 sm:px-3 py-1.5 rounded-lg border border-[#E2E5E9] max-w-[170px] sm:max-w-none hover:bg-[#E9EDF2] transition">
                 <ShieldCheck className="hidden sm:block h-4 w-4 text-[#243B5A] shrink-0" />
                 <span className="text-xs font-semibold text-[#1F2937] truncate">{currentUser.name}</span>
-                <span className={`text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full font-bold shrink-0 ${currentUser.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{currentUser.work_status === '휴무' ? '휴무' : '근무중'}</span>
-                <ChevronDown className={`h-3.5 w-3.5 text-[#64748B] transition-transform ${accountMenuOpen ? 'rotate-180' : ''}`} />
+                <span className={`text-2xs sm:text-2xs px-1.5 sm:px-2 py-0.5 rounded-full font-bold shrink-0 ${currentUser.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{currentUser.work_status === '휴무' ? '휴무' : '근무중'}</span>
+                <ChevronDown className={`hidden min-[400px]:block h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform ${accountMenuOpen ? 'rotate-180' : ''}`} />
               </button>
               {accountMenuOpen && <>
                 <button type="button" aria-label="계정 메뉴 닫기" className="fixed inset-0 z-[80] cursor-default" onClick={() => setAccountMenuOpen(false)} />
                 <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-[90] w-52 rounded-xl border border-[#E2E5E9] bg-white p-1.5 shadow-[0_12px_32px_rgba(15,23,42,0.18)]">
-                  <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-[#64748B]">내 근무 상태 변경</div>
+                  <div className="px-3 pt-2 pb-1 text-2xs font-bold text-[#64748B]">내 근무 상태 변경</div>
                   <div className="grid grid-cols-2 gap-1 px-1 pb-2">
-                    <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('근무중')} className={`min-h-10 rounded-lg border px-2 py-2 text-[11px] font-bold ${currentUser.work_status !== '휴무' ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 근무중</button>
-                    <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('휴무')} className={`min-h-10 rounded-lg border px-2 py-2 text-[11px] font-bold ${currentUser.work_status === '휴무' ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 휴무</button>
+                    <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('근무중')} className={`min-h-10 rounded-lg border px-2 py-2 text-2xs font-bold ${currentUser.work_status !== '휴무' ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 근무중</button>
+                    <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('휴무')} className={`min-h-10 rounded-lg border px-2 py-2 text-2xs font-bold ${currentUser.work_status === '휴무' ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 휴무</button>
                   </div>
                   <div className="border-t border-[#E2E5E9] pt-1">
                     <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setMyScheduleOpen(true); }} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><CalendarDays className="h-4 w-4 text-[#243B5A]" /> 근무표 보기</button>
@@ -1067,6 +1067,11 @@ const bottomMenuItems = isAdmin
                   <div className="border-t border-[#E2E5E9] px-1 py-2">
   <PushNotificationButton />
 </div>
+{isAdmin && (
+  <button type="button" role="menuitem" onClick={() => router.push('/admin/login-stats')} className="w-full flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]">
+    <ShieldCheck className="h-4 w-4 text-[#243B5A]" /> 로그인 현황
+  </button>
+)}
 {isAdmin && (
   <button
     type="button"
@@ -1104,7 +1109,7 @@ const bottomMenuItems = isAdmin
       <div className="flex-1 max-w-full w-full mx-auto flex">
         <aside className="hidden md:block relative isolate w-48 border-r border-white/70 p-2 space-y-1 shrink-0">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/45 backdrop-blur-md" />
-          <div className="px-3 py-2 text-[10px] font-bold text-[#64748B] uppercase tracking-wider">
+          <div className="px-3 py-2 text-2xs font-bold text-[#64748B] uppercase tracking-wider">
             통합 현장관리 Navigation
           </div>
           {desktopMenuItems.map((item) => {
@@ -1123,7 +1128,7 @@ const bottomMenuItems = isAdmin
                 <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-[#64748B]'}`} />
                 <span className="flex items-center gap-1.5">
                   <span>{item.label}</span>
-                  {navNewFlags[item.id] && <span className="text-[9px] font-black text-red-600 leading-none">N</span>}
+                  {navNewFlags[item.id] && <span className="text-2xs font-black text-red-600 leading-none">N</span>}
                 </span>
               </button>
             );
@@ -1275,10 +1280,10 @@ const bottomMenuItems = isAdmin
               }`}
             >
               <Icon className={`h-5 w-5 mb-1 shrink-0 ${isActive ? 'text-[#243B5A]' : 'text-[#64748B]'}`} />
-              <span className="text-[10px] sm:text-[11px] leading-tight tracking-tight truncate w-full text-center">
+              <span className="text-2xs sm:text-2xs leading-tight tracking-tight truncate w-full text-center">
                 <span className="flex items-center justify-center gap-1">
                   <span>{item.label}</span>
-                  {navNewFlags[item.id] && <span className="text-[8px] font-black text-red-600 leading-none">N</span>}
+                  {navNewFlags[item.id] && <span className="text-2xs font-black text-red-600 leading-none">N</span>}
                 </span>
               </span>
             </button>
@@ -1294,9 +1299,9 @@ const bottomMenuItems = isAdmin
             }`}
           >
             <Menu className="h-5 w-5 mb-1 shrink-0" />
-            <span className="flex items-center gap-1 text-[10px] sm:text-[11px] leading-tight">
+            <span className="flex items-center gap-1 text-2xs sm:text-2xs leading-tight">
               더보기
-              {adminMoreItems.some(item => navNewFlags[item.id]) && <span className="text-[8px] font-black text-red-600">N</span>}
+              {adminMoreItems.some(item => navNewFlags[item.id]) && <span className="text-2xs font-black text-red-600">N</span>}
             </span>
           </button>
         )}
@@ -1319,7 +1324,7 @@ const bottomMenuItems = isAdmin
                 >
                   <Icon className="h-5 w-5 shrink-0" />
                   <span>{item.label}</span>
-                  {navNewFlags[item.id] && <span className="text-[9px] font-black text-red-600">N</span>}
+                  {navNewFlags[item.id] && <span className="text-2xs font-black text-red-600">N</span>}
                 </button>
               );
             })}
@@ -1351,7 +1356,7 @@ const bottomMenuItems = isAdmin
         <TopLayer><div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/40 p-4">
           <div role="dialog" aria-modal="true" aria-label="중요 공지 알림" className="relative flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[#E2E5E9] bg-white text-[#1F2937] shadow-xl">
             <div className="flex shrink-0 items-center justify-between border-b border-[#E2E5E9] p-4 sm:p-5">
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#243B5A] px-2 py-1 text-[10px] font-bold text-white">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#243B5A] px-2 py-1 text-2xs font-bold text-white">
                 <Bell className="h-3 w-3" />
                 중요 공지 알림
               </span>
@@ -1361,7 +1366,7 @@ const bottomMenuItems = isAdmin
             </div>
             <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
               <h2 className="text-sm font-bold sm:text-base">{String(loginNotice.title ?? '')}</h2>
-              <div className="flex items-center gap-3 border-b border-[#E2E5E9] pb-2 text-[10px] text-[#64748B]">
+              <div className="flex items-center gap-3 border-b border-[#E2E5E9] pb-2 text-2xs text-[#64748B]">
                 <span>작성자: {String(loginNotice.author_name ?? '')}</span>
                 <span>{String(loginNotice.created_at ?? '').slice(0, 10)}</span>
               </div>

@@ -146,7 +146,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                 <button type="button" disabled={busy || at <= 0} onClick={() => load(months[at - 1])} aria-label="이전 달" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[#F5F6F8] disabled:opacity-25"><ChevronLeft className="h-5 w-5" /></button>
                 <div className="text-center">
                   <div className="text-base font-extrabold text-[#243B5A]">{monthLabel(data.month)}</div>
-                  {data.row && <div className="text-[11px] text-[#64748B]">근무 {work}일 (야간 {night}일) · 휴무 {off}일</div>}
+                  {data.row && <div className="text-2xs text-[#64748B]">근무 {work}일 (야간 {night}일) · 휴무 {off}일</div>}
                 </div>
                 <button type="button" disabled={busy || at < 0 || at >= months.length - 1} onClick={() => load(months[at + 1])} aria-label="다음 달" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-[#F5F6F8] disabled:opacity-25"><ChevronRight className="h-5 w-5" /></button>
               </div>
@@ -157,7 +157,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
               </div>
             )}
             {data?.row && <>
-              {!leaveMonth && <p className="rounded-lg bg-[#F5F6F8] px-3 py-2 text-center text-[11px] text-[#64748B]">{data.month < todayKey().slice(0, 7) ? '지난 달은 근무 내역만 볼 수 있습니다.' : '연차·반차·대휴는 이번 달과 다음 달만 등록할 수 있습니다.'}</p>}
+              {!leaveMonth && <p className="rounded-lg bg-[#F5F6F8] px-3 py-2 text-center text-2xs text-[#64748B]">{data.month < todayKey().slice(0, 7) ? '지난 달은 근무 내역만 볼 수 있습니다.' : '연차·반차·대휴는 이번 달과 다음 달만 등록할 수 있습니다.'}</p>}
               {leaveMonth && <button type="button" aria-pressed={!!multi} disabled={busy} onClick={() => setMulti(multi ? null : new Set(canEdit ? [day] : []))}
                 className={`min-h-11 w-full rounded-lg border text-xs font-bold ${multi ? 'border-[#243B5A] bg-white text-[#243B5A]' : 'border-[#243B5A] bg-[#243B5A] text-white'}`}>{multi ? '여러 날 선택 그만하기' : '연차·반차·대휴 여러 날 선택'}</button>}
               <MonthGrid month={data.month} cells={cells} selected={multi || new Set([day])} onSelect={pickDay} holidays={data.holidays} />
@@ -168,17 +168,17 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
                   {LEAVES.map(({ kind, label }) => <button key={kind} type="button" disabled={busy || !pickedNew.length} onClick={() => setLeave(kind, pickedNew)} className="min-h-11 rounded-lg border border-[#E2E5E9] bg-white text-xs font-bold text-[#1F2937] disabled:opacity-50">{label}{pickedNew.length > 0 && ` (${pickedNew.length}일)`}</button>)}
                 </div>
                 {pickedLeaves.length > 0 && <button type="button" disabled={busy} onClick={() => setLeave(null, pickedLeaves)} className="min-h-11 w-full rounded-lg border border-rose-200 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">등록한 휴가 {pickedLeaves.length}일 취소</button>}
-                <p className="text-[11px] text-[#64748B]">휴무와 토·일·공휴일은 선택되지 않습니다. 달이 바뀌면 달마다 따로 등록해 주세요.</p>
+                <p className="text-2xs text-[#64748B]">휴무와 토·일·공휴일은 선택되지 않습니다. 달이 바뀌면 달마다 따로 등록해 주세요.</p>
               </section>}
               {!multi && <section className="space-y-2.5 rounded-xl border border-[#E2E5E9] bg-[#F5F6F8] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-[#1F2937]">{Number(data.month.slice(5))}월 {day}일 ({WEEKDAYS[weekdayOf(date)]})</span>
                   <span className={`rounded-full px-3 py-1 text-xs font-bold ${codeStyle(current.code, holidayOn(day))}`}>{displayCode(current.code) || '근무 없음'}</span>
                 </div>
-                {current.code !== current.base && current.base && <p className="text-[11px] text-[#64748B]">근무표: {displayCode(current.base)}</p>}
+                {current.code !== current.base && current.base && <p className="text-2xs text-[#64748B]">근무표: {displayCode(current.base)}</p>}
                 {cells[day]?.note && <p className="break-words rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-950"><b>비고</b> {cells[day].note}</p>}
-                {leave?.status === 'pending' && <p className="text-[11px] font-semibold text-violet-700">{leave.kind} 신청 중입니다. 담당자가 승인하면 확정됩니다.</p>}
-                {leave?.status === 'rejected' && <p className="text-[11px] font-semibold text-rose-700">{leave.kind} 신청이 반려되어 근무표대로 근무합니다.</p>}
+                {leave?.status === 'pending' && <p className="text-2xs font-semibold text-violet-700">{leave.kind} 신청 중입니다. 담당자가 승인하면 확정됩니다.</p>}
+                {leave?.status === 'rejected' && <p className="text-2xs font-semibold text-rose-700">{leave.kind} 신청이 반려되어 근무표대로 근무합니다.</p>}
                 {jobs.length > 0 && <ul className="space-y-1 rounded-lg bg-white p-2 text-xs text-[#1F2937]">
                   {jobs.map((job, i) => <li key={i} className="flex gap-2"><span className="w-12 shrink-0 font-bold text-[#64748B]">{job.tank}</span><span>{job.text}</span></li>)}
                 </ul>}
