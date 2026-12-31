@@ -97,6 +97,9 @@ function Drawing({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
   );
 }
 
+const names = (monitor: Monitor, crew: boolean) =>
+  monitor.viewers.filter((v) => v.crew === crew).map((v) => `${v.name}${v.push ? '' : '(알림 미등록)'}`).join(', ') || '없음';
+
 const KIND: Record<MonitorAlarm['kind'], string> = { pc: '알람', offline: '연결 끊김', stop: '안내' };
 
 export default function ShipMonitor() {
@@ -111,6 +114,7 @@ export default function ShipMonitor() {
   const [asking, setAsking] = useState(false);
   const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
   const latest = useRef(0);
+  const resting = useRef(false);   // 볼 수 있는 배가 없으면(근무가 끝나면) 서버를 계속 부르지 않습니다.
 
   const load = useCallback(async () => {
     const turn = ++latest.current;
@@ -125,6 +129,7 @@ export default function ShipMonitor() {
       if (!response.ok) throw new Error(body.error);
       if (turn !== latest.current) return;   // 늦게 도착한 이전 응답
       setData(body);
+      resting.current = !body.isAdmin && body.monitors.length === 0;
       setReceivedAt(Date.now());
       setTrouble('');
     } catch {
@@ -139,7 +144,7 @@ export default function ShipMonitor() {
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get('id');
     const start = setTimeout(() => { if (id) setPicked(id); void load(); }, 0);
-    const poll = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, POLL_MS);
+    const poll = setInterval(() => { if (document.visibilityState === 'visible' && !resting.current) void load(); }, POLL_MS);
     const tick = setInterval(() => setNow(Date.now()), 1000);
     const wake = () => { if (document.visibilityState === 'visible') void load(); };
     document.addEventListener('visibilitychange', wake);
@@ -216,7 +221,7 @@ export default function ShipMonitor() {
       <main className="min-h-0 flex-1 p-1">
         {monitor ? <Drawing monitor={monitor} stale={stale} /> : (
           <div className="flex h-full items-center justify-center px-6 text-center text-sm font-semibold">
-            {!data ? (trouble ? '' : '불러오는 중입니다.') : data.isAdmin ? '연결된 배가 없습니다. 현장 PC 프로그램에서 휴대폰 보기를 연결하고 호선을 골라 주세요.' : '볼 수 있는 배가 없습니다. 현장 PC 프로그램에서 볼 사람으로 추가되어야 합니다.'}
+            {!data ? (trouble ? '' : '불러오는 중입니다.') : data.isAdmin ? '연결된 배가 없습니다. 현장 PC 프로그램에서 휴대폰 보기를 연결하고 호선을 골라 주세요.' : '지금 볼 수 있는 배가 없습니다. 근무표에 있는 호선의 근무 시간에만 볼 수 있습니다.'}
           </div>
         )}
       </main>
@@ -240,7 +245,8 @@ export default function ShipMonitor() {
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 text-sm">
             <p className="text-xs leading-5 text-[#475569]">
-              알람 받는 사람: {monitor.viewers.length ? monitor.viewers.map((v) => `${v.name}${v.push ? '' : '(알림 미등록)'}`).join(', ') : '없음'}. 받는 사람은 현장 PC에서 고릅니다.
+              지금 근무자: {names(monitor, true)} / 관리자: {names(monitor, false)}
+              <br />근무자는 근무표에 따라 바뀌고, 알람 받을 관리자는 현장 PC에서 고릅니다.
             </p>
             {monitor.alarms.length === 0 && <p className="py-6 text-center text-[#64748B]">알람이 없습니다.</p>}
             <ul className="divide-y divide-[#E2E5E9]">

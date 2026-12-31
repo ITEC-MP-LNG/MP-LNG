@@ -23,7 +23,8 @@ export type Monitor = {
   data: MonitorData | null;
   /** 마지막으로 값을 받은 뒤 지난 시간(초). 휴대폰 시계와 상관없이 서버가 계산합니다. */
   age: number | null;
-  viewers: { id: string; name: string; push: boolean }[];
+  /** 알람을 받는 사람: 지금 근무자(crew)와 PC에서 고른 관리자 */
+  viewers: { id: string; name: string; crew: boolean; push: boolean }[];
   alarms: MonitorAlarm[];
 };
 

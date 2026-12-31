@@ -108,6 +108,7 @@ export default function MainPage() {
   const [showExitModal, setShowExitModal] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [myScheduleOpen, setMyScheduleOpen] = useState(false);
+  const [shipMonitorOn, setShipMonitorOn] = useState(false);
   // 근무표: 로그인 한 번에 한 번만 받아 휴대폰에 저장하고, 오늘 근무중/휴무는 저장된 내용으로 판정합니다.
   const [mySchedule, setMySchedule] = useState<MyMonth | null>(null);
   const applyMySchedule = useCallback((data: MyMonth) => {
@@ -856,6 +857,16 @@ if (!targetUser) {
     loadMyMonth(myScheduleUserId).then(applyMySchedule).catch((error) => console.warn('근무표 조회 실패:', error?.message || error));
   }, [myScheduleUserId, applyMySchedule]);
 
+  // 배 모니터링 메뉴는 관리자와, 근무표에서 지금 배에 근무 중인 사람에게만 보입니다. 메뉴를 열 때만 확인합니다.
+  const toggleAccountMenu = () => {
+    setAccountMenuOpen(!accountMenuOpen);
+    if (accountMenuOpen || isAdmin) return;
+    fetch('/api/ship-monitor?menu', { credentials: 'include', cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result) => setShipMonitorOn(result?.show === true))
+      .catch(() => setShipMonitorOn(false));
+  };
+
   const handleOwnWorkStatusChange = async (status: '근무중' | '휴무') => {
     if (!currentUser) return;
 
@@ -1035,7 +1046,7 @@ const bottomMenuItems = isAdmin
 <TopNotice message={toastMessage} tone="auto" />
             {myScheduleOpen && <MySchedule userId={String(currentUser.id)} onClose={() => setMyScheduleOpen(false)} onLoaded={applyMySchedule} />}
             <div className="relative shrink-0">
-              <button type="button" onClick={() => setAccountMenuOpen((open) => !open)} aria-expanded={accountMenuOpen} aria-haspopup="menu" className="flex items-center space-x-1.5 sm:space-x-2 bg-[#F5F6F8] px-2 sm:px-3 py-1.5 rounded-lg border border-[#E2E5E9] max-w-[170px] sm:max-w-none hover:bg-[#E9EDF2] transition">
+              <button type="button" onClick={toggleAccountMenu} aria-expanded={accountMenuOpen} aria-haspopup="menu" className="flex items-center space-x-1.5 sm:space-x-2 bg-[#F5F6F8] px-2 sm:px-3 py-1.5 rounded-lg border border-[#E2E5E9] max-w-[170px] sm:max-w-none hover:bg-[#E9EDF2] transition">
                 <ShieldCheck className="hidden sm:block h-4 w-4 text-[#243B5A] shrink-0" />
                 <span className="text-xs font-semibold text-[#1F2937] truncate">{currentUser.name}</span>
                 <span className={`text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full font-bold shrink-0 ${currentUser.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{currentUser.work_status === '휴무' ? '휴무' : '근무중'}</span>
@@ -1051,7 +1062,7 @@ const bottomMenuItems = isAdmin
                   </div>
                   <div className="border-t border-[#E2E5E9] pt-1">
                     <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setMyScheduleOpen(true); }} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><CalendarDays className="h-4 w-4 text-[#243B5A]" /> 근무표 보기</button>
-                    <button type="button" role="menuitem" onClick={() => router.push('/ship-monitor')} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><Ship className="h-4 w-4 text-[#243B5A]" /> 배 모니터링</button>
+                    {(isAdmin || shipMonitorOn) && <button type="button" role="menuitem" onClick={() => router.push('/ship-monitor')} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><Ship className="h-4 w-4 text-[#243B5A]" /> 배 모니터링</button>}
                   </div>
                   <div className="border-t border-[#E2E5E9] px-1 py-2">
   <PushNotificationButton />
