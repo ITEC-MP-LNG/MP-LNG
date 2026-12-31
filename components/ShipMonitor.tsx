@@ -172,6 +172,7 @@ export default function ShipMonitor() {
   const stale = age === null || age > OFFLINE_SECONDS;
   const mine = monitor?.alarms.filter((a) => a.mine) || [];
   const watching = !!data && !!monitor?.viewers.some((v) => v.id === data.userId);
+  const onDuty = !!data && !!monitor?.viewers.some((v) => v.id === data.userId && v.crew);
   const pushReady = !!endpoint && !!data?.endpoints.includes(endpoint);
 
   return (
@@ -202,6 +203,14 @@ export default function ShipMonitor() {
           <span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-bold ${stale ? 'bg-red-600 text-white' : 'bg-white/70'}`}>
             {age === null ? '받은 값 없음' : stale ? `${ago(age)} 동안 값이 오지 않음` : `${ago(age)} 전에 받음`}
           </span>
+        )}
+        {monitor && data?.isAdmin && (
+          <button type="button" role="switch" aria-checked={monitor.alarmOn} aria-label={`${monitor.ship_no} 호선 알람 받기`} disabled={busy}
+            onClick={() => post({ action: 'alarm', monitorId: monitor.id, on: !monitor.alarmOn })}
+            className={`flex h-11 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-bold disabled:opacity-60 ${monitor.alarmOn ? 'bg-[#1F4E7A] text-white' : 'bg-white/70'}`}>
+            <span className={`flex h-5 w-9 items-center rounded-full p-0.5 ${monitor.alarmOn ? 'justify-end bg-white/40' : 'bg-[#64748B]'}`}><span className="h-4 w-4 rounded-full bg-white" /></span>
+            {monitor.alarmOn ? '내 알람 켜짐' : onDuty ? '근무 중에만 알람' : '내 알람 꺼짐'}
+          </button>
         )}
         {monitor && (
           <button type="button" onClick={() => setListOpen(true)} className="flex h-11 shrink-0 items-center gap-1 rounded-lg bg-white/70 px-3 text-xs font-bold">
@@ -246,7 +255,7 @@ export default function ShipMonitor() {
           <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 text-sm">
             <p className="text-xs leading-5 text-[#475569]">
               지금 근무자: {names(monitor, true)} / 관리자: {names(monitor, false)}
-              <br />근무자는 근무표에 따라 바뀌고, 알람 받을 관리자는 현장 PC에서 고릅니다.
+              <br />근무자는 근무표에 따라 바뀌고, 관리자는 배 화면 위쪽의 [내 알람]에서 호선마다 자기 알람을 켜고 끕니다.
             </p>
             {monitor.alarms.length === 0 && <p className="py-6 text-center text-[#64748B]">알람이 없습니다.</p>}
             <ul className="divide-y divide-[#E2E5E9]">
