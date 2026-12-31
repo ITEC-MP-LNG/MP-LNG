@@ -108,14 +108,14 @@ function Panels({ monitor, stale, onPick }: { monitor: Monitor; stale: boolean; 
 }
 
 // 탱크 하나를 크게 보기: 압력, 탱크 온도, 앞뒤 코퍼댐 온도
-function TankDetail({ monitor, tank: n, onClose }: { monitor: Monitor; tank: number; onClose: () => void }) {
+function TankDetail({ monitor, tank: n, band, onClose }: { monitor: Monitor; tank: number; band: boolean; onClose: () => void }) {
   const { tanks = [], spots = [] } = monitor.data || {};
   const tank = tanks.find((t) => t.tank === n);
   const alarm = tank?.alarm || [];
   const temps = [...ROWS.map(([name]) => [name, `TK${n}.${name}`]), [`CD${n}`, `CD${n}`], [`CD${n + 1}`, `CD${n + 1}`]]
     .map(([name, id]) => ({ name, spot: spots.find((x) => x.id === id) })).filter((x) => x.spot);
   return (
-    <section role="dialog" aria-modal="true" aria-label={`TK${n} 크게 보기`} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }} className="absolute inset-0 z-10 flex flex-col bg-white">
+    <section role="dialog" aria-label={`TK${n} 크게 보기`} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }} className={`absolute inset-0 z-10 flex flex-col bg-white ${band ? 'pb-20' : ''}`}>
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#E2E5E9] px-3">
         <h2 className={`rounded-lg px-2 py-1 text-base font-bold ${tone(alarm[0])}`}>{monitor.ship_no} TK{n} {tank?.kind || ''}</h2>
         <button type="button" autoFocus onClick={onClose} aria-label="닫기" className="flex h-11 w-11 items-center justify-center"><X className="h-5 w-5" /></button>
@@ -306,7 +306,7 @@ export default function ShipMonitor() {
       </main>
 
       {monitor && mine.length > 0 && (
-        <section role="alert" className="flex shrink-0 items-center gap-3 bg-red-600 px-3 py-2 text-white">
+        <section role="alert" className={`${tankOpen ? 'relative z-20' : ''} flex shrink-0 items-center gap-3 bg-red-600 px-3 py-2 text-white`}>
           <div className="min-w-0 flex-1 text-sm font-bold">
             <p className="line-clamp-2">{clock(mine[0].started_at)} {mine[0].message}</p>
             {mine.length > 1 && <p className="text-xs font-semibold">확인하지 않은 알람이 {mine.length - 1}건 더 있습니다. 알람 기록에서 볼 수 있습니다.</p>}
@@ -316,7 +316,7 @@ export default function ShipMonitor() {
         </section>
       )}
 
-      {monitor && tankOpen > 0 && <TankDetail monitor={monitor} tank={tankOpen} onClose={() => setTankOpen(0)} />}
+      {monitor && tankOpen > 0 && <TankDetail monitor={monitor} tank={tankOpen} band={mine.length > 0} onClose={() => setTankOpen(0)} />}
 
       {monitor && listOpen && (
         <section role="dialog" aria-modal="true" aria-label="알람 기록" onKeyDown={(e) => { if (e.key === 'Escape') { setListOpen(false); setAsking(false); } }} className="absolute inset-0 z-10 flex flex-col bg-white">
