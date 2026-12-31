@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Bell, BellOff, X } from 'lucide-react';
 import PushNotificationButton, { needsHomeScreen } from '@/components/PushNotificationButton';
-import { OFFLINE_SECONDS, type Monitor, type MonitorAlarm, type MonitorResponse } from '@/lib/shipMonitor';
+import { OFFLINE_SECONDS, type Monitor, type MonitorAlarm, type MonitorResponse, type MonitorTank } from '@/lib/shipMonitor';
 
 const POLL_MS = 15_000;
 
@@ -23,11 +23,15 @@ const clock = (iso: string | null | undefined, options: Intl.DateTimeFormatOptio
 const dayClock = (iso: string) => clock(iso, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const ago = (seconds: number) => (seconds < 60 ? `${seconds}초` : seconds < 3600 ? `${Math.floor(seconds / 60)}분` : `${Math.floor(seconds / 3600)}시간`);
 
-function Drawing({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
-  const { tanks = [], spots = [], ap } = monitor.data || {};
+const rowsOf = (tank?: MonitorTank): [string, number | null | undefined][] => [['IBS', tank?.ibs], ['IS', tank?.is], ['IBS-IS', tank?.diff]];
+// 알람 상태: 0 정상, 1 확인한 이상, 2 새 이상
+const tone = (state?: number) => (state === 2 ? 'bg-red-600 text-white ship-alarm-new' : state ? 'bg-red-600 text-white' : '');
+
+function Drawing({ monitor, stale, onPick }: { monitor: Monitor; stale: boolean; onPick: (tank: number) => void }) {
+  const { spots = [] } = monitor.data || {};
   const spot = (id: string) => spots.find((s) => s.id === id);
   return (
-    <svg viewBox="0 0 1954 700" className="h-full w-full" style={{ opacity: stale ? 0.45 : 1 }} fontSize={28} fill={C.ink} role="img" aria-label={`${monitor.ship_no} 호선 현재 값`}>
+    <svg viewBox="0 0 1954 508" className="ship-drawing min-h-0 w-full flex-1" style={{ opacity: stale ? 0.45 : 1 }} fontSize={28} fill={C.ink} role="img" aria-label={`${monitor.ship_no} 호선 현재 값`}>
       <image href="/ship-monitor.webp" width={1954} height={508} />
       {LEFT.map((x, i) => <rect key={i} x={x + 3} y={206} width={RIGHT[i] - x - 7} height={246} fill={C.tank} />)}
 
@@ -46,15 +50,9 @@ function Drawing({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
 
       {LEFT.map((x, i) => {
         const width = RIGHT[i] - x - 6;
-        const tank = tanks.find((t) => t.tank === i + 1);
-        const alarm = tank?.alarm || [];
-        const lines: [string, number | null | undefined][] = [['IBS', tank?.ibs], ['IS', tank?.is], ['IBS-IS', tank?.diff]];
-        const red = (state?: number) => (state === 2 ? 'ship-alarm-new' : undefined);
-        const fill = (state?: number) => (state ? '#DC2626' : 'none');
-        const blinkInk = (state?: number) => (state === 2 ? 'ship-alarm-new-ink' : undefined);
-        const ink = (state?: number) => (state ? '#fff' : C.ink);
         return (
-          <g key={i}>
+          <g key={i} onClick={() => onPick(i + 1)} className="cursor-pointer">
+            <rect x={x} y={206} width={width} height={246} fill="transparent" />
             {ROWS.map(([name, y]) => {
               const s = spot(`TK${i + 1}.${name}`);
               if (!s) return null;
@@ -68,33 +66,76 @@ function Drawing({ monitor, stale }: { monitor: Monitor; stale: boolean }) {
               );
             })}
             <text x={x + width / 2} y={445} textAnchor="middle" fontSize={30} fontWeight={700}>TK{i + 1}</text>
-
-            <rect x={x - 6} y={512} width={width + 18} height={180} rx={14} fill={C.panel} stroke="#808080" />
-            {!!alarm[0] && <rect className={red(alarm[0])} x={x - 6} y={512} width={width + 18} height={42} rx={14} fill={fill(alarm[0])} />}
-            <text className={blinkInk(alarm[0])} x={x + width / 2 + 3} y={542} textAnchor="middle" fontSize={width < 250 ? 21 : 24} fill={alarm[0] ? '#fff' : C.dim}>TK{i + 1} {tank?.kind || ''}</text>
-            {lines.map(([name, value], k) => (
-              <g key={name} className={blinkInk(alarm[k + 1])} fill={ink(alarm[k + 1])}>
-                {!!alarm[k + 1] && <rect className={red(alarm[k + 1])} x={x - 3} y={556 + k * 44} width={width + 12} height={42} rx={10} fill={fill(alarm[k + 1])} />}
-                <text x={x + 5} y={588 + k * 44}>{name}</text>
-                <text x={x + width + 3} y={589 + k * 44} textAnchor="end" fontSize={35} fontWeight={700}>{num(value)}</text>
-              </g>
-            ))}
           </g>
         );
       })}
 
-      <rect x={20} y={512} width={380} height={180} rx={14} fill={C.panel} stroke="#808080" />
-      <text x={34} y={560}>대기압</text>
-      <text x={386} y={562} textAnchor="end" fontSize={36} fontWeight={700}>{num(ap)}</text>
-      <text x={34} y={620}>측정 시각</text>
-      <text x={386} y={622} textAnchor="end" fontSize={34} fontWeight={700}>{clock(monitor.data?.measured, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</text>
-      <text x={34} y={674} fill={C.dim}>자동 입력 {monitor.running ? '켜짐' : '꺼짐'}</text>
-
       <g textAnchor="middle">
-        <text x={1790} y={560} fill={C.dim}>호선</text>
-        <text x={1790} y={650} fontSize={92} fontWeight={800} fill={C.title}>{monitor.ship_no}</text>
+        <text x={1836} y={52} fontSize={34} fill={C.dim}>호선</text>
+        <text x={1836} y={138} fontSize={94} fontWeight={800} fill={C.title}>{monitor.ship_no}</text>
       </g>
     </svg>
+  );
+}
+
+// 압력값. 그림 안에 넣으면 휴대폰에서 글자가 너무 작아져, 화면 크기에 맞춰 따로 키웁니다.
+function Panels({ monitor, stale, onPick }: { monitor: Monitor; stale: boolean; onPick: (tank: number) => void }) {
+  const { tanks = [], ap, measured } = monitor.data || {};
+  const box = 'flex min-w-0 flex-col justify-around overflow-hidden rounded-lg border border-[#808080] bg-[#E8EDF1] text-left';
+  return (
+    <div className="ship-panels grid shrink-0 grid-cols-[0.85fr_repeat(4,minmax(0,1fr))] gap-1" style={{ opacity: stale ? 0.45 : 1 }}>
+      <div className={`${box} px-1.5`}>
+        <p className="ship-label flex flex-wrap items-baseline justify-between gap-x-1">대기압 <b className="ship-value">{num(ap)}</b></p>
+        <p className="ship-label flex flex-wrap items-baseline justify-between gap-x-1">측정 <b className="ship-label">{clock(measured, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</b></p>
+        <p className="ship-label">자동 입력 {monitor.running ? '켜짐' : '꺼짐'}</p>
+      </div>
+      {[4, 3, 2, 1].map((n) => {
+        const tank = tanks.find((t) => t.tank === n);
+        const alarm = tank?.alarm || [];
+        return (
+          <button key={n} type="button" onClick={() => onPick(n)} aria-label={`TK${n} 크게 보기`} className={box}>
+            <span className={`ship-label block w-full truncate px-1 tracking-[-0.03em] ${tone(alarm[0])}`}><b>TK{n}</b> {tank?.kind || ''}</span>
+            {rowsOf(tank).map(([name, value], k) => (
+              <span key={name} className={`flex w-full items-baseline justify-between px-1.5 ${tone(alarm[k + 1])}`}>
+                <span className="ship-label">{name}</span><b className="ship-value">{num(value)}</b>
+              </span>
+            ))}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// 탱크 하나를 크게 보기: 압력, 탱크 온도, 앞뒤 코퍼댐 온도
+function TankDetail({ monitor, tank: n, onClose }: { monitor: Monitor; tank: number; onClose: () => void }) {
+  const { tanks = [], spots = [] } = monitor.data || {};
+  const tank = tanks.find((t) => t.tank === n);
+  const alarm = tank?.alarm || [];
+  const temps = [...ROWS.map(([name]) => [name, `TK${n}.${name}`]), [`CD${n}`, `CD${n}`], [`CD${n + 1}`, `CD${n + 1}`]]
+    .map(([name, id]) => ({ name, spot: spots.find((x) => x.id === id) })).filter((x) => x.spot);
+  return (
+    <section role="dialog" aria-modal="true" aria-label={`TK${n} 크게 보기`} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }} className="absolute inset-0 z-10 flex flex-col bg-white">
+      <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#E2E5E9] px-3">
+        <h2 className={`rounded-lg px-2 py-1 text-base font-bold ${tone(alarm[0])}`}>{monitor.ship_no} TK{n} {tank?.kind || ''}</h2>
+        <button type="button" autoFocus onClick={onClose} aria-label="닫기" className="flex h-11 w-11 items-center justify-center"><X className="h-5 w-5" /></button>
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-2 gap-4 overflow-y-auto p-3">
+        <div className="flex flex-col justify-around gap-1">
+          {rowsOf(tank).map(([name, value], k) => (
+            <p key={name} className={`flex items-baseline justify-between rounded-lg px-3 py-1 ${tone(alarm[k + 1])}`}><span className="text-lg font-semibold">{name}</span><b className="text-4xl">{num(value)}</b></p>
+          ))}
+        </div>
+        <div className="flex flex-col justify-around border-l border-[#E2E5E9] pl-4">
+          {temps.length === 0 && <p className="text-center text-sm">온도 값이 없습니다.</p>}
+          {temps.map(({ name, spot }) => (
+            <p key={name} className={`flex items-baseline gap-3 rounded px-2 text-lg ${spot!.warn ? 'bg-[orange]' : ''}`}>
+              <b className="w-12 text-[#1F4E7A]">{name}</b><span className="flex-1 text-base">{spot!.linked ? 'TK2' : spot!.sensor || '-'}</span><b>{spot!.sensor ? `${num(spot!.temp)}℃` : '-'}</b>
+            </p>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -117,6 +158,7 @@ export default function ShipMonitor() {
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [endpoint, setEndpoint] = useState<string | null | undefined>(undefined);
+  const [tankOpen, setTankOpen] = useState(0);
   const [homeScreen, setHomeScreen] = useState(false);
   const strip = useRef<HTMLDivElement>(null);
   const latest = useRef(0);
@@ -192,13 +234,19 @@ export default function ShipMonitor() {
           .ship-stage { inset: auto; top: 0; left: 100vw; width: 100vh; width: 100dvh; height: 100vw; transform: rotate(90deg); transform-origin: 0 0; }
         }
         /* 새 알람: 빨강 바탕 흰 글자와 주황 바탕 검은 글자를 오갑니다. 두 색 모두 글자가 읽힙니다. */
-        @keyframes ship-blink { 50% { fill: #F59E0B; } }
-        @keyframes ship-blink-ink { 50% { fill: #101820; } }
+@keyframes ship-blink { 50% { background: #F59E0B; color: #101820; } }
         .ship-alarm-new { animation: ship-blink 1s steps(1) infinite; }
-        .ship-alarm-new-ink { animation: ship-blink-ink 1s steps(1) infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .ship-alarm-new, .ship-alarm-new-ink { animation: none; }
-          .ship-alarm-new { stroke: #F59E0B; stroke-width: 7; }
+          .ship-alarm-new { animation: none; outline: 3px solid #F59E0B; outline-offset: -3px; }
+        }
+        .ship-main { container-type: size; }
+        .ship-label { font-size: clamp(12px, 1.9cqw, 20px); line-height: 1.3; }
+        .ship-value { font-size: clamp(16px, 2.9cqw, 34px); line-height: 1.2; }
+        /* 휴대폰을 눕힌 채 알람 띠까지 나오면 그림이 들어갈 높이가 없어, 압력값만 크게 보입니다. */
+        @container (max-height: 190px) {
+          .ship-drawing { display: none; }
+          .ship-panels { flex: 1; }
+          .ship-value { font-size: clamp(16px, min(3.4cqw, 17cqh), 34px); }
         }
       `}</style>
 
@@ -244,8 +292,13 @@ export default function ShipMonitor() {
         </div>
       )}
 
-      <main className="min-h-0 flex-1 p-1">
-        {monitor ? <Drawing monitor={monitor} stale={stale} /> : (
+      <main className="ship-main min-h-0 flex-1">
+        {monitor ? (
+          <div className="flex h-full flex-col gap-1 p-1">
+            <Drawing monitor={monitor} stale={stale} onPick={setTankOpen} />
+            <Panels monitor={monitor} stale={stale} onPick={setTankOpen} />
+          </div>
+        ) : (
           <div className="flex h-full items-center justify-center px-6 text-center text-sm font-semibold">
             {!data ? (trouble ? '' : '불러오는 중입니다.') : data.isAdmin ? '연결된 배가 없습니다. 현장 PC 프로그램에서 휴대폰 보기를 연결하고 호선을 골라 주세요.' : '지금 볼 수 있는 배가 없습니다. 근무표에 있는 호선의 근무 시간에만 볼 수 있습니다.'}
           </div>
@@ -262,6 +315,8 @@ export default function ShipMonitor() {
             className="h-12 shrink-0 rounded-xl bg-white px-6 text-base font-extrabold text-red-700 disabled:opacity-60">{busy ? '처리 중' : mine.length > 1 ? `${mine.length}건 확인` : '확인'}</button>
         </section>
       )}
+
+      {monitor && tankOpen > 0 && <TankDetail monitor={monitor} tank={tankOpen} onClose={() => setTankOpen(0)} />}
 
       {monitor && listOpen && (
         <section role="dialog" aria-modal="true" aria-label="알람 기록" onKeyDown={(e) => { if (e.key === 'Escape') { setListOpen(false); setAsking(false); } }} className="absolute inset-0 z-10 flex flex-col bg-white">
