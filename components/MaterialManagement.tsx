@@ -31,6 +31,8 @@ import ExcelJS from 'exceljs';
 import ConsumableUsageReport from './ConsumableUsageReport';
 import CalendarDatePicker from './CalendarDatePicker';
 import ChipPick from '@/components/ChipPick';
+import CalibrationReturn from '@/components/CalibrationReturn';
+import { isReplacedItem } from '@/lib/calibration';
 import { addUsageSheets, type UsageReport } from '@/lib/consumableUsage';
 
 // 이력 한 줄의 상태 판단 (기존 버튼 노출 조건과 동일)
@@ -170,7 +172,7 @@ type VbtSubCategory = '1L' | '1S' | '2L' | '2S' | 'FLAT' | '기타';
 export default function MaterialManagement({
   currentUser,
   isAdmin,
-  inventoryList = [],
+  inventoryList: allInventory = [],
   inventoryLogs = [],
   loadingInventory,
   showMinStockAlert,
@@ -206,16 +208,20 @@ export default function MaterialManagement({
     }, 2500);
   };
  
+  // 목록·집계에서는 교정 때 교체되어 나간 자재를 빼고, 이력 조회에는 전체(allInventory)를 씁니다.
+  const inventoryList = useMemo(() => allInventory.filter(item => !isReplacedItem(item)), [allInventory]);
+  const [calibrationReturnItem, setCalibrationReturnItem] = useState<any | null>(null);
+
   const findInventoryItemForLog = useCallback((log: InventoryLog) => {
     if (log.inventory_id !== undefined && log.inventory_id !== null && log.inventory_id !== '') {
-      const byId = inventoryList.find(i => String(i.id) === String(log.inventory_id));
+      const byId = allInventory.find(i => String(i.id) === String(log.inventory_id));
       if (byId) return byId;
     }
     if (log.item_name) {
-      return inventoryList.find(i => i.name === log.item_name);
+      return allInventory.find(i => i.name === log.item_name);
     }
     return undefined;
-  }, [inventoryList]);
+  }, [allInventory]);
 
   // 반납 모달 상태
   const [showReturnModal, setShowReturnModal] = useState<boolean>(false);
@@ -1455,6 +1461,9 @@ export default function MaterialManagement({
     }
   };
 
+  // 시리얼별로 1개씩 등록한 기자재만 교체 여부를 구분합니다. CABIN과 여러 개 묶음은 기존 창을 씁니다.
+  const usesCalibrationReturn = (item: any) => item?.type === '고정' && Number(item.initial_quantity ?? 1) === 1;
+
   const handleOpenLogModal = (item: any, type: string) => {
     if (item.type === '소모성' && (type === '반납' || type === '교정 반입')) {
       showCenterToast('소모성 자재는 반납 프로세스가 존재하지 않습니다.');
@@ -1468,6 +1477,7 @@ export default function MaterialManagement({
         return;
       }
     }
+    if (type === '교정 반입' && usesCalibrationReturn(item)) { setCalibrationReturnItem(item); return; }
     setTargetItem(item);
     setLogType(type);
     setLogQty(1);
@@ -2232,6 +2242,10 @@ const operationBatchId = typeof crypto !== 'undefined' && crypto.randomUUID
   };
 
   const handleOpenReturnModal = async (log: InventoryLog) => {
+    if (String(log.type || '').includes('교정 반출')) {
+      const item = log.inventory_id ? inventoryList.find(row => String(row.id) === String(log.inventory_id)) : undefined;
+      if (usesCalibrationReturn(item)) { setCalibrationReturnItem(item); return; }
+    }
     setTargetReturnLog(log);
     setReturnQty(log.quantity || 1);
     setReturnHasIssue(false);
@@ -2798,12 +2812,12 @@ if (cat !== 'VBT') return false;
     });
     if (isCalibrationInbound) return false;
     if (returnHistoryCategoryFilter === '전체') return true;
-    const matched = inventoryList.find(item =>
+    const matched = allInventory.find(item =>
       (history.inventory_id != null && String(item.id) === String(history.inventory_id)) ||
       (history.item_code && String(item.code || item.no || '') === String(history.item_code))
     );
     return String(matched?.category || matched?.sheet_name || '기타') === returnHistoryCategoryFilter;
-  }), [returnHistories, inventoryList, inventoryLogs, returnHistoryCategoryFilter]);
+  }), [returnHistories, allInventory, inventoryLogs, returnHistoryCategoryFilter]);
   return (
     <div className="w-full max-w-full overflow-x-hidden text-[#1F2937] space-y-1.5 font-sans box-border relative pb-28">
       
@@ -4297,7 +4311,7 @@ if (cat !== 'VBT') return false;
                           <div className="flex items-center flex-wrap gap-1.5">
                             <span className="px-1.5 py-0.2 rounded text-2xs font-bold bg-emerald-100 text-emerald-800">반납완료</span>
                             <span className="font-bold text-[#1F2937] truncate">{history.item_name || '-'}</span>
-                            <span className="text-2xs font-mono bg-white border border-[#E2E5E9] text-[#475569] px-1.5 py-0.2 rounded">시리얼번호: {inventoryList.find(item => item.type === '고정' && (item.code === history.item_code || item.name === history.item_name))?.serial_number || '-'}</span>
+                            <span className="text-2xs font-mono bg-white border border-[#E2E5E9] text-[#475569] px-1.5 py-0.2 rounded">시리얼번호: {allInventory.find(item => item.type === '고정' && (item.code === history.item_code || item.name === history.item_name))?.serial_number || '-'}</span>
                             <span className="text-2xs text-[#64748B]">({history.quantity} EA)</span>
                           </div>
                           <div className="text-2xs text-[#64748B] flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -4422,6 +4436,31 @@ if (cat !== 'VBT') return false;
             </form>
           </div>
         </div>
+      )}
+
+      {calibrationReturnItem && (
+        <CalibrationReturn
+          item={calibrationReturnItem}
+          allItems={allInventory}
+          userName={currentUser?.name || '작업자'}
+          notify={showCenterToast}
+          onClose={() => setCalibrationReturnItem(null)}
+          onDone={async newName => {
+            const sent = calibrationReturnItem;
+            setCalibrationReturnItem(null);
+            // 자재명을 바꿔 등록한 교체품도 보낸 자재와 같은 종류에 넣습니다.
+            const kind = kindOfMaterial(sent.type, sent.category, String(sent.name || ''));
+            if (newName && kind) {
+              try {
+                if (await syncMaterialKind(sent.type, sent.category, newName, kind, null)) await refreshItemSubCategoryRows();
+              } catch (error: any) {
+                showCenterToast('자재는 반입됐지만 종류 연결에 실패했습니다: ' + (error?.message || '알 수 없는 오류'));
+              }
+            }
+            await fetchInventory();
+            await fetchInventoryLogs();
+          }}
+        />
       )}
 
       {/* 자재 등록 / 수정 Sheet 모달 */}
