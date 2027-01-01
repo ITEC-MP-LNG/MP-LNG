@@ -12,8 +12,11 @@ import {
 } from 'lucide-react';
 import CabinSchedule from '@/components/schedule/CabinSchedule';
 import PendingReviewDialog from '@/components/PendingReviewDialog';
+import CabinNotesPanel from '@/components/CabinNotesPanel';
+import TankMultiPick from '@/components/TankMultiPick';
+import { isRush, RUSH_MARK, splitTanks } from '@/lib/cabin';
 import { blockReasonOf, mergeRemarks, reportOf, type TaskReport } from '@/lib/taskReport';
-import { cabinDayOf, crewOf, callScheduleApi, displayCode, isAwayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
+import { cabinDayOf, crewOf, callScheduleApi, displayCode, isAwayCode, isOffCode, SCHEDULE_ENABLED, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
 import { supabase } from '@/lib/supabase';
 import { removeTaskPhotos, uploadTaskPhotos } from '@/lib/photosApi';
 import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
@@ -844,7 +847,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [cabinError, setCabinError] = useState('');
   const cabinFetchedRef = useRef<Record<string, number>>({});
   const loadCabinMonth = useCallback(async (month: string, force = false) => {
-    if (!isAdmin || (!force && Date.now() - (cabinFetchedRef.current[month] || 0) < 10 * 60 * 1000)) return;
+    if (!SCHEDULE_ENABLED || !isAdmin || (!force && Date.now() - (cabinFetchedRef.current[month] || 0) < 10 * 60 * 1000)) return;
     cabinFetchedRef.current[month] = Date.now();
     setCabinLoading(true);
     setCabinError('');
@@ -862,7 +865,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   useEffect(() => { void loadCabinMonth(cabinMonthKey); }, [cabinMonthKey, loadCabinMonth]);
   // 그날 근무표에 있는 호선은 직접 등록한 CABIN 업무보다 근무표를 우선합니다.
   const coveredByRoster = useCallback((task: Task, date: string) => {
-    if (task.task_type !== 'CABIN' || task.start_date > date || (task.end_date || task.start_date) < date) return false;
+    if (task.task_type !== 'CABIN' || isRush(task.title) || task.start_date > date || (task.end_date || task.start_date) < date) return false;
     const ship = /\d{4}/.exec(task.category || '')?.[0];
     return !!ship && cabinDayOf(cabinMonths[date.slice(0, 7)], date).some((item) => item.ship === ship);
   }, [cabinMonths]);
@@ -2233,9 +2236,12 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     return item && crewOf(item).length ? item : undefined;
   }, [isModalOpen, editingTask, formData.task_type, formData.category, formData.start_date, cabinMonths]);
   const rosterFilledRef = useRef(false);
+  // 근무표가 있는 호선에 돌관 등을 따로 등록할 때, CABIN 화면에서 숨기지 않습니다.
+  const [cabinRush, setCabinRush] = useState(true);
   useEffect(() => {
     if (!formRoster && !rosterFilledRef.current) return;
     rosterFilledRef.current = !!formRoster;
+    setCabinRush(true);
     const names = (crew?: { name: string }[]) => Array.from(new Set((crew || []).map(person => person.name.trim()).filter(Boolean)));
     setDayWorkerList(names(formRoster?.day));
     setEveningWorkerList(names(formRoster?.evening));
@@ -2423,7 +2429,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
 
     const payloadBase: Record<string, any> = {
-      title: formData.title.trim(),
+      title: `${formRoster && cabinRush && !isRush(formData.title.trim()) ? RUSH_MARK : ''}${formData.title.trim()}`,
       description: formData.description.trim(),
       start_date: formData.start_date,
       task_type: formData.task_type,
@@ -2594,7 +2600,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [
     isAdmin, canManageTask, currentUser, formData, editingTask, isUserOffOnDate, restCodeOf,
     dayWorkerList, eveningWorkerList, nightWorkerList, cabinShiftType,
-    assignedList, appUsers, tasks, applySavedTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent,
+    assignedList, appUsers, tasks, applySavedTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent, formRoster, cabinRush,
   ]);
 
   // 관리자 최종 확인(한 건 또는 여러 건). 업무마다 저장하고, 사진과 안전 확인 기록은 한 번에 모아 정리합니다.
@@ -3044,7 +3050,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       }
 
       if (tableFilterVessel !== 'ALL' && t.category !== tableFilterVessel) return false;
-      if (tableFilterCargoHold !== 'ALL' && t.cargo_hold !== tableFilterCargoHold) return false;
+      if (tableFilterCargoHold !== 'ALL' && !(t.task_type === 'CABIN' ? splitTanks(t.cargo_hold).includes(tableFilterCargoHold) : t.cargo_hold === tableFilterCargoHold)) return false;
       if (!(taskTab === 'DAILY' && dailySubTab === 'HISTORY') && tableFilterDate !== 'ALL' && t.start_date !== tableFilterDate) return false;
       if (tableFilterTimeSlot !== 'ALL') {
         const shortSlot = formatShortTimeSlot(t.time_slot);
@@ -3714,7 +3720,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           </div>
         )}
 
-        {taskTab === 'CABIN' && cabinStatusSubTab === 'ACTIVE' && isAdmin && <>
+        {taskTab === 'CABIN' && cabinStatusSubTab === 'ACTIVE' && isAdmin && <CabinNotesPanel ship={cabinSubTab === 'ALL' ? 'ALL' : /\d{4}/.exec(cabinSubTab)?.[0] || cabinSubTab} />}
+        {SCHEDULE_ENABLED && taskTab === 'CABIN' && cabinStatusSubTab === 'ACTIVE' && isAdmin && <>
           <CabinSchedule date={cabinDate} onDate={setCabinDate} data={cabinMonths[cabinMonthKey]} loading={cabinLoading} error={cabinError} onRefresh={() => loadCabinMonth(cabinMonthKey, true)} ship={cabinSubTab} onCall={handleCallWorker} />
           <div className="flex flex-wrap items-center justify-between gap-1 px-1 pt-1 text-xs font-bold text-[#243B5A]">
             직접 등록한 CABIN 업무
@@ -5014,8 +5021,8 @@ const canChangeStatus =
                 <div>
                   <label className="block text-2xs font-semibold mb-1 text-[#1F2937]">구분</label>
                   <div className="grid grid-cols-3 gap-1.5 bg-[#F5F6F8] p-1 rounded-lg border border-[#E2E5E9]">
-                    <button type="button" onClick={() => setFormData({ ...formData, task_type: 'DAILY' })} className={`py-1 text-xs font-semibold rounded-md transition-colors ${formData.task_type === 'DAILY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B]'}`}>일일 업무</button>
-                    <button type="button" onClick={() => setFormData({ ...formData, task_type: 'WEEKLY' })} className={`py-1 text-xs font-semibold rounded-md transition-colors ${formData.task_type === 'WEEKLY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B]'}`}>주간 업무</button>
+                    <button type="button" onClick={() => setFormData({ ...formData, task_type: 'DAILY', cargo_hold: splitTanks(formData.cargo_hold)[0] || '' })} className={`py-1 text-xs font-semibold rounded-md transition-colors ${formData.task_type === 'DAILY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B]'}`}>일일 업무</button>
+                    <button type="button" onClick={() => setFormData({ ...formData, task_type: 'WEEKLY', cargo_hold: splitTanks(formData.cargo_hold)[0] || '' })} className={`py-1 text-xs font-semibold rounded-md transition-colors ${formData.task_type === 'WEEKLY' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B]'}`}>주간 업무</button>
                     <button type="button" onClick={() => setFormData({ ...formData, task_type: 'CABIN' })} className={`py-1 text-xs font-semibold rounded-md transition-colors ${formData.task_type === 'CABIN' ? 'bg-[#243B5A] text-white shadow-2xs' : 'text-[#64748B]'}`}>CABIN</button>
                   </div>
                 </div>
@@ -5111,7 +5118,7 @@ const canChangeStatus =
 
                   <div>
                     <label className="block text-2xs font-semibold mb-1 text-[#1F2937]">화물창</label>
-                    <ChipPicker
+                    {formData.task_type === 'CABIN' ? <TankMultiPick options={cargoHoldChipOptions} value={formData.cargo_hold} onChange={(val) => setFormData({ ...formData, cargo_hold: val })} /> : <ChipPicker
                       options={cargoHoldChipOptions}
                       value={formData.cargo_hold}
                       onChange={(val) => setFormData({ ...formData, cargo_hold: val })}
@@ -5119,7 +5126,7 @@ const canChangeStatus =
                       editable={isAdmin}
                       onAddOption={(label) => addChip('cargo_hold', DEFAULT_CARGO_HOLDS, label)}
                       onRemoveOption={(label) => removeChip('cargo_hold', DEFAULT_CARGO_HOLDS, label)}
-                    />
+                    />}
                   </div>
                 </div>
 
@@ -5133,7 +5140,7 @@ const canChangeStatus =
                       <CalendarDatePicker
                         label="시작일"
                         value={formData.start_date}
-                        onChange={(date) => { if (date) setFormData({ ...formData, start_date: date }); }}
+                        onChange={(date) => { if (date) setFormData({ ...formData, start_date: date, end_date: formData.end_date < date ? date : formData.end_date }); }}
                       />
                       <CalendarDatePicker
                         label="종료일"
@@ -5141,7 +5148,8 @@ const canChangeStatus =
                         onChange={(date) => { if (date) setFormData({ ...formData, end_date: date }); }}
                       />
                     </div>
-                    {formRoster && <p role="status" className="rounded-lg bg-[#EEF4FB] px-3 py-2 text-2xs font-semibold leading-relaxed text-[#243B5A]">근무표의 {formRoster.ship}호선 인원 {crewOf(formRoster).length}명을 자동으로 넣었습니다. 이 호선은 CABIN 화면에 근무표로 이미 나오므로, 따로 등록하지 않아도 됩니다.</p>}
+                    {formRoster && <p role="status" className="rounded-lg bg-[#EEF4FB] px-3 py-2 text-2xs font-semibold leading-relaxed text-[#243B5A]">근무표의 {formRoster.ship}호선 인원 {crewOf(formRoster).length}명을 자동으로 넣었습니다. 이 호선은 CABIN 화면에 근무표로 이미 나옵니다.</p>}
+                    {formRoster && <label className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-bold text-[#243B5A]"><input type="checkbox" checked={cabinRush} onChange={(e) => setCabinRush(e.target.checked)} className="h-4 w-4 accent-[#243B5A]" />돌관으로 따로 표시 <span className="font-normal text-[#64748B]">(업무명 앞에 [돌관]이 붙습니다)</span></label>}
                     <div className="space-y-3 rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5E9] pb-2">
                         <span className="text-2xs font-bold text-[#243B5A]">근무 형태</span>

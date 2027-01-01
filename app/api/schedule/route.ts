@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME, getSupabaseAdmin, verifySessionToken } from '@/lib/authSecurity';
 import { findAllActiveUsers, sendPushToUsers } from '@/lib/push';
+import { SCHEDULE_ENABLED } from '@/lib/workSchedule';
 
 export const runtime = 'nodejs';
 
@@ -62,6 +63,7 @@ function notifyUploaded(all: { month: string; changed: boolean }[]) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!SCHEDULE_ENABLED) return fail('근무표는 아직 사용할 수 없습니다.', 404);
   try {
     const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
     const session = token ? verifySessionToken(token) : null;

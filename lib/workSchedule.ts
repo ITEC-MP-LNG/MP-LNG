@@ -1,6 +1,9 @@
 // 근무표 공용 코드: 서버 호출, 휴대폰 저장(캐시), 오늘 근무 상태 판정, 엑셀 읽기
 import { nextLogoutTime } from '@/lib/sessionTime';
 
+// 근무표 기능 사용 여부 (화면과 서버가 함께 씁니다). Test는 true, 운영(main)은 근무표를 공개하기 전까지 false로 둡니다.
+export const SCHEDULE_ENABLED = true;
+
 export type LeaveKind = '연차' | '오전반차' | '오후반차' | '대휴' | '휴무' | '근무';
 export type Leave = { date: string; kind: LeaveKind; status: 'approved' | 'pending' | 'rejected' };
 export type Days = Record<string, string>;
@@ -40,6 +43,7 @@ export type ManageMonth = {
 };
 
 export async function callScheduleApi<T = Record<string, unknown>>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
+  if (!SCHEDULE_ENABLED) throw new Error('근무표는 아직 사용할 수 없습니다.');
   let response: Response;
   try {
     response = await fetch('/api/schedule', {

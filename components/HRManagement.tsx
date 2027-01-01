@@ -36,7 +36,7 @@ import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopL
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
 import CertManagement from './cert';
 import ScheduleManager from './schedule/ScheduleManager';
-import { callScheduleApi, codeStyle, displayCode, type OffDays } from '@/lib/workSchedule';
+import { callScheduleApi, codeStyle, displayCode, SCHEDULE_ENABLED, type OffDays } from '@/lib/workSchedule';
 import { useAppDialog } from '@/components/AppDialog';
 
 type YardCertDetail = {
@@ -379,7 +379,8 @@ function StyledDropdown({ value, onChange, children, className = '', disabled = 
   );
 }
 
-function MultiDateCalendar({ value, onChange, userId }: { value: string[]; onChange: (dates: string[]) => void; userId?: string }) {
+function MultiDateCalendar({ value, onChange, userId: rosterUserId }: { value: string[]; onChange: (dates: string[]) => void; userId?: string }) {
+  const userId = SCHEDULE_ENABLED ? rosterUserId : undefined;
   const [isOpen, setIsOpen] = useState(false);
   // 근무표가 있는 달은 근무표 내용을 보여주기만 합니다. (달력을 열 때 한 번만 조회)
   const [roster, setRoster] = useState<OffDays | null>(null);
@@ -1818,7 +1819,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
             >
               CERT 자격관리
             </button>
-            {(isAdmin || isScheduleManager) && <button
+            {SCHEDULE_ENABLED && (isAdmin || isScheduleManager) && <button
               onClick={() => setActiveTab('SCHEDULE')}
               className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
                 activeTab === 'SCHEDULE' ? 'bg-[#243B5A] text-white shadow-xs' : 'text-[#64748B] hover:text-[#1F2937]'

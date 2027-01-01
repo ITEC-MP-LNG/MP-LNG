@@ -5,6 +5,9 @@ import { supabase } from '@/lib/supabase';
 import { saveMyNightTask, saveMyTaskRemarks, saveMyTaskStatus } from '@/lib/tasksApi';
 import { EMPTY_TRANSFER_DRAFT, hasTransferTarget, RemarkTransferPicker, saveRemarkTransfer } from '@/components/RemarkTransfer';
 import type { TransferDraft } from '@/components/RemarkTransfer';
+import CabinWorkEmployee, { type CabinCard } from '@/components/CabinWorkEmployee';
+import { cabinShipKey } from '@/lib/cabin';
+import { cabinOf, jobsOf, loadMyMonth, resolveDay, SCHEDULE_ENABLED, type MyMonth } from '@/lib/workSchedule';
 import { addBlock, BLOCK_REASONS, blockReasonOf, joinBlock, mergeRemarks, splitBlock } from '@/lib/taskReport';
 
  type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
@@ -21,6 +24,7 @@ import { addBlock, BLOCK_REASONS, blockReasonOf, joinBlock, mergeRemarks, splitB
   day_workers: string[];
   night_workers: string[];
   evening_workers?: string[];
+  shift_type?: string | null;
   status: TaskStatus;
   task_type: TaskType | string;
   created_by_id?: string | null;
@@ -75,7 +79,7 @@ const shiftDate = (base: string, days: number) => {
 
 // 직원 화면은 오늘/내일 업무와 최근 N일 지난 업무만 보여주므로 그 범위만 조회합니다.
 const PAST_TASK_DAYS = 3;
-const TASK_COLUMNS = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, photo_paths, completion_pending_review';
+const TASK_COLUMNS = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, photo_paths, completion_pending_review';
 
 // 다른 메뉴에 갔다가 돌아올 때 3분 안에는 받아둔 업무를 다시 사용합니다.
 // 메모리에만 두므로 앱을 새로 열면 항상 새로 조회하고, 저장을 시작하면 바로 무효화합니다.
@@ -218,8 +222,9 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       const { data, error } = await supabase
         .from('tasks')
         .select(TASK_COLUMNS)
-        .in('task_type', ['DAILY', 'DAILY_OTHER'])
-        .gte('start_date', shiftDate(today, -PAST_TASK_DAYS))
+        // 끝나는 날을 기준으로 받아, 며칠 전에 시작해 오늘까지 이어지는 CABIN 업무도 함께 받습니다. (일일업무는 시작일과 종료일이 같음)
+        .in('task_type', ['DAILY', 'DAILY_OTHER', 'CABIN'])
+        .gte('end_date', shiftDate(today, -PAST_TASK_DAYS))
         .lte('start_date', tomorrow)
         .order('start_date', { ascending: true });
       if (error) throw error;
@@ -309,6 +314,45 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
     task.task_type === 'DAILY' && normalizeTaskDate(task.start_date) === today && task.status === 'COMPLETED' && isAssignedToCurrentUser(task)
   ), [tasks, today, isAssignedToCurrentUser]);
 
+  // ── CABIN 근무 ── 등록된 CABIN 업무와 (근무표를 쓰면) 내 근무표의 CABIN 근무를 보여줍니다.
+  const [myMonths, setMyMonths] = useState<MyMonth[]>([]);
+  useEffect(() => {
+    if (!SCHEDULE_ENABLED || !currentUser?.id) return;
+    let alive = true;
+    const months = Array.from(new Set([today, shiftDate(today, -1)].map(date => date.slice(0, 7))));
+    Promise.all(months.map(month => loadMyMonth(String(currentUser.id), month).catch(() => null)))
+      .then(result => { if (alive) setMyMonths(result.filter((item): item is MyMonth => !!item)); });
+    return () => { alive = false; };
+  }, [currentUser?.id, today]);
+  const cabinCards = useMemo<CabinCard[]>(() => {
+    const has = (names?: string[]) => (names || []).some(name => name.trim().toLowerCase() === normalizedUserName);
+    // 자정을 넘긴 야간 근무자는 오전 9시까지 어제 근무도 봅니다.
+    const dates = new Date().getHours() < 9 ? [shiftDate(today, -1), today] : [today];
+    return dates.flatMap(date => {
+      const cards: CabinCard[] = tasks.filter(task => task.task_type === 'CABIN' && task.status !== 'COMPLETED'
+        && normalizeTaskDate(task.start_date) <= date && normalizeTaskDate(task.end_date || task.start_date) >= date).flatMap(task => {
+        const three = task.shift_type === '3교대';
+        const crew = [
+          { label: three ? 'Day' : '주간', names: task.day_workers },
+          { label: 'Evening', names: three ? task.evening_workers || [] : [] },
+          { label: three ? 'Night' : '야간', names: task.night_workers },
+        ];
+        const shift = crew.find(group => has(group.names))?.label || '';
+        if (taskView !== 'ALL' && !shift) return [];
+        if (date !== today && shift !== '야간' && shift !== 'Night') return [];
+        return [{ key: `${task.id}-${date}`, date, shipKey: cabinShipKey(task.category), ship: task.category || '호선 미지정', tank: task.cargo_hold || '', jobs: [task.title], description: task.description || '', shift, crew, taskId: task.id }];
+      });
+      const month = myMonths.find(item => item.month === date.slice(0, 7));
+      const day = Number(date.slice(8));
+      const { code, base } = resolveDay(month?.row?.days[String(day)], month?.leaves.find(item => item.date === date), month?.off.includes(date));
+      const cabin = cabinOf(code) || (code.endsWith('반차') ? cabinOf(base) : null);
+      if (month && cabin && (date === today || cabin.shift === '야간' || cabin.shift === 'Night') && !cards.some(card => card.shift && card.shipKey === cabin.ship)) {
+        cards.unshift({ key: `roster-${date}`, date, shipKey: cabin.ship, ship: cabin.ship, tank: '', jobs: jobsOf(month.chart, cabin.ship, day).map(job => `${job.tank} ${job.text}`.trim()), shift: cabin.shift, crew: [] });
+      }
+      return cards;
+    });
+  }, [tasks, myMonths, today, taskView, normalizedUserName]);
+
   const nightTasks = useMemo(() => visibleTasks.filter(task =>
     task.task_type === 'DAILY_OTHER' && task.start_date === today && task.status !== 'COMPLETED'
   ), [visibleTasks, today]);
@@ -379,7 +423,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
   }, [currentUser?.id, normalizedUserName]);
 
   // 상태 저장. 누르기 직전에 그 업무 한 건만 다시 읽어, 동료가 먼저 적은 비고나 완료를 덮어쓰지 않습니다.
-  const saveReport = async (task: EmployeeTask, status: TaskStatus | null, nextRemarks: (latest: string) => string, doneMessage: string) => {
+  const saveReport = async (task: EmployeeTask, status: TaskStatus | null, nextRemarks: (latest: string) => string, doneMessage: string, notifyBlocked = false) => {
     if (saving || !currentUser?.id) return false;
     if (task.task_type === 'DAILY' && !isAssignedToCurrentUser(task)) {
       setNotice('배정된 직원만 처리할 수 있습니다.');
@@ -403,7 +447,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       const nextStatus = status || latestPatch.status!;
       const remarks = nextRemarks(String(latest.remarks || ''));
       // 주간 불러오기로 만든 일일업무면 서버가 같은 주간업무 상태도 함께 맞춥니다.
-      const { error } = await saveMyTaskStatus(task.id, nextStatus, remarks);
+      const { error } = await saveMyTaskStatus(task.id, nextStatus, remarks, notifyBlocked);
       if (error) throw error;
       const patch: Partial<EmployeeTask> = { status: nextStatus, remarks, ...(task.task_type === 'DAILY' ? { completion_pending_review: nextStatus === 'COMPLETED' } : {}) };
       setTasks(prev => prev.map(item => item.id === task.id ? { ...item, ...patch } : item));
@@ -424,7 +468,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
   const saveBlock = async () => {
     if (!blockSheet?.reason) return;
     const { task, reason, detail } = blockSheet;
-    if (await saveReport(task, 'PENDING', latest => addBlock(latest, reason, detail, userName), `'${task.title}' 진행 안 됨으로 알렸습니다.`)) setBlockSheet(null);
+    if (await saveReport(task, 'PENDING', latest => addBlock(latest, reason, detail, userName), `'${task.title}' 진행 안 됨을 관리자에게 알렸습니다.`, true)) setBlockSheet(null);
   };
   const saveRemarkOnly = async () => {
     if (!statusModal) return;
@@ -642,13 +686,14 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       {!isLoading && safetyConfirmed && taskView !== 'PAST' && (
         <>
           <div className="space-y-1.5">
+            <CabinWorkEmployee cards={cabinCards} today={today} userId={String(currentUser?.id || '')} onCall={name => void handleCallWorker(name)} />
             {taskView === 'MINE' && missedTasks.length > 0 && (
               <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2.5 sm:p-3">
                 <h3 className="text-sm font-extrabold text-amber-900">완료를 안 누른 지난 업무 {missedTasks.length}건</h3>
                 {missedTasks.map(task => <div key={task.id}><p className="mb-1 text-2xs font-bold text-amber-900">{normalizeTaskDate(task.start_date)}</p>{renderTask(task)}</div>)}
               </div>
             )}
-            <div className="rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
+            {(taskView === 'ALL' || todayTasks.length > 0 || cabinCards.length === 0) && <div className="rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base font-extrabold" style={{ color: NAVY }}>{taskView === 'ALL' ? '오늘 전체 업무' : '오늘 업무'}</h3>
@@ -662,7 +707,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
                 {renderSection('종일 업무', groupedToday.allDay, '등록된 종일 업무가 없습니다.')}
                 {renderSection('기타 시간대 업무', groupedToday.other, '등록된 기타 시간대 업무가 없습니다.')}
               </div>
-            </div>
+            </div>}
 
             {taskView === 'MINE' && doneTodayTasks.length > 0 && (
               <div className="space-y-2 rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
