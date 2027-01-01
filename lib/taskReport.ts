@@ -17,6 +17,15 @@ export const addBlock = (remarks: string | null | undefined, reason: string, det
   return joinBlock(`[진행 안 됨: ${clean(reason)}${note ? ` (${note})` : ''} · ${time} ${clean(name) || '작업자'}]`, splitBlock(remarks).rest);
 };
 
+/** 비고는 업무마다 하나라서 여러 명이 함께 씁니다. 내가 열어 둔 사이 동료가 바꿨으면 어느 쪽도 지우지 않고 합칩니다.
+ *  base: 창을 열 때의 비고, latest: 지금 저장된 비고, mine: 내가 저장하려는 비고 */
+export const mergeRemarks = (base: string, latest: string, mine: string) => {
+  if (latest === base || latest === mine) return mine;
+  if (mine === base) return latest;
+  const added = base && mine.startsWith(base) ? mine.slice(base.length).trim() : mine.trim();
+  return [latest.trimEnd(), added].filter(Boolean).join('\n');
+};
+
 type Row = { status?: string; remarks?: string | null };
 /** 지금 '진행 안 됨' 상태면 이유를 돌려줍니다. 완료하거나 진행중으로 바꾸면 기록만 남습니다. */
 export const blockReasonOf = (task: Row) => (!task.status || task.status === 'PENDING' ? splitBlock(task.remarks).reason : '');

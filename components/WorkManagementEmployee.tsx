@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { saveMyNightTask, saveMyTaskRemarks, saveMyTaskStatus } from '@/lib/tasksApi';
 import { EMPTY_TRANSFER_DRAFT, hasTransferTarget, RemarkTransferPicker, saveRemarkTransfer } from '@/components/RemarkTransfer';
 import type { TransferDraft } from '@/components/RemarkTransfer';
-import { addBlock, BLOCK_REASONS, blockReasonOf, joinBlock, splitBlock } from '@/lib/taskReport';
+import { addBlock, BLOCK_REASONS, blockReasonOf, joinBlock, mergeRemarks, splitBlock } from '@/lib/taskReport';
 
  type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
  type TaskType = 'DAILY' | 'DAILY_OTHER';
@@ -355,13 +355,16 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
     }
     setSaving(true);
     try {
-      const { data, error } = await saveMyTaskRemarks(task.id, text);
+      const { data: latest, error: readError } = await supabase.from('tasks').select('remarks').eq('id', task.id).maybeSingle();
+      if (readError) throw readError;
+      const merged = mergeRemarks(task.remarks || '', String(latest?.remarks || ''), text);
+      const { data, error } = await saveMyTaskRemarks(task.id, merged);
       if (error) throw error;
       if (!data) throw new Error('업무를 찾을 수 없거나 상태가 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
-      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: text, remarks_edited_at: data.remarks_edited_at } : item));
+      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: merged, remarks_edited_at: data.remarks_edited_at } : item));
       setRemarkEditor(null);
-      setNotice('비고가 수정되었습니다.');
-      void flushTransfer(task, text);
+      setNotice(merged === text ? '비고가 수정되었습니다.' : '동료가 적은 비고와 합쳐 저장했습니다.');
+      void flushTransfer(task, merged);
     } catch (error: any) {
       setNotice(`비고 저장 실패: ${error?.message || '알 수 없는 오류'}`);
     } finally {
@@ -426,7 +429,7 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
   const saveRemarkOnly = async () => {
     if (!statusModal) return;
     const { task, remarks } = statusModal;
-    if (await saveReport(task, null, latest => joinBlock(splitBlock(latest).line, remarks), '비고를 저장했습니다.')) setStatusModal(null);
+    if (await saveReport(task, null, latest => joinBlock(splitBlock(latest).line, mergeRemarks(splitBlock(task.remarks).rest, splitBlock(latest).rest, remarks)), '비고를 저장했습니다.')) setStatusModal(null);
   };
   const canReport = (task: EmployeeTask) => normalizeTaskDate(task.start_date) <= today && task.status !== 'COMPLETED'
     && (task.task_type === 'DAILY_OTHER' ? isOwnNightTask(task) : isAssignedToCurrentUser(task));

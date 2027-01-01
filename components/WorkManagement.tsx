@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import CabinSchedule from '@/components/schedule/CabinSchedule';
 import PendingReviewDialog from '@/components/PendingReviewDialog';
-import { blockReasonOf, reportOf, type TaskReport } from '@/lib/taskReport';
+import { blockReasonOf, mergeRemarks, reportOf, type TaskReport } from '@/lib/taskReport';
 import { cabinDayOf, crewOf, callScheduleApi, displayCode, isAwayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
 import { supabase } from '@/lib/supabase';
 import { removeTaskPhotos, uploadTaskPhotos } from '@/lib/photosApi';
@@ -1855,7 +1855,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     if (!statusChangeModal.task) return;
     const task = statusChangeModal.task;
     const nextStatus = statusChangeModal.targetStatus;
-    const remarks = statusChangeRemarksRef.current;
+    let remarks = statusChangeRemarksRef.current;
     const isNightTask = task.task_type === 'DAILY_OTHER';
     const isCompletedHistory =
       task.status === 'COMPLETED' &&
@@ -1873,6 +1873,13 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     if (!canModifyTaskStatus(task) && !canEditCompletedNightRemarks) {
       showCustomAlert('권한 없음', '해당 업무의 당사자 또는 관리자만 변경할 수 있습니다.');
       return;
+    }
+
+    // 창을 열어 둔 사이 직원이 비고를 적었으면 덮어쓰지 않고 합칩니다.
+    if (!isCompletedHistory || remarks !== (task.remarks || '')) {
+      const { data: latest, error: latestError } = await supabase.from('tasks').select('remarks').eq('id', task.id).maybeSingle();
+      if (latestError) { showCustomAlert('오류', `최신 비고를 확인하지 못했습니다: ${latestError.message}`); return; }
+      remarks = mergeRemarks(task.remarks || '', String(latest?.remarks || ''), remarks);
     }
 
     if (isCompletedHistory) {
@@ -3302,12 +3309,15 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     setPastRemarkSaving(true);
     try {
       const editedAt = new Date().toISOString();
-      const { data, error } = await updateTask(task.id, { remarks: text, remarks_edited_at: editedAt }, { ifStatus: 'COMPLETED' });
+      const { data: latest, error: latestError } = await supabase.from('tasks').select('remarks').eq('id', task.id).maybeSingle();
+      if (latestError) throw latestError;
+      const merged = mergeRemarks(task.remarks || '', String(latest?.remarks || ''), text);
+      const { data, error } = await updateTask(task.id, { remarks: merged, remarks_edited_at: editedAt }, { ifStatus: 'COMPLETED' });
       if (error) throw error;
       if (!data) throw new Error('업무를 찾을 수 없거나 상태가 변경되었습니다. 새로고침 후 다시 시도해 주세요.');
-      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: text, remarks_edited_at: data.remarks_edited_at || editedAt } : item));
+      setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks: merged, remarks_edited_at: data.remarks_edited_at || editedAt } : item));
       setPastRemarkEdit(null);
-      void flushRemarkTransfer(task, text);
+      void flushRemarkTransfer(task, merged);
       showCustomAlert('저장 완료', '비고가 수정되었습니다.');
     } catch (err: any) {
       showCustomAlert('저장 실패', `비고를 저장하지 못했습니다.\n${err?.message || ''}`);
