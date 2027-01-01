@@ -30,7 +30,7 @@ import {
 import { supabase } from '@/lib/supabase';
 import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { nextLogoutTime } from '@/lib/sessionTime';
-import { callScheduleApi, clearMyScheduleCache, SCHEDULE_ENABLED, isOffCode, loadMyMonth, saveMyMonth, todayKey, todayStatusOf, type Leave, type MyMonth } from '@/lib/workSchedule';
+import { callScheduleApi, clearMyScheduleCache, SCHEDULE_ENABLED, SCHEDULE_MENU_ENABLED, isOffCode, loadMyMonth, saveMyMonth, todayKey, todayStatusOf, type Leave, type MyMonth } from '@/lib/workSchedule';
 import MySchedule from '@/components/schedule/MySchedule';
 import { SHIP_MONITOR_ENABLED } from '@/lib/shipMonitor';
 import {
@@ -1062,7 +1062,7 @@ const bottomMenuItems = isAdmin
                     <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('휴무')} className={`min-h-10 rounded-lg border px-2 py-2 text-2xs font-bold ${currentUser.work_status === '휴무' ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 휴무</button>
                   </div>
                   <div className="border-t border-[#E2E5E9] pt-1">
-                    {SCHEDULE_ENABLED && <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setMyScheduleOpen(true); }} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><CalendarDays className="h-4 w-4 text-[#243B5A]" /> 근무표 보기</button>}
+                    {SCHEDULE_MENU_ENABLED && <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setMyScheduleOpen(true); }} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><CalendarDays className="h-4 w-4 text-[#243B5A]" /> 근무표 보기</button>}
                     {SHIP_MONITOR_ENABLED && (isAdmin || shipMonitorOn) && <button type="button" role="menuitem" onClick={() => router.push('/ship-monitor')} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><Ship className="h-4 w-4 text-[#243B5A]" /> 압력 모니터링</button>}
                   </div>
                   <div className="border-t border-[#E2E5E9] px-1 py-2">

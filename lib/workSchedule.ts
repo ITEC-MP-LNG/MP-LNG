@@ -1,8 +1,10 @@
 // 근무표 공용 코드: 서버 호출, 휴대폰 저장(캐시), 오늘 근무 상태 판정, 엑셀 읽기
 import { nextLogoutTime } from '@/lib/sessionTime';
 
-// 근무표 기능 사용 여부 (화면과 서버가 함께 씁니다). Test는 true, 운영(main)은 근무표를 공개하기 전까지 false로 둡니다.
-export const SCHEDULE_ENABLED = true;
+// 근무표 내용 연결: CABIN 근무자·업무와 오늘 근무/휴무를 근무표에서 읽어 보여줍니다. (화면과 서버가 함께 씁니다)
+export const SCHEDULE_ENABLED: boolean = true;
+// 근무표 메뉴: 근무표 보기·올리기·수정·휴가 신청. Test는 true, 운영(main)은 근무표를 공개하기 전까지 false로 둡니다.
+export const SCHEDULE_MENU_ENABLED: boolean = true;
 
 export type LeaveKind = '연차' | '오전반차' | '오후반차' | '대휴' | '휴무' | '근무';
 export type Leave = { date: string; kind: LeaveKind; status: 'approved' | 'pending' | 'rejected' };

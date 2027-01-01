@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Pencil, RefreshCw } from 'lucide-react';
 import CalendarDatePicker from '@/components/CalendarDatePicker';
 import CabinEditDialog from '@/components/schedule/CabinEditDialog';
-import { cabinDayOf, cabinOf, clearMyScheduleCache, dateKey, monthLabel, shiftDate, todayKey, WEEKDAYS, weekdayOf, type CabinMonth } from '@/lib/workSchedule';
+import { cabinDayOf, cabinOf, clearMyScheduleCache, dateKey, monthLabel, SCHEDULE_MENU_ENABLED, shiftDate, todayKey, WEEKDAYS, weekdayOf, type CabinMonth } from '@/lib/workSchedule';
 
 export default function CabinSchedule({ date, onDate, data, loading, error, onRefresh, ship, onCall }: {
   date: string;
@@ -19,7 +19,7 @@ export default function CabinSchedule({ date, onDate, data, loading, error, onRe
   onCall: (name: string) => void;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
-  const canEdit = !!data?.manager && data.months.includes(data.month);
+  const canEdit = SCHEDULE_MENU_ENABLED && !!data?.manager && data.months.includes(data.month);
   // 근무표에 나오는 호선(공정 스케줄과 인원 기준)
   const ships = Array.from(new Set([...(data?.chart || []).flatMap((row) => row.ships), ...(data?.crew || []).map((item) => cabinOf(item.code)?.ship || '')])).filter(Boolean).sort();
   const only = /\d{4}/.exec(ship)?.[0];

@@ -36,7 +36,7 @@ import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopL
 import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
 import CertManagement from './cert';
 import ScheduleManager from './schedule/ScheduleManager';
-import { callScheduleApi, codeStyle, displayCode, SCHEDULE_ENABLED, type OffDays } from '@/lib/workSchedule';
+import { callScheduleApi, codeStyle, displayCode, SCHEDULE_ENABLED, SCHEDULE_MENU_ENABLED, type OffDays } from '@/lib/workSchedule';
 import { useAppDialog } from '@/components/AppDialog';
 
 type YardCertDetail = {
@@ -403,12 +403,14 @@ function MultiDateCalendar({ value, onChange, userId: rosterUserId }: { value: s
   const todayDate = new Date();
   const today = `${todayDate.getFullYear()}-${String(todayDate.getMonth()+1).padStart(2,'0')}-${String(todayDate.getDate()).padStart(2,'0')}`;
   const dateKey = (day: number) => `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-  const locked = !!roster?.months.includes(`${year}-${String(month+1).padStart(2,'0')}`);
+  const rostered = !!roster?.months.includes(`${year}-${String(month+1).padStart(2,'0')}`);
+  // 근무표 메뉴를 공개하기 전에는 근무표 휴무를 보여주기만 하고, 휴무는 지금처럼 여기서 고릅니다.
+  const locked = SCHEDULE_MENU_ENABLED && rostered;
   const waiting = !!userId && !roster && !rosterError;
   const toggleDate = (date: string) => {
     const next = new Set(selected);
     // 근무표가 있는 달에는 새로 고를 수 없고, 전에 골라 둔 표시만 지울 수 있습니다.
-    if (next.has(date)) next.delete(date); else if (waiting || roster?.months.includes(date.slice(0, 7))) return; else next.add(date);
+    if (next.has(date)) next.delete(date); else if (waiting || SCHEDULE_MENU_ENABLED && roster?.months.includes(date.slice(0, 7))) return; else next.add(date);
     onChange(Array.from(next).sort());
   };
   return <div className="space-y-2">
@@ -425,9 +427,10 @@ function MultiDateCalendar({ value, onChange, userId: rosterUserId }: { value: s
           <button type="button" onClick={() => setViewDate(new Date(year, month+1, 1))} className="rounded-lg p-2 hover:bg-[#F5F6F8]" aria-label="다음 달"><ChevronRight size={18}/></button>
         </div>
         <div className="grid grid-cols-7 gap-1 text-center text-2xs font-bold text-[#64748B]">{['일','월','화','수','목','금','토'].map(d => <div key={d} className="py-1">{d}</div>)}</div>
-        <div className="grid grid-cols-7 gap-1">{Array.from({length:firstDay}, (_,i) => <div key={`blank-${i}`} />)}{Array.from({length:days}, (_,i) => { const date=dateKey(i+1); const isSelected=selected.has(date); const code=locked ? roster?.days[date] : undefined; return <button key={date} type="button" disabled={waiting || (locked && !isSelected)} onClick={() => toggleDate(date)} aria-label={`${i+1}일${code ? ` ${displayCode(code)}` : ''}${isSelected ? ' 선택됨' : ''}`} className={`aspect-square rounded-lg text-xs font-semibold transition ${isSelected ? 'bg-blue-600 text-white' : code ? codeStyle(code) : locked ? 'bg-white text-[#94A3B8]' : date===today ? 'border border-[#243B5A] bg-white text-[#243B5A]' : 'bg-[#F5F6F8] text-[#1F2937] hover:bg-blue-50'}`}>{i+1}{code && <span className="block text-2xs font-bold leading-tight">{displayCode(code).replace('오전반차','오전').replace('오후반차','오후')}</span>}</button>; })}</div>
+        <div className="grid grid-cols-7 gap-1">{Array.from({length:firstDay}, (_,i) => <div key={`blank-${i}`} />)}{Array.from({length:days}, (_,i) => { const date=dateKey(i+1); const isSelected=selected.has(date); const code=rostered ? roster?.days[date] : undefined; return <button key={date} type="button" disabled={waiting || (locked && !isSelected)} onClick={() => toggleDate(date)} aria-label={`${i+1}일${code ? ` ${displayCode(code)}` : ''}${isSelected ? ' 선택됨' : ''}`} className={`aspect-square rounded-lg text-xs font-semibold transition ${isSelected ? 'bg-blue-600 text-white' : code ? codeStyle(code) : locked ? 'bg-white text-[#94A3B8]' : date===today ? 'border border-[#243B5A] bg-white text-[#243B5A]' : 'bg-[#F5F6F8] text-[#1F2937] hover:bg-blue-50'}`}>{i+1}{code && <span className="block text-2xs font-bold leading-tight">{displayCode(code).replace('오전반차','오전').replace('오후반차','오후')}</span>}</button>; })}</div>
         {waiting && <p className="mt-2 text-2xs text-[#64748B]">근무표를 확인하는 중...</p>}
         {rosterError && <p className="mt-2 text-2xs text-rose-700">근무표를 불러오지 못했습니다. 근무표 휴무는 표시되지 않습니다.</p>}
+        {rostered && !locked && <p className="mt-2 text-2xs text-[#64748B]">색이 있는 날은 근무표의 휴무입니다. 따로 고르지 않아도 됩니다.</p>}
         {locked && <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-2 text-2xs leading-relaxed text-amber-900">근무표가 있는 달이라 보기만 됩니다. 연차·반차·대휴는 본인이 &lsquo;근무표 보기&rsquo;에서, 그 밖의 변경은 근무표 담당자가 근무표에서 합니다.</p>}
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-[#E2E5E9] pt-3">
           <button type="button" onClick={() => onChange([])} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8]">전체 해제</button>
@@ -1819,7 +1822,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
             >
               CERT 자격관리
             </button>
-            {SCHEDULE_ENABLED && (isAdmin || isScheduleManager) && <button
+            {SCHEDULE_MENU_ENABLED && (isAdmin || isScheduleManager) && <button
               onClick={() => setActiveTab('SCHEDULE')}
               className={`px-2.5 py-1 rounded-md text-xs font-bold transition ${
                 activeTab === 'SCHEDULE' ? 'bg-[#243B5A] text-white shadow-xs' : 'text-[#64748B] hover:text-[#1F2937]'

@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server';
 import { AUTH_COOKIE_NAME, getSupabaseAdmin, verifySessionToken } from '@/lib/authSecurity';
 import { findAllActiveUsers, sendPushToUsers } from '@/lib/push';
-import { SCHEDULE_ENABLED } from '@/lib/workSchedule';
+import { SCHEDULE_ENABLED, SCHEDULE_MENU_ENABLED, todayKey } from '@/lib/workSchedule';
 
 export const runtime = 'nodejs';
 
@@ -11,6 +11,11 @@ export const runtime = 'nodejs';
 //  관리자    : manage(전체 근무표 보기·다운로드), cabin(업무 화면의 CABIN 편성), ship(호선별 근무자 검색)
 //  권한자만  : upload-many(엑셀의 모든 달 저장), upload, set-days, link, decide(대휴 승인), history-delete(휴가 내역 지우기), set-cabin(CABIN 인원·업무 내용 수정), set-managers(권한 부여, 최초 담당자만)
 const ACTIONS = new Set(['me', 'today', 'cabin', 'leave', 'manage', 'upload', 'set-days', 'link', 'decide', 'set-managers', 'set-cabin', 'history-delete', 'leave-many', 'offdays', 'upload-many', 'ship']);
+
+// 근무표 메뉴를 공개하기 전에는 읽기와, 이름 메뉴·구성원 화면의 오늘 근무중/휴무 바꾸기만 됩니다.
+const READ_ACTIONS = new Set(['me', 'today', 'cabin', 'offdays']);
+const allowedWithoutMenu = (action: string, payload: { date?: unknown; kind?: unknown } | null | undefined) =>
+  READ_ACTIONS.has(action) || (action === 'leave' && payload?.date === todayKey() && [null, undefined, '휴무', '근무'].includes(payload?.kind as string | null | undefined));
 
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
 
@@ -72,6 +77,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => null);
     const action = String(body?.action || '');
     if (!ACTIONS.has(action)) return fail('지원하지 않는 요청입니다.', 400);
+    if (!SCHEDULE_MENU_ENABLED && !allowedWithoutMenu(action, body?.payload)) return fail('근무표는 아직 사용할 수 없습니다.', 404);
 
     const db = getSupabaseAdmin();
     const { data, error } = action === 'upload-many'
