@@ -6,7 +6,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, RefreshCw, X } f
 import MonthGrid, { type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isErpLeave, isLeaveMonth, isOffCode, isRestDay, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
+  cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, isErpLeave, isLeaveMonth, isNightShift, isOffCode, isRestDay, jobsOf, leaveMark, loadMyMonth, monthLabel, resolveDay,
   saveMyMonth, todayKey, WEEKDAYS, weekdayOf, type Leave, type LeaveKind, type MyMonth,
 } from '@/lib/workSchedule';
 
@@ -110,7 +110,7 @@ export default function MySchedule({ userId, onClose, onLoaded }: { userId: stri
       cells[d] = { code, mark: leaveMark(leave), note: data.row.notes?.[d] };
       if (!code) continue;
       if (isOffCode(code)) off++;
-      else { work++; if (cabinOf(code)?.shift === '야간' || code === '야간') night++; }
+      else { work++; if (isNightShift(cabinOf(code)?.shift) || code === '야간') night++; }
     }
   }
 

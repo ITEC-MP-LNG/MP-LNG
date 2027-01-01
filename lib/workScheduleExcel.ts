@@ -1,12 +1,12 @@
 // 근무표 엑셀 내려받기(공정 스케줄은 제외). 고쳐서 다시 올릴 수 있고, 그때 기존 공정 스케줄은 그대로 유지됩니다.
-import { cabinOf, dateKey, daysInMonth, isOffCode, isRestDay, monthLabel, resolveDay, weekdayOf, WEEKDAYS, type ManageMonth } from '@/lib/workSchedule';
+import { cabinOf, dateKey, daysInMonth, isNightShift, isOffCode, isRestDay, monthLabel, resolveDay, weekdayOf, WEEKDAYS, type ManageMonth } from '@/lib/workSchedule';
 
 const fill = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
 // 화면(codeStyle)과 같은 색
-const DARK = ['FF243B5A', 'FF2563EB', 'FF15803D'];
+const DARK = ['FF243B5A', 'FF2563EB', 'FF15803D', 'FFB45309'];
 const colorOf = (code: string, restDay: boolean) => {
   const cabin = cabinOf(code);
-  if (cabin) return cabin.shift === '야간' ? 'FF243B5A' : 'FF2563EB';
+  if (cabin) return isNightShift(cabin.shift) ? 'FF243B5A' : cabin.shift === 'Evening' ? 'FFB45309' : 'FF2563EB';
   if (code === '턴') return 'FF15803D';
   if (code === '연차' || code.endsWith('반차')) return 'FFFDE9B8';
   if (code === '대휴') return 'FFE6DDFB';

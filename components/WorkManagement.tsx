@@ -8,16 +8,15 @@ import {
   Plus, X, ChevronLeft, ChevronRight, Bell, Tag, 
   LayoutGrid, List, Settings, Eye, AlertCircle, PlayCircle, 
   Users, History, FileSpreadsheet, Layers, FileText, ChevronDown, 
-  Camera, RefreshCw
+  RefreshCw
 } from 'lucide-react';
 import CabinSchedule from '@/components/schedule/CabinSchedule';
-import { cabinDayOf, callScheduleApi, displayCode, isAwayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
+import { cabinDayOf, crewOf, callScheduleApi, displayCode, isAwayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
 import { supabase } from '@/lib/supabase';
 import { removeTaskPhotos, uploadTaskPhotos } from '@/lib/photosApi';
 import { DialogCard, TopLayer, isInTopLayer } from '@/components/TopLayer';
 import { deleteTasks, deleteWeeklyTasksOfMonth, excludeTaskWorkers, insertTasks, updateTask } from '@/lib/tasksApi';
 import * as ExcelJS from 'exceljs';
-import QrScanModal from '@/components/QrScanModal';
 import VehicleManagementEmployee from '@/components/VehicleManagementEmployee';
 import {
   DEFAULT_TASK_TITLES, DEFAULT_CABIN_TITLES, DEFAULT_CARGO_HOLDS, TRASH_KEEP_DAYS,
@@ -59,11 +58,6 @@ export interface Task {
   completion_pending_review?: boolean;
   photo_paths?: string[];
   require_all_assignees_consent?: boolean;
-  latitude?: number | null;
-  longitude?: number | null;
-  qr_scanned_at?: string | null;
-  qr_scanned_by?: string | null;
-  qr_scan_enabled?: boolean;
 }
 
 type TaskStatusConsent = {
@@ -272,7 +266,7 @@ const writeListCache = (key: string, rows: any[]) => {
     // 저장소를 쓸 수 없으면 기존처럼 매번 조회합니다.
   }
 };
-const TASK_SELECT = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, created_at, updated_at, completed_by_id, completed_by_name, completed_at, completion_pending_review, photo_paths, require_all_assignees_consent, qr_scan_enabled, latitude, longitude, qr_scanned_at, qr_scanned_by';
+const TASK_SELECT = 'id, title, description, start_date, end_date, time_slot, assigned_names, day_workers, night_workers, evening_workers, shift_type, status, task_type, created_by_id, created_by_name, category, cargo_hold, remarks, remarks_edited_at, created_at, updated_at, completed_by_id, completed_by_name, completed_at, completion_pending_review, photo_paths, require_all_assignees_consent';
 
 // 업무 등록·변경·삭제 시 담당자에게 푸시 알림 (실패해도 화면 동작에는 영향 없음)
 const notifyTaskPush = (body: Record<string, unknown>) => {
@@ -305,7 +299,6 @@ const normalizeTaskRow = (t: any): Task => ({
   status: t.status || 'PENDING',
   completion_pending_review: t.completion_pending_review === true,
   require_all_assignees_consent: t.require_all_assignees_consent === true,
-  qr_scan_enabled: t.qr_scan_enabled === true,
   assigned_names: toNameList(t.assigned_names),
   day_workers: toNameList(t.day_workers),
   night_workers: toNameList(t.night_workers),
@@ -1071,26 +1064,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   const [selectedPhotoPreviews, setSelectedPhotoPreviews] = useState<string[]>([]);
   const [keptExistingPhotoPaths, setKeptExistingPhotoPaths] = useState<string[]>([]);
   const [requireAllAssigneesConsent, setRequireAllAssigneesConsent] = useState(false);
-  const [qrScanEnabled, setQrScanEnabled] = useState(false);
   const statusChangeRemarksRef = useRef('');
   const [photoViewerTask, setPhotoViewerTask] = useState<Task | null>(null);
-
-  // 👇 [여기부터 추가] QR 및 위치 관련 상태 변수들
-  const [isQrModalOpen, setIsQrModalOpen] = useState(false);
-  const [qrTargetTask, setQrTargetTask] = useState<Task | null>(null);
-  const [pendingGpsData, setPendingGpsData] = useState<{ lat: number | null; lon: number | null } | null>(null);
-  const [locationViewModal, setLocationViewModal] = useState<{ open: boolean; task: Task | null }>({ open: false, task: null });
-  const [qrScanRecords, setQrScanRecords] = useState<any[]>([]);
-  const [qrScanRecordsError, setQrScanRecordsError] = useState('');
-  useEffect(() => {
-    if (!locationViewModal.open || !locationViewModal.task?.id) { setQrScanRecords([]); setQrScanRecordsError(''); return; }
-    let cancelled = false;
-    (async () => {
-      const { data, error } = await supabase.from('task_qr_scan_records').select('user_name, scan_phase, latitude, longitude, scanned_at').eq('task_id', locationViewModal.task!.id).order('scanned_at', { ascending: true });
-      if (!cancelled) { setQrScanRecords(error ? [] : (data || [])); setQrScanRecordsError(error?.message || ''); }
-    })();
-    return () => { cancelled = true; };
-  }, [locationViewModal.open, locationViewModal.task?.id]);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -1242,14 +1217,21 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       }
       if (data) {
         setVessels(data);
-        if (data.length > 0) {
-          setFormData((prev) => prev.category ? prev : ({ ...prev, category: data[0].name }));
-        }
       }
     } catch (err) {
       console.error('vessels 로드 실패:', err);
     }
   }, []);
+
+  // 호선은 최근에 많이 등록한 순서로 보여줍니다. 이미 불러온 업무로 계산하므로 추가 조회가 없고, 쓰지 않은 호선은 최근에 만든 것부터 나옵니다.
+  const sortedVessels = useMemo(() => {
+    const used = new Map<string, number>();
+    tasks.forEach(task => { if (task.category) used.set(task.category, (used.get(task.category) || 0) + 1); });
+    return vessels
+      .map((vessel, index) => ({ vessel, index, count: used.get(vessel.name) || 0 }))
+      .sort((a, b) => b.count - a.count || b.index - a.index)
+      .map(item => item.vessel);
+  }, [vessels, tasks]);
 
   const fetchTeams = useCallback(async (useCache = false) => {
     try {
@@ -1456,8 +1438,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     [activeCabinTasks, rosterToday]
   );
   const cabinEveningWorkers = useMemo(
-    () => Array.from(new Set(activeCabinTasks.flatMap(t => t.evening_workers || []).map(n => n.trim()).filter(Boolean))),
-    [activeCabinTasks]
+    () => Array.from(new Set([...activeCabinTasks.flatMap(t => t.evening_workers || []), ...rosterToday.flatMap(s => s.evening.map(p => p.name))].map(n => n.trim()).filter(Boolean))),
+    [activeCabinTasks, rosterToday]
   );
   const cabinNightWorkers = useMemo(
     () => Array.from(new Set([...activeCabinTasks.flatMap(t => t.night_workers || []), ...rosterToday.flatMap(s => s.night.map(p => p.name))].map(n => n.trim()).filter(Boolean))),
@@ -1490,7 +1472,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     const cabin = new Set([
       ...tasks.filter(t => t.task_type === 'CABIN' && t.status !== 'COMPLETED' && t.start_date <= date && (t.end_date || t.start_date) >= date && !coveredByRoster(t, date))
         .flatMap(t => [...(t.day_workers || []), ...(t.evening_workers || []), ...(t.night_workers || [])]),
-      ...cabinDayOf(cabinMonths[date.slice(0, 7)], date).flatMap(ship => [...ship.day, ...ship.night].map(person => person.name)),
+      ...cabinDayOf(cabinMonths[date.slice(0, 7)], date).flatMap(ship => crewOf(ship).map(person => person.name)),
     ].map(name => name.trim().toLowerCase()));
     return activeUsers.filter(user => !isOperationsOrManagement(user) && !isUserOffOnDate(user, date) && !cabin.has((user.name || '').trim().toLowerCase())).map(user => user.name.trim()).filter(name =>
       name && !occupied.has(name.toLowerCase()) &&
@@ -1856,21 +1838,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, []);
 
 
-  // 종료 QR 상태변경 창을 닫을 때 임시 GPS/선택 상태를 정리하고 일일업무 목록을 다시 조회합니다.
   const handleCloseStatusChangeModal = useCallback(() => {
-    const isQrFinishModal =
-      !!pendingGpsData &&
-      statusChangeModal.task?.task_type === 'DAILY' &&
-      statusChangeModal.targetStatus === 'COMPLETED';
-
     setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
-
-    if (isQrFinishModal) {
-      setPendingGpsData(null);
-      setSelectedTaskIds([]);
-      void fetchTasks();
-    }
-  }, [pendingGpsData, statusChangeModal.task, statusChangeModal.targetStatus, fetchTasks]);
+  }, []);
 
   const handleConfirmStatusChange = useCallback(async () => {
     if (!statusChangeModal.task) return;
@@ -1932,8 +1902,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       return;
     }
 
-    const isQrFinishScan = !!pendingGpsData && task.task_type === 'DAILY' &&
-      task.qr_scan_enabled === true && task.status === 'IN_PROGRESS' && nextStatus === 'COMPLETED';
     const needsDailySafetyConfirmation =
       task.task_type === 'DAILY' &&
       ((task.status === 'PENDING' && nextStatus === 'IN_PROGRESS') ||
@@ -1948,45 +1916,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
     if (statusSafetyConfirmedRef.current) {
       statusSafetyConfirmedRef.current = false;
-    }
-
-    // 종료 QR은 본인 동의로 처리합니다. 다른 담당자의 동의와 무관하게
-    // 비고가 작성된 경우에만 비고 저장 버튼이 노출되며 저장 후 창을 닫습니다.
-    if (isQrFinishScan) {
-      if (!remarks.trim()) {
-        showCustomAlert('비고 입력', '비고를 작성한 후 저장 및 닫기를 눌러주세요.');
-        return;
-      }
-      try {
-        const { data: savedRow, error: remarksError } = await updateTask(task.id, {
-          status: 'COMPLETED',
-          remarks,
-          completion_pending_review: true,
-          completed_by_id: null,
-          completed_by_name: null,
-          completed_at: null,
-          latitude: pendingGpsData.lat,
-          longitude: pendingGpsData.lon,
-          qr_scanned_at: new Date().toISOString(),
-          qr_scanned_by: currentUser?.name || null,
-        }, { ifStatus: 'IN_PROGRESS' });
-        if (remarksError) throw remarksError;
-        setTasks(prev => prev.map(item => item.id === task.id ? {
-          ...item, status: 'COMPLETED', remarks, completion_pending_review: true,
-          completed_by_id: undefined, completed_by_name: undefined, completed_at: undefined,
-          latitude: pendingGpsData.lat, longitude: pendingGpsData.lon,
-          qr_scanned_at: new Date().toISOString(), qr_scanned_by: currentUser?.name || null,
-        } : item));
-        setPendingGpsData(null);
-        setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
-        setSelectedTaskIds([]);
-        await applySavedTasks([savedRow]);
-        void flushRemarkTransfer(task, remarks);
-        showCustomAlert('저장 완료', '종료 QR 동의와 비고가 저장되었습니다.');
-      } catch (err: any) {
-        showCustomAlert('저장 오류', `종료 QR 동의는 등록되었으나 비고 저장에 실패했습니다: ${err.message}`);
-      }
-      return;
     }
 
     const isChangingStatus = nextStatus !== task.status;
@@ -2022,25 +1951,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           return;
         }
       }
-      // QR 스캔으로 동의한 직원의 좌표 기록은 전원 동의 완료 여부와 무관하게
-      // 해당 직원의 스캔 시점에 직원별 테이블에 저장한다.
-      if (pendingGpsData && task.qr_scan_enabled === true) {
-        try {
-          const { error: scanRecordError } = await supabase.from('task_qr_scan_records').upsert({
-            task_id: task.id,
-            scan_phase: task.status === 'PENDING' ? 'START' : 'FINISH',
-            user_name: currentParticipant.name || currentUser?.name || '이름 미확인',
-            latitude: pendingGpsData.lat,
-            longitude: pendingGpsData.lon,
-            scanned_at: new Date().toISOString(),
-          }, { onConflict: 'task_id,scan_phase,user_name' });
-          if (scanRecordError) throw scanRecordError;
-        } catch (scanRecordError: any) {
-          showCustomAlert('QR 위치 기록 저장 실패', `상태 동의는 처리되었으나 직원별 QR 기록 저장에 실패했습니다.\n${scanRecordError.message}`);
-          return;
-        }
-      }
-
       const { data: consentRows, error: consentReadError } = await supabase.from('task_status_consents')
         .select('task_id, target_status, user_id, user_name, created_at')
         .eq('task_id', task.id)
@@ -2062,27 +1972,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       const missingNames = participants.filter(person => !consentedIds.has(person.userId)).map(person => person.name);
 
       if (missingNames.length > 0) {
-        // 종료 QR 스캔으로 이미 본인 동의가 등록된 경우, 비고도 함께 저장하고 창을 닫습니다.
-        if (isQrFinishScan) {
-          try {
-            const { data: savedRow, error: remarksError } = await updateTask(task.id, { remarks });
-            if (remarksError) throw remarksError;
-            setTasks(prev => prev.map(item => item.id === task.id ? { ...item, remarks } : item));
-            setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
-            setPendingGpsData(null);
-            setSelectedTaskIds([]);
-            await applySavedTasks([savedRow]);
-            void flushRemarkTransfer(task, remarks);
-            showCustomAlert(
-              'QR 동의 및 비고 저장 완료',
-              `${currentParticipant.name}님 종료 QR 동의와 비고가 저장되었습니다.\n현재 ${participants.length - missingNames.length}/${participants.length}명 동의\n미동의: ${missingNames.join(', ')}`
-            );
-            return;
-          } catch (err: any) {
-            showCustomAlert('저장 오류', `QR 동의는 등록되었으나 비고 저장에 실패했습니다: ${err.message}`);
-            return;
-          }
-        }
         showCustomAlert(
           '동의 등록 완료',
           `${currentParticipant.name}님 동의가 등록되었습니다.\n현재 ${participants.length - missingNames.length}/${participants.length}명 동의\n미동의: ${missingNames.join(', ')}`
@@ -2094,12 +1983,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         const statusPayload: Record<string, any> = {
           status: nextStatus,
           remarks,
-          ...(pendingGpsData ? {
-            latitude: pendingGpsData.lat,
-            longitude: pendingGpsData.lon,
-            qr_scanned_at: new Date().toISOString(),
-            qr_scanned_by: currentUser?.name || null,
-          } : {}),
           ...(nextStatus === 'COMPLETED' && (task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER')
             ? {
                 completion_pending_review: true,
@@ -2150,27 +2033,12 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         const { data: savedRow, weeklyIds, error } = await updateTask(task.id, {
           status: 'COMPLETED',
           remarks,
-          ...(pendingGpsData ? {
-            latitude: pendingGpsData.lat,
-            longitude: pendingGpsData.lon,
-            qr_scanned_at: new Date().toISOString(),
-            qr_scanned_by: currentUser?.name || null,
-          } : {}),
           completion_pending_review: true,
           completed_by_id: null,
           completed_by_name: null,
           completed_at: null,
         }, { weekly: true });
         if (error) throw error;
-        if (pendingGpsData && task.qr_scan_enabled === true) {
-          const { error: scanRecordError } = await supabase.from('task_qr_scan_records').upsert({
-            task_id: task.id, scan_phase: task.status === 'PENDING' ? 'START' : 'FINISH',
-            user_name: currentUser?.name || '이름 미확인', latitude: pendingGpsData.lat, longitude: pendingGpsData.lon,
-            scanned_at: new Date().toISOString(),
-          }, { onConflict: 'task_id,scan_phase,user_name' });
-          if (scanRecordError) showCustomAlert('QR 위치 기록 저장 실패', `업무 상태는 저장되었으나 직원별 QR 기록을 저장하지 못했습니다.\n${scanRecordError.message}`);
-        }
-        setPendingGpsData(null);
         setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
         setSelectedTaskIds([]);
         await applySavedTasks([savedRow]);
@@ -2191,24 +2059,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       const { data: savedRow, weeklyIds, error } = await updateTask(task.id, {
         status: nextStatus,
         remarks,
-        ...(pendingGpsData ? {
-          latitude: pendingGpsData.lat,
-          longitude: pendingGpsData.lon,
-          qr_scanned_at: new Date().toISOString(),
-          qr_scanned_by: currentUser?.name || null,
-        } : {}),
         ...((task.task_type === 'DAILY' || task.task_type === 'DAILY_OTHER') ? { completion_pending_review: false } : {}),
       }, { weekly: true });
       if (error) throw error;
-      if (pendingGpsData && task.qr_scan_enabled === true) {
-        const { error: scanRecordError } = await supabase.from('task_qr_scan_records').upsert({
-          task_id: task.id, scan_phase: task.status === 'PENDING' ? 'START' : 'FINISH',
-          user_name: currentUser?.name || '이름 미확인', latitude: pendingGpsData.lat, longitude: pendingGpsData.lon,
-          scanned_at: new Date().toISOString(),
-        }, { onConflict: 'task_id,scan_phase,user_name' });
-        if (scanRecordError) showCustomAlert('QR 위치 기록 저장 실패', `업무 상태는 저장되었으나 직원별 QR 기록을 저장하지 못했습니다.\n${scanRecordError.message}`);
-      }
-      setPendingGpsData(null);
       setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
       await applySavedTasks([savedRow]);
       applyWeeklySync(weeklyIds, { status: nextStatus });
@@ -2219,7 +2072,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     }
   }, [
     statusChangeModal, canModifyTaskStatus, getTaskParticipants, taskStatusConsents,
-    currentUser, fetchTasks, applySavedTasks, showCustomAlert, pendingGpsData, flushRemarkTransfer,
+    currentUser, fetchTasks, applySavedTasks, showCustomAlert, flushRemarkTransfer,
     applyWeeklySync,
   ]);
 
@@ -2253,7 +2106,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     setSelectedPhotoFiles([]);
     setKeptExistingPhotoPaths([]);
     setRequireAllAssigneesConsent(false);
-    setQrScanEnabled(false);
     statusChangeRemarksRef.current = '';
     setEditingTask(null);
     setFormData({
@@ -2263,7 +2115,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       end_date: defaultDate || formatDateToYYYYMMDD(new Date()),
       time_slot: '오전(08:00~12:00)',
       task_type: requestedType,
-      category: defaultCategory || (vessels.length > 0 ? vessels[0].name : ''),
+      category: defaultCategory || '',
       cargo_hold: '',
     });
     setAssignedList(requestedType === 'DAILY_OTHER' && !isAdmin && currentUser?.name ? [currentUser.name] : []);
@@ -2275,7 +2127,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     setIsQuickVesselInputOpen(false);
     setQuickVesselName('');
     setIsModalOpen(true);
-  }, [isAdmin, taskTab, vessels, currentUser, showCustomAlert]);
+  }, [isAdmin, taskTab, currentUser, showCustomAlert]);
 
   const handleOpenTaskEdit = useCallback((task: Task) => {
     if (!canManageTask(task)) { showCustomAlert('권한 제한', '야간업무진행는 작성자 본인과 관리자만 수정할 수 있습니다.'); return; }
@@ -2283,7 +2135,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     setSelectedPhotoFiles([]);
     setKeptExistingPhotoPaths(task.task_type === 'DAILY' ? (task.photo_paths || []) : []);
     setRequireAllAssigneesConsent(task.require_all_assignees_consent === true);
-    setQrScanEnabled(task.qr_scan_enabled === true);
     setEditingTask(task);
     setFormData({
       title: task.title,
@@ -2292,7 +2143,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       end_date: task.end_date || task.start_date,
       time_slot: task.time_slot || '업무시간',
       task_type: task.task_type || 'CABIN',
-      category: task.category || (vessels.length > 0 ? vessels[0].name : ''),
+      category: task.category || '',
       cargo_hold: task.cargo_hold || '',
     });
     setAssignedList(task.task_type === 'DAILY_OTHER' && isAdmin
@@ -2306,7 +2157,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     setIsQuickVesselInputOpen(false);
     setQuickVesselName('');
     setIsModalOpen(true);
-  }, [canManageTask, vessels, showCustomAlert, isAdmin]);
+  }, [canManageTask, showCustomAlert, isAdmin]);
 
   // 일일업무 인원 추가 시 같은 날짜·시간대의 기존 일일업무와 CABIN 편성을 즉시 확인합니다.
   const findDailyAssignmentConflict = useCallback((workerName: string) => {
@@ -2314,8 +2165,8 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     const normalizedName = workerName.trim().toLowerCase();
 
     for (const item of cabinDayOf(cabinMonths[formData.start_date?.slice(0, 7)], formData.start_date || '')) {
-      const shift = (['day', 'night'] as const).find((key) => item[key].some((person) => person.name.trim().toLowerCase() === normalizedName));
-      if (shift) return { taskTitle: `${item.ship} (근무표 CABIN ${shift === 'day' ? '주간' : '야간'})` };
+      const shift = (['day', 'evening', 'night'] as const).find((key) => item[key].some((person) => person.name.trim().toLowerCase() === normalizedName));
+      if (shift) return { taskTitle: `${item.ship} (근무표 CABIN ${item.three ? { day: 'Day', evening: 'Evening', night: 'Night' }[shift] : shift === 'day' ? '주간' : '야간'})` };
     }
 
     for (const task of tasks) {
@@ -2352,8 +2203,26 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [formData.task_type, formData.start_date, formData.time_slot, tasks, editingTask, cabinMonths, coveredByRoster]);
 
   // 등록 창에서 고른 날짜의 근무표도 미리 받아 CABIN 근무자와 겹치는지 확인합니다.
-  const formMonth = isModalOpen && formData.task_type === 'DAILY' ? (formData.start_date || '').slice(0, 7) : '';
+  const formMonth = isModalOpen && (formData.task_type === 'DAILY' || formData.task_type === 'CABIN') ? (formData.start_date || '').slice(0, 7) : '';
   useEffect(() => { if (formMonth) void loadCabinMonth(formMonth); }, [formMonth, loadCabinMonth]);
+
+  // CABIN 등록: 고른 호선과 시작일의 근무표 인원을 자동으로 넣습니다. (수정할 때는 저장된 인원을 그대로 둡니다)
+  const formRoster = useMemo(() => {
+    if (!isModalOpen || editingTask || formData.task_type !== 'CABIN') return undefined;
+    const ship = /\d{4}/.exec(formData.category || '')?.[0];
+    const item = cabinDayOf(cabinMonths[(formData.start_date || '').slice(0, 7)], formData.start_date || '').find(row => row.ship === ship);
+    return item && crewOf(item).length ? item : undefined;
+  }, [isModalOpen, editingTask, formData.task_type, formData.category, formData.start_date, cabinMonths]);
+  const rosterFilledRef = useRef(false);
+  useEffect(() => {
+    if (!formRoster && !rosterFilledRef.current) return;
+    rosterFilledRef.current = !!formRoster;
+    const names = (crew?: { name: string }[]) => Array.from(new Set((crew || []).map(person => person.name.trim()).filter(Boolean)));
+    setDayWorkerList(names(formRoster?.day));
+    setEveningWorkerList(names(formRoster?.evening));
+    setNightWorkerList(names(formRoster?.night));
+    setCabinShiftType(formRoster?.three ? '3교대' : '2교대');
+  }, [formRoster]);
 
   const handleAddWorkerSingle = useCallback((target: 'ASSIGNED' | 'DAY' | 'EVENING' | 'NIGHT', override?: string) => {
     const names = Array.from(new Set((override ?? singleWorkerInput).split(',').map(name => name.trim()).filter(Boolean)));
@@ -2513,6 +2382,10 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       showCustomAlert('입력 확인', '업무명을 입력해 주세요.');
       return;
     }
+    if (!isDailyOther && !formData.category) {
+      showCustomAlert('입력 확인', '호선을 선택해 주세요.');
+      return;
+    }
     if (isDailyOther && assignedList.length > 3) {
       showCustomAlert('인원 제한', '야간진행 인원은 최대 3명까지 등록할 수 있습니다.');
       return;
@@ -2536,7 +2409,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       start_date: formData.start_date,
       task_type: formData.task_type,
       require_all_assignees_consent: requireAllAssigneesConsent,
-      qr_scan_enabled: formData.task_type === 'DAILY' && qrScanEnabled,
       status: editingTask ? editingTask.status : 'PENDING',
       category: formData.category || null,
       cargo_hold: formData.cargo_hold || null,
@@ -2703,7 +2575,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
   }, [
     isAdmin, canManageTask, currentUser, formData, editingTask, isUserOffOnDate, restCodeOf,
     dayWorkerList, eveningWorkerList, nightWorkerList, cabinShiftType,
-    assignedList, appUsers, tasks, applySavedTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent, qrScanEnabled,
+    assignedList, appUsers, tasks, applySavedTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent,
   ]);
 
   const handleFinalizeDailyTask = useCallback((task: Task) => {
@@ -2728,11 +2600,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             completed_by_id: currentUser?.id || null,
             completed_by_name: currentUser?.name || null,
             completed_at: new Date().toISOString(),
-            // 👇 [여기 추가] 관리자 최종 확인 시 보안을 위해 GPS 좌표 기록 삭제
-            latitude: null,
-            longitude: null,
-            qr_scanned_at: null,
-            qr_scanned_by: null,
           }, { ifPendingReview: true, weekly: true });
           if (error) throw error;
           let savedRow: any = finalizedRow;
@@ -2743,14 +2610,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
               completed_by_name: finalizedRow.completed_by_name ?? currentUser?.name ?? null,
               completed_at: finalizedRow.completed_at ?? new Date().toISOString(),
             });
-          }
-
-          // 관리자 최종 확인 시 직원별 QR 좌표 기록도 DB에서 삭제합니다.
-          const { error: qrRecordDeleteError } = await supabase.from('task_qr_scan_records')
-            .delete().eq('task_id', task.id);
-          const qrRecordDeleteFailed = !!qrRecordDeleteError;
-          if (qrRecordDeleteError) {
-            console.error('관리자 최종 확인 후 직원별 QR 좌표 기록 삭제 실패:', task.id, qrRecordDeleteError.message);
           }
 
           let photoDeleteFailed = false;
@@ -2803,9 +2662,9 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
           await applySavedTasks([savedRow]);
           showCustomAlert(
             '완료',
-            photoDeleteFailed || safetyCleanupFailed || qrRecordDeleteFailed
-              ? `관리자 최종 확인은 완료되었습니다. ${qrRecordDeleteFailed ? '직원별 QR 기록 삭제에 실패했습니다. ' : ''}${photoDeleteFailed ? '일부 업무 사진 정리에 실패했습니다. ' : ''}${safetyCleanupFailed ? '일부 안전 확인 기록 정리에 실패했습니다. ' : ''}Supabase 삭제 권한 또는 저장 상태를 확인해 주세요.`
-              : '관리자 최종 확인이 완료되었습니다. 업무 및 직원별 QR 기록, 안전 확인 항목과 사진이 정리되었습니다.'
+            photoDeleteFailed || safetyCleanupFailed
+              ? `관리자 최종 확인은 완료되었습니다. ${photoDeleteFailed ? '일부 업무 사진 정리에 실패했습니다. ' : ''}${safetyCleanupFailed ? '일부 안전 확인 기록 정리에 실패했습니다. ' : ''}Supabase 삭제 권한 또는 저장 상태를 확인해 주세요.`
+              : '관리자 최종 확인이 완료되었습니다. 안전 확인 항목과 사진이 정리되었습니다.'
           );
         } catch (err: any) {
           showCustomAlert('오류', `관리자 확인 처리 실패: ${err.message}`);
@@ -3774,7 +3633,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 ariaLabel="CABIN 호선 선택"
                 value={cabinSubTab}
                 onChange={setCabinSubTab}
-                options={[{ value: 'ALL', label: '전체 호선' }, ...vessels.map(v => ({ value: v.name, label: v.name }))]}
+                options={[{ value: 'ALL', label: '전체 호선' }, ...sortedVessels.map(v => ({ value: v.name, label: v.name }))]}
                 className="h-9 w-full rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold text-[#243B5A] outline-none transition-colors focus:border-[#243B5A]"
               />
             </div>
@@ -3879,7 +3738,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
               {activeFilterDropdown === 'mobile-vessel' && (
                 <div className="absolute left-2 top-full z-50 mt-1 max-h-60 w-[calc(50%-0.5rem)] overflow-y-auto rounded-lg border bg-white p-1.5 text-[#1F2937] shadow-xl">
                   <button type="button" onClick={() => { setTableFilterVessel('ALL'); setActiveFilterDropdown(null); }} className="block w-full rounded px-3 py-2 text-left text-xs font-semibold hover:bg-slate-100">전체 호선</button>
-                  {vessels.map(v => <button key={v.id} type="button" onClick={() => { setTableFilterVessel(v.name); setActiveFilterDropdown(null); }} className="block w-full rounded px-3 py-2 text-left text-xs hover:bg-slate-100">{v.name}</button>)}
+                  {sortedVessels.map(v => <button key={v.id} type="button" onClick={() => { setTableFilterVessel(v.name); setActiveFilterDropdown(null); }} className="block w-full rounded px-3 py-2 text-left text-xs hover:bg-slate-100">{v.name}</button>)}
                 </div>
               )}
               {dailySubTab !== 'HISTORY' && activeFilterDropdown === 'mobile-date' && (
@@ -3957,7 +3816,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                       <div className="absolute top-full left-0 z-50 bg-white text-[#1F2937] border shadow-lg rounded-lg p-1.5 mt-1 min-w-[100px] space-y-1">
                         <div className="font-bold text-2xs text-[#64748B] border-b pb-1">호선 선택</div>
                         <button onClick={() => { setTableFilterVessel('ALL'); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs">전체</button>
-                        {vessels.map(v => (
+                        {sortedVessels.map(v => (
                           <button key={v.id} onClick={() => { setTableFilterVessel(v.name); setActiveFilterDropdown(null); }} className="block w-full text-left px-2 py-1 hover:bg-slate-100 rounded text-2xs truncate">{v.name}</button>
                         ))}
                       </div>
@@ -4541,19 +4400,6 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                         <div className="text-2xs text-[#64748B] font-mono">{t.start_date}{t.end_date && t.end_date !== t.start_date ? ` ~ ${t.end_date}` : ''}{t.time_slot ? ` (${formatShortTimeSlot(t.time_slot)})` : ''}</div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {t.task_type === 'DAILY' && t.qr_scan_enabled === true && t.status !== 'COMPLETED' && canModifyTaskStatus(t) && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setQrTargetTask(t);
-                              setIsQrModalOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2 py-1.5 text-2xs font-bold text-white hover:bg-blue-700 whitespace-nowrap"
-                          >
-                            <Camera className="h-3 w-3" />
-                            QR 스캔
-                          </button>
-                        )}
                         {renderStatusBadge(t)}
                       </div>
                     </div>
@@ -4683,7 +4529,7 @@ const canChangeStatus =
 
                 <div className="flex justify-end space-x-2 pt-3 border-t border-[#E2E5E9] text-xs">
                   <button onClick={handleCloseStatusChangeModal} className="px-3.5 py-1.5 border border-[#E2E5E9] rounded-lg font-semibold hover:bg-[#F5F6F8]">닫기</button>
-                  {canEditRemarks && !(pendingGpsData && statusChangeModal.targetStatus === 'COMPLETED' && !statusChangeModal.remarks.trim()) && <button onClick={handleConfirmStatusChange} className="px-4 py-1.5 bg-[#243B5A] text-white rounded-lg font-semibold hover:bg-[#1B2F49] transition-colors">{pendingGpsData && statusChangeModal.targetStatus === 'COMPLETED' ? '저장 및 닫기' : (statusChangeModal.task.require_all_assignees_consent === true && statusChangeModal.targetStatus !== statusChangeModal.task.status ? '동의하기' : '저장 후 닫기')}</button>}
+                  {canEditRemarks && <button onClick={handleConfirmStatusChange} className="px-4 py-1.5 bg-[#243B5A] text-white rounded-lg font-semibold hover:bg-[#1B2F49] transition-colors">{statusChangeModal.task.require_all_assignees_consent === true && statusChangeModal.targetStatus !== statusChangeModal.task.status ? '동의하기' : '저장 후 닫기'}</button>}
                 </div>
               </div>
             </div>
@@ -4763,8 +4609,6 @@ const canChangeStatus =
                     setStatusSafetyPhotoPreviews([]);
                     setStatusSafetyModal(null);
                     setStatusSafetyChecks([]);
-                    // QR 스캔 후 안전확인을 취소하면 임시 GPS도 함께 폐기
-                    setPendingGpsData(null);
                     setStatusChangeModal({ open: false, task: null, targetStatus: 'PENDING', remarks: '' });
                   }}
                   className="rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs font-semibold text-[#475569]"
@@ -4818,13 +4662,7 @@ const canChangeStatus =
                         checked_items: Array.isArray(safetyRow.checked_items) ? safetyRow.checked_items : [],
                         photo_paths: Array.isArray(safetyRow.photo_paths) ? safetyRow.photo_paths : [],
                       }]);
-                      // QR 종료 2차 스캔: 안전 확인 후 즉시 완료하지 않고 공용 비고 입력 단계로 이동
-                      if (statusSafetyModal === 'FINISH' && pendingGpsData && task.task_type === 'DAILY' && task.status === 'IN_PROGRESS') {
-                        setStatusChangeModal({ open: true, task, targetStatus: 'COMPLETED', remarks: task.remarks || '' });
-                        statusChangeRemarksRef.current = task.remarks || '';
-                      } else {
-                        void handleConfirmStatusChange();
-                      }
+                      void handleConfirmStatusChange();
                     } catch (saveError: any) {
                       if (uploadedPaths.length > 0) {
                         await removeTaskPhotos('safety', uploadedPaths);
@@ -4993,36 +4831,6 @@ const canChangeStatus =
                   <div className="text-xs text-[#64748B]">
                     {singleTask ? '' : '다중 선택 상태입니다.'}
                   </div>
-                  {/* 1. 작업자용: QR 스캔 버튼 (일일업무이며 대기/진행중 상태이고, 배정된 당사자이거나 관리자일 때) */}
-{singleTask && singleTask.task_type === 'DAILY' && singleTask.qr_scan_enabled === true && singleTask.status !== 'COMPLETED' && canModifyTaskStatus(singleTask) && (
-  <button
-    type="button"
-    onClick={() => {
-      setQrTargetTask(singleTask);
-      setIsQrModalOpen(true);
-    }}
-    className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-xs hover:bg-blue-700 transition-colors"
-  >
-    <Camera className="h-4 w-4" />
-    <span>QR 스캔 ({singleTask.status === 'PENDING' ? '작업시작' : '작업종료'})</span>
-  </button>
-)}
-
-{/* 2. 관리자 전용: 위치 보기 버튼 — [비활성화] 다시 쓰려면 아래 주석 블록의 시작/끝 표시만 지우세요.
-{singleTask && isAdmin && (
-  <button
-    type="button"
-    onClick={() => {
-      setLocationViewModal({ open: true, task: singleTask });
-    }}
-    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 transition-colors"
-  >
-    <MapPin className="h-4 w-4" />
-    <span>위치 보기</span>
-  </button>
-)}
-[비활성화 끝: 위치 보기] */}
-
                   <div className="flex flex-wrap items-center gap-2">
                     {/* 안전 확인 보기 버튼 — [비활성화] 다시 쓰려면 이 주석의 시작/끝 표시만 지우세요.
                     {singleTask && singleTask.task_type === 'DAILY' && taskSafetyConfirmations.some(row => row.task_id === singleTask.id) && (
@@ -5247,7 +5055,7 @@ const canChangeStatus =
                       ariaLabel="호선 선택"
                       value={formData.category}
                       onChange={(val) => setFormData({ ...formData, category: val })}
-                      options={[{ value: '', label: '호선 선택' }, ...vessels.map(v => ({ value: v.name, label: v.name }))]}
+                      options={[{ value: '', label: '호선 선택' }, ...sortedVessels.map(v => ({ value: v.name, label: v.name }))]}
                     />
                   </div>
 
@@ -5283,6 +5091,7 @@ const canChangeStatus =
                         onChange={(date) => { if (date) setFormData({ ...formData, end_date: date }); }}
                       />
                     </div>
+                    {formRoster && <p role="status" className="rounded-lg bg-[#EEF4FB] px-3 py-2 text-2xs font-semibold leading-relaxed text-[#243B5A]">근무표의 {formRoster.ship}호선 인원 {crewOf(formRoster).length}명을 자동으로 넣었습니다. 이 호선은 CABIN 화면에 근무표로 이미 나오므로, 따로 등록하지 않아도 됩니다.</p>}
                     <div className="space-y-3 rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E5E9] pb-2">
                         <span className="text-2xs font-bold text-[#243B5A]">근무 형태</span>
@@ -5437,19 +5246,9 @@ const canChangeStatus =
                   </>
                 )}
 
-                <details open={qrScanEnabled || requireAllAssigneesConsent} className="rounded-xl border border-[#E2E5E9] bg-white">
-                  <summary className="cursor-pointer list-none px-3 py-2.5 text-xs font-bold text-[#243B5A] [&::-webkit-details-marker]:hidden">추가 옵션 (QR SCAN · 전원 동의)</summary>
+                <details open={requireAllAssigneesConsent} className="rounded-xl border border-[#E2E5E9] bg-white">
+                  <summary className="cursor-pointer list-none px-3 py-2.5 text-xs font-bold text-[#243B5A] [&::-webkit-details-marker]:hidden">추가 옵션 (전원 동의)</summary>
                   <div className="space-y-2 p-2">
-                {formData.task_type === 'DAILY' && (
-                  <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-1.5">
-                    <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-blue-900">
-                      <input type="checkbox" checked={qrScanEnabled} onChange={(event) => setQrScanEnabled(event.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-blue-600" />
-                      <span>QR SCAN 사용</span>
-                    </label>
-                    <p className="pl-6 text-2xs leading-relaxed text-blue-800">체크한 일일업무에만 QR 스캔 상태변경 버튼이 표시됩니다. 테스트할 업무에 체크해 주세요.</p>
-                  </div>
-                )}
-
                 <div className="rounded-xl border border-[#E2E5E9] bg-[#FCFCFD] p-3 space-y-1.5">
                   <label className="flex cursor-pointer items-start gap-2 text-xs font-semibold text-[#243B5A]">
                     <input
@@ -5569,159 +5368,6 @@ const canChangeStatus =
           </div>
         </div>
       )}
-
-     <QrScanModal
-  isOpen={isQrModalOpen}
-  onClose={() => setIsQrModalOpen(false)}
-  onScanSuccess={async (data) => {
-    if (!qrTargetTask) return;
-    const gps = { lat: data.latitude, lon: data.longitude };
-    setPendingGpsData(gps);
-    const isStartScan = qrTargetTask.status === 'PENDING';
-    const nextStatus = isStartScan ? 'IN_PROGRESS' : 'COMPLETED';
-    // 스캔 시점에 직원별 기록을 먼저 저장해 전원 동의/상태저장 분기와 무관하게 누락되지 않도록 합니다.
-    const scanPhase = isStartScan ? 'START' : 'FINISH';
-    const scanUserName = String(currentUser?.name || '').trim() || '이름 미확인';
-    try {
-      // 동일 업무/단계/직원 QR 기록이 이미 존재하면 재등록을 차단합니다.
-      const { data: existingScan, error: existingScanError } = await supabase.from('task_qr_scan_records')
-        .select('id')
-        .eq('task_id', qrTargetTask.id)
-        .eq('scan_phase', scanPhase)
-        .eq('user_name', scanUserName)
-        .maybeSingle();
-      if (existingScanError) throw existingScanError;
-      if (existingScan) {
-        setPendingGpsData(null);
-        setIsQrModalOpen(false);
-        showCustomAlert('QR 스캔 확인', '이미 등록하였습니다.');
-        return;
-      }
-
-      const { error: recordError } = await supabase.from('task_qr_scan_records').upsert({
-        task_id: qrTargetTask.id,
-        scan_phase: scanPhase,
-        user_name: scanUserName,
-        latitude: data.latitude,
-        longitude: data.longitude,
-        scanned_at: new Date().toISOString(),
-      }, { onConflict: 'task_id,scan_phase,user_name' });
-      if (recordError) throw recordError;
-
-      // 전원 동의 대상 업무에서는 종료 QR 스캔 자체를 해당 직원의 완료 동의로 등록합니다.
-      if (!isStartScan && qrTargetTask.require_all_assignees_consent === true) {
-        const participant = getTaskParticipants(qrTargetTask).find(person =>
-          person.name.trim().toLowerCase() === String(currentUser?.name || '').trim().toLowerCase()
-        );
-        if (!participant) throw new Error('이 업무의 담당자로 확인되지 않아 동의를 등록할 수 없습니다.');
-        const { error: consentError } = await supabase.from('task_status_consents').upsert({
-          task_id: qrTargetTask.id,
-          target_status: 'COMPLETED',
-          user_id: participant.userId,
-          user_name: participant.name,
-        }, { onConflict: 'task_id,target_status,user_id' });
-        if (consentError) throw consentError;
-      }
-    } catch (recordError: any) {
-      showCustomAlert('QR 기록/동의 저장 실패', `스캔은 인식했지만 기록 또는 동의 저장에 실패했습니다.\n${recordError?.message || '알 수 없는 오류'}`);
-      setPendingGpsData(null);
-      return; // 저장 실패를 동의/스캔 성공으로 취급하지 않고 상태변경창도 진행하지 않습니다.
-    }
-    setStatusChangeModal({
-      open: false,
-      task: qrTargetTask,
-      targetStatus: nextStatus,
-      remarks: qrTargetTask.remarks || '',
-    });
-    statusChangeRemarksRef.current = qrTargetTask.remarks || '';
-    // 시작 스캔은 기존 안전확인 유지. 종료 스캔은 스캔 자체를 동의로 간주하고
-    // 비고 작성용 기존 상태변경창을 바로 엽니다.
-    setStatusSafetyChecks([]);
-    // QR 종료 흐름은 안전서약 확인을 먼저 한 번 수행한 뒤 비고 상태변경창으로 이동합니다.
-    // 안전 확인 완료 콜백에서 상태변경창을 열므로 여기서 직접 열지 않아 반복 호출되지 않습니다.
-    setStatusSafetyModal(isStartScan ? 'START' : 'FINISH');
-    if (!isStartScan) {
-      setStatusChangeModal({ open: false, task: qrTargetTask, targetStatus: 'COMPLETED', remarks: qrTargetTask.remarks || '' });
-      statusChangeRemarksRef.current = qrTargetTask.remarks || '';
-    }
-  }}
-/>
-
-      {locationViewModal.open && locationViewModal.task && (() => {
-  const target = locationViewModal.task;
-  const hasCoords = target.latitude != null && target.longitude != null;
-
-  return (
-    <div
-      className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-900/40 p-4"
-      onClick={() => setLocationViewModal({ open: false, task: null })}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-2xl border border-[#E2E5E9] bg-white p-5 shadow-xl space-y-4"
-      >
-        <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-3">
-          <h3 className="text-sm font-bold text-[#243B5A]">직원별 현장 QR 기록</h3>
-          <button
-            type="button"
-            onClick={() => setLocationViewModal({ open: false, task: null })}
-            className="rounded-lg p-1 text-[#64748B] hover:bg-[#F5F6F8]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="space-y-2">
-          <h4 className="text-xs font-bold text-[#243B5A]">직원별 QR 스캔 기록</h4>
-          {qrScanRecordsError && <div className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700">기록 조회 실패: {qrScanRecordsError} — Supabase SQL 및 테이블 권한을 확인하세요.</div>}
-          {!qrScanRecordsError && qrScanRecords.length === 0 && <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">직원별 기록이 없습니다. 스캔 기록 저장 또는 SQL 실행 여부를 확인하세요.</div>}
-          {qrScanRecords.length > 0 && (
-          <div className="space-y-2">
-            <div className="max-h-56 overflow-y-auto rounded-xl border border-[#E2E5E9]">
-              {qrScanRecords.map((record, index) => {
-                const recordTime = record.scanned_at ? new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(record.scanned_at)) : '시간 없음';
-                const recordHasCoords = record.latitude != null && record.longitude != null;
-                return <div key={`${record.user_name}-${record.scan_phase}-${index}`} className="border-b last:border-b-0 border-[#E2E5E9] p-2.5 text-xs space-y-1">
-                  <div className="flex justify-between gap-2"><span className="font-bold text-[#1F2937]">{record.user_name}</span><span className={`font-bold ${record.scan_phase === 'START' ? 'text-emerald-700' : 'text-blue-700'}`}>{record.scan_phase === 'START' ? '시작 스캔' : '종료 스캔'}</span></div>
-                  <div className="text-[#64748B]">{recordTime} (KST)</div>
-                  <div className="flex justify-between items-center gap-2"><span className="font-mono text-2xs">{recordHasCoords ? `${Number(record.latitude).toFixed(6)}, ${Number(record.longitude).toFixed(6)}` : '좌표 없음'}</span>{recordHasCoords && <a className="font-bold text-blue-600 underline whitespace-nowrap" href={`https://www.google.com/maps?q=${record.latitude},${record.longitude}`} target="_blank" rel="noopener noreferrer">위치보기</a>}</div>
-                </div>;
-              })}
-            </div>
-          </div>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => setLocationViewModal({ open: false, task: null })}
-            className="flex-1 rounded-xl border border-[#D7DEE8] py-2 text-xs font-bold text-[#243B5A] hover:bg-[#F5F6F8]"
-          >
-            닫기
-          </button>
-          {hasCoords ? (
-            <a
-              href={`https://www.google.com/maps?q=${target.latitude},${target.longitude}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex-1 rounded-xl bg-blue-600 py-2 text-center text-xs font-bold text-white hover:bg-blue-700"
-            >
-              구글 맵 열기
-            </a>
-          ) : (
-            <button
-              type="button"
-              disabled
-              className="flex-1 rounded-xl bg-slate-200 py-2 text-xs font-bold text-slate-500 cursor-not-allowed"
-            >
-              좌표 없음
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-})()}
     </div>
   );
 }

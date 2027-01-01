@@ -2,10 +2,10 @@
 
 // 호선별 근무자 검색 결과: 올라온 모든 달에서 그 호선 근무가 시작된 날부터 끝나는 날까지 보여줍니다.
 import { useEffect, useState } from 'react';
-import { callScheduleApi, codeStyle, shiftDate, todayKey, WEEKDAYS, weekdayOf } from '@/lib/workSchedule';
+import { callScheduleApi, codeStyle, shiftDate, THREE_SHIFTS, todayKey, TWO_SHIFTS, WEEKDAYS, weekdayOf } from '@/lib/workSchedule';
 
-type Crew = { date: string; shift: '주간' | '야간'; name: string; half: string | null };
-const SHIFTS = ['주간', '야간'] as const;
+type Crew = { date: string; shift: string; name: string; half: string | null };
+const SHIFTS = [...TWO_SHIFTS, ...THREE_SHIFTS];
 const short = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
 const withDay = (date: string) => `${short(date)}(${WEEKDAYS[weekdayOf(date)]})`;
 const range = (items: Crew[]) => (items[0].date === items[items.length - 1].date ? withDay(items[0].date) : `${withDay(items[0].date)} ~ ${withDay(items[items.length - 1].date)}`);
@@ -28,7 +28,7 @@ export default function ShipCrew({ ship, shift, version }: { ship: string; shift
   if (error) return <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>;
   if (!crew) return <div className={`${box} py-10 text-center text-xs text-[#64748B]`}>{ship}호선 근무자를 찾는 중...</div>;
   const items = crew.filter((item) => !shift || item.shift === shift);
-  if (!items.length) return <div className={`${box} py-10 text-center text-xs text-[#64748B]`}>올라온 근무표에 {ship}호선 {shift || '주간·야간'} 근무가 없습니다.</div>;
+  if (!items.length) return <div className={`${box} py-10 text-center text-xs text-[#64748B]`}>올라온 근무표에 {ship}호선 {shift || 'CABIN'} 근무가 없습니다.</div>;
 
   const periods: Crew[][] = [];
   items.forEach((item) => {

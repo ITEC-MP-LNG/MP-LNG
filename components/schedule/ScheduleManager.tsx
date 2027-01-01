@@ -9,7 +9,7 @@ import ShipCrew from '@/components/schedule/ShipCrew';
 import MonthGrid, { NoteList, type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
 import {
-  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, isRestDay, leaveMark, matchPeople, monthLabel, normalizeCode, parseScheduleFile, resolveDay, spacedCode, todayKey,
+  cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, isRestDay, leaveMark, matchPeople, monthLabel, normalizeCode, parseScheduleFile, THREE_SHIFTS, TWO_SHIFTS, resolveDay, spacedCode, todayKey,
   WEEKDAYS, weekdayOf, type AppPerson, type ManageMonth, type ManageRow, type MatchRow, type ParsedSheet,
 } from '@/lib/workSchedule';
 
@@ -227,7 +227,10 @@ function EditDialog({ row, initialDay, data, people, onClose, onSaved }: { row: 
         </div>
         {ships.length > 0 && <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-1.5">
           <AppSelect ariaLabel="CABIN 호선" className={selectClass} value={ship} onChange={setShip} options={ships.map((s) => ({ value: s, label: `S${s}` }))} />
-          {['주간', '야간'].map((shift) => <button key={shift} type="button" disabled={!selected.size} onClick={() => apply(`S${ship} ${shift}`)} className={`${chip} ${codeStyle(`S${ship} ${shift}`)}`}>CABIN {shift}</button>)}
+          {TWO_SHIFTS.map((shift) => <button key={shift} type="button" disabled={!selected.size} onClick={() => apply(`S${ship} ${shift}`)} className={`${chip} ${codeStyle(`S${ship} ${shift}`)}`}>CABIN {shift}</button>)}
+        </div>}
+        {ships.length > 0 && <div className="grid grid-cols-3 gap-1.5">
+          {THREE_SHIFTS.map((shift, i) => <button key={shift} type="button" disabled={!selected.size} onClick={() => apply(`S${ship} ${shift}`)} className={`${chip} ${codeStyle(`S${ship} ${shift}`)}`}>{shift} ({['A·1', 'B·2', 'C·3'][i]})</button>)}
         </div>}
         <div className="flex gap-1.5">
           <input value={custom} disabled={!selected.size || busy} maxLength={20} onChange={(e) => setCustom(e.target.value)} aria-label="근무 직접 입력" placeholder="다른 근무 직접 입력 (예: 건강검진)" className={noteInput} />
@@ -426,7 +429,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
   const restDay = (d: number) => !!data && isRestDay(dateKey(data.month, d), data.holidays);
   const keyword = search.replace(/\s+/g, '').toLowerCase();
   // '8203', '8203 주간'처럼 적으면 호선 근무자를 찾습니다.
-  const shipSearch = /^s?(\d{4})(?:호선)?(주간|야간)?$/.exec(keyword);
+  const shipSearch = /^s?(\d{4})(?:호선)?(주간|야간|day|evening|night)?$/i.exec(keyword);
   const rows = (data?.rows || []).filter((row) => !keyword || `${row.name}${row.team}`.replace(/\s+/g, '').toLowerCase().includes(keyword));
   const teams = Array.from(new Set(rows.map((row) => row.team)));
 
@@ -469,7 +472,7 @@ export default function ScheduleManager({ people: everyone }: { people: AppPerso
 
       {data && !data.rows.length && !busy && <div className={`${panel} py-16 text-center text-xs text-[#64748B]`}>올라온 근무표가 없습니다.{data.manager ? ' 엑셀 파일을 업로드해 주세요.' : ''}</div>}
 
-      {data && shipSearch && <ShipCrew key={shipSearch[1]} ship={shipSearch[1]} shift={shipSearch[2]} version={data} />}
+      {data && shipSearch && <ShipCrew key={shipSearch[1]} ship={shipSearch[1]} shift={shipSearch[2] && [...TWO_SHIFTS, ...THREE_SHIFTS].find((name) => name.toLowerCase() === shipSearch[2].toLowerCase())} version={data} />}
       {data && data.rows.length > 0 && !rows.length && !shipSearch && <div className={`${panel} py-10 text-center text-xs text-[#64748B]`}>{/^s?\d+$/.test(keyword) ? '호선 번호 4자리를 입력해 주세요.' : `'${search}' 검색 결과가 없습니다.`}</div>}
       {data && rows.length > 0 && !shipSearch && <>
         {/* 모바일: 하루씩 보는 목록 */}

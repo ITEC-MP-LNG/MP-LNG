@@ -66,8 +66,9 @@ export default function CabinSchedule({ date, onDate, data, loading, error, onRe
                   {item.jobs.length ? <ul className="space-y-0.5 text-xs font-bold text-[#1F2937]">{item.jobs.map((job) => <li key={job}>{job}</li>)}</ul> : <span className="text-xs text-[#94A3B8]">업무명 없음</span>}
                   {canEdit && <button type="button" aria-label={`${item.ship} 인원·업무 수정`} onClick={() => setEditing(item.ship)} className="-mt-1 ml-auto inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[#E2E5E9] px-2.5 text-2xs font-bold text-[#243B5A] hover:bg-[#F5F6F8]"><Pencil className="h-3 w-3" /> 수정</button>}
                 </div>
-                {crew('주간', item.day, 'border-blue-100 bg-blue-50 hover:bg-blue-100')}
-                {crew('야간', item.night, 'border-violet-100 bg-violet-50 hover:bg-violet-100')}
+                {crew(item.three ? 'Day (A·1)' : '주간', item.day, 'border-blue-100 bg-blue-50 hover:bg-blue-100')}
+                {item.three && crew('Evening (B·2)', item.evening, 'border-amber-200 bg-amber-50 hover:bg-amber-100')}
+                {crew(item.three ? 'Night (C·3)' : '야간', item.night, 'border-violet-100 bg-violet-50 hover:bg-violet-100')}
               </article>
             ))}
           </div>}

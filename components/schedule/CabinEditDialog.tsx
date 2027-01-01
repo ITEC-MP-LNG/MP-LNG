@@ -5,9 +5,8 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { TopLayer } from '@/components/TopLayer';
-import { cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, jobsOf, resolveDay, WEEKDAYS, weekdayOf, type Job, type ManageMonth } from '@/lib/workSchedule';
+import { cabinOf, callScheduleApi, codeStyle, dateKey, daysInMonth, displayCode, jobsOf, resolveDay, THREE_SHIFTS, TWO_SHIFTS, WEEKDAYS, weekdayOf, type Job, type ManageMonth } from '@/lib/workSchedule';
 
-const SHIFTS = ['주간', '야간'] as const;
 type JobRow = Job & { orig?: Job };
 const sameJob = (a: Job, b: Job) => a.tank === b.tank && a.text === b.text;
 const button = 'min-h-11 rounded-lg px-4 text-xs font-bold disabled:opacity-40';
@@ -40,6 +39,21 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
     const base = row.days[day] || '';
     return { id: row.id, name: row.name, team: row.team, base, code: changes[row.id] ?? resolveDay(base, leave).code };
   });
+  // 이미 3교대로 편성된 호선은 3교대로 엽니다. 형태를 바꾸면 그날 인원을 맞는 조로 옮깁니다. (주간↔Day, 야간↔Night)
+  const isThree = (target: string) => people.some((person) => { const cabin = cabinOf(person.code); return cabin?.ship === target && THREE_SHIFTS.includes(cabin.shift); });
+  const [threeShips, setThreeShips] = useState<Record<string, boolean>>({});
+  const three = threeShips[ship] ?? isThree(ship);
+  const shifts = three ? THREE_SHIFTS : TWO_SHIFTS;
+  const changeShiftType = (next: boolean) => {
+    setThreeShips((prev) => ({ ...prev, [ship]: next }));
+    const moved = Object.fromEntries(people.flatMap((person) => {
+      const cabin = cabinOf(person.code);
+      if (cabin?.ship !== ship) return [];
+      const to = next ? { 주간: 'Day', 야간: 'Night' }[cabin.shift] : { Day: '주간', Evening: '야간', Night: '야간' }[cabin.shift];
+      return to ? [[person.id, `S${ship} ${to}`]] : [];
+    }));
+    setChanges((prev) => ({ ...prev, ...moved }));
+  };
   const setCode = (id: string, code: string) => setChanges((prev) => ({ ...prev, [id]: code }));
   const nameOf = (id: string) => people.find((person) => person.id === id)?.name || '';
 
@@ -117,10 +131,11 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
                   options={Array.from({ length: daysInMonth(month) - day + 1 }, (_, i) => day + i).map((d) => ({ value: String(d), label: d === day ? `${day}일 하루만` : `${day}일 ~ ${d}일${d === processEnd ? ' (업무 끝까지)' : ''}` }))} />
               </label>}
             </section>}
-            {data && SHIFTS.map((shift) => {
+            {data && ship && <AppSelect ariaLabel="근무 형태" className="min-h-11 w-full rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs font-semibold" value={three ? '3' : '2'} onChange={(v) => { if ((v === '3') !== three) changeShiftType(v === '3'); }}
+              options={[{ value: '2', label: '2교대 (주간 / 야간)' }, { value: '3', label: '3교대 (Day A·1 / Evening B·2 / Night C·3)' }]} />}
+            {data && shifts.map((shift) => {
               const code = `S${ship} ${shift}`;
               const crew = people.filter((person) => person.code === code);
-              const other = shift === '주간' ? '야간' : '주간';
               return (
                 <section key={shift} className="space-y-2 rounded-xl border border-[#E2E5E9] p-3">
                   <h3 className="text-xs font-bold text-[#1F2937]">{shift} ({crew.length}명)</h3>
@@ -128,7 +143,7 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
                     <div key={person.id} className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F6F8] py-1 pl-3 pr-1 text-xs">
                       <b>{person.name}</b>
                       <span className="flex gap-1">
-                        <button type="button" disabled={busy} onClick={() => setCode(person.id, `S${ship} ${other}`)} className="min-h-10 rounded-lg border border-[#E2E5E9] bg-white px-2.5 font-bold text-[#243B5A]">{other}으로</button>
+                        {shifts.filter((other) => other !== shift).map((other) => <button key={other} type="button" disabled={busy} aria-label={`${person.name} ${other}으로 옮기기`} onClick={() => setCode(person.id, `S${ship} ${other}`)} className="min-h-10 rounded-lg border border-[#E2E5E9] bg-white px-2 font-bold text-[#243B5A]">{other}{three ? '' : '으로'}</button>)}
                         <button type="button" disabled={busy} aria-label={`${person.name} 빼기`} onClick={() => setCode(person.id, [0, 6].includes(weekdayOf(date)) ? '휴무' : '주간')} className="min-h-10 rounded-lg border border-rose-200 bg-white px-2.5 font-bold text-rose-700">빼기</button>
                       </span>
                     </div>
@@ -147,7 +162,7 @@ export default function CabinEditDialog({ date, ship: initialShip, ships, onClos
                     : <span className="flex gap-1">{['주간', '휴무'].map((code) => <button key={code} type="button" onClick={() => setCode(person.id, code)} className={`min-h-9 rounded-lg border px-3 font-bold ${person.code === code ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#1F2937]'}`}>{code}</button>)}</span>}
                 </div>
               ))}
-              <button type="button" onClick={() => setChanges({})} className="min-h-9 font-bold underline">처음으로 되돌리기</button>
+              <button type="button" onClick={() => { setChanges({}); setThreeShips({}); }} className="min-h-9 font-bold underline">처음으로 되돌리기</button>
             </section>}
             {error && <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{error}</div>}
           </div>

@@ -72,9 +72,13 @@ export const isOffCode = (code: string) => OFF_CODES.has(code) || code.endsWith(
 /** 업무를 배정할 수 없는 날: 쉬는 날과 교육·출장 (교육·출장은 근무일이지만 현장에 없음) */
 export const isAwayCode = (code: string) => isOffCode(code) || /(교육|출장)$/.test(code);
 export const cabinOf = (code: string) => {
-  const m = /^S(\d{4}) (주간|야간)$/.exec(code);
+  const m = /^S(\d{4}) (주간|야간|Day|Evening|Night)$/.exec(code);
   return m ? { ship: m[1], shift: m[2] } : null;
 };
+/** 2교대는 주간·야간, 3교대는 Day(A·1)·Evening(B·2)·Night(C·3) */
+export const TWO_SHIFTS = ['주간', '야간'];
+export const THREE_SHIFTS = ['Day', 'Evening', 'Night'];
+export const isNightShift = (shift?: string) => shift === '야간' || shift === 'Night';
 const isKnownCode = (code: string) => KNOWN_CODES.has(code) || isOffCode(code) || !!cabinOf(code)
   || /^(S\d{4}S\/T(주간|야간)|출창(도착|복귀)|야간공정|신체검사)$|(교육|출장|반차|건강검진)$/.test(code);
 /** 화면 표시용: '턴'은 휴무로 보여줍니다. */
@@ -108,7 +112,7 @@ export const isRestDay = (date: string, holidays?: string[]) => [0, 6].includes(
 /** restDay: 토·일·공휴일이면 true. CABIN이 아닌 근무를 연두색으로 표시합니다. */
 export function codeStyle(code: string, restDay = false) {
   const cabin = cabinOf(code);
-  if (cabin) return cabin.shift === '야간' ? 'bg-[#243B5A] text-white' : 'bg-blue-600 text-white';
+  if (cabin) return isNightShift(cabin.shift) ? 'bg-[#243B5A] text-white' : cabin.shift === 'Evening' ? 'bg-amber-700 text-white' : 'bg-blue-600 text-white';
   if (code === '턴') return 'bg-green-700 text-white';
   if (code === '연차' || code.endsWith('반차')) return 'bg-amber-100 text-amber-900';
   if (code === '대휴') return 'bg-violet-100 text-violet-900';
@@ -145,7 +149,10 @@ export type CabinMonth = {
   /** 직원 아이디별 휴무·연차·대휴·반차·교육·출장 날짜. '근무'는 휴무일이지만 근무하기로 한 날 */
   rest?: Record<string, Record<string, string>>;
 };
-export type CabinShip = { ship: string; jobs: string[]; day: { name: string; half: string | null }[]; night: { name: string; half: string | null }[] };
+type Crew = { name: string; half: string | null }[];
+/** three: 그날 3교대(Day·Evening·Night)로 편성된 호선 */
+export type CabinShip = { ship: string; jobs: string[]; day: Crew; evening: Crew; night: Crew; three: boolean };
+export const crewOf = (item: CabinShip) => [...item.day, ...item.evening, ...item.night];
 export const shiftDate = (date: string, amount: number) => new Date(Date.parse(`${date}T00:00:00Z`) + amount * 86400_000).toISOString().slice(0, 10);
 
 /** 그날의 호선별 인원과 공정. 같은 공정은 'TK1·TK2 PBGT'처럼 묶습니다. */
@@ -157,7 +164,7 @@ export function cabinDayOf(data: CabinMonth | undefined, date: string): CabinShi
     if (ships.has(ship)) return;
     const jobs = new Map<string, string[]>();
     jobsOf(data.chart, ship, day).forEach((job) => jobs.set(job.text, [...(jobs.get(job.text) || []), job.tank.replace(/^TK\s+(?=\d)/, 'TK')]));
-    ships.set(ship, { ship, jobs: [...jobs].map(([text, tanks]) => `${tanks.filter(Boolean).join('·')} ${text}`.trim()), day: [], night: [] });
+    ships.set(ship, { ship, jobs: [...jobs].map(([text, tanks]) => `${tanks.filter(Boolean).join('·')} ${text}`.trim()), day: [], evening: [], night: [], three: false });
   };
   // 인원이 없어도 앱에서 업무를 넣은 호선은 보여줍니다.
   data.chart.forEach((row) => { if (row.fix?.[day]?.length) add(row.ships[0]); });
@@ -165,7 +172,9 @@ export function cabinDayOf(data: CabinMonth | undefined, date: string): CabinShi
     const cabin = cabinOf(item.code);
     if (!cabin) return;
     add(cabin.ship);
-    ships.get(cabin.ship)![cabin.shift === '주간' ? 'day' : 'night'].push({ name: item.name, half: item.half });
+    const target = ships.get(cabin.ship)!;
+    if (THREE_SHIFTS.includes(cabin.shift)) target.three = true;
+    target[isNightShift(cabin.shift) ? 'night' : cabin.shift === 'Evening' ? 'evening' : 'day'].push({ name: item.name, half: item.half });
   });
   return [...ships.values()].sort((a, b) => a.ship.localeCompare(b.ship));
 }
@@ -225,7 +234,13 @@ export function normalizeCode(v: unknown) {
   const text = String(v ?? '').replace(/\s+/g, '');
   // 예전 시트는 'S8204 캐빈 야간'으로 적혀 있습니다.
   const cabin = /^S?(\d{4})(?:캐빈)?(주간|야간)$/.exec(text);
-  return (cabin ? `S${cabin[1]} ${cabin[2]}` : text).slice(0, 30);
+  if (cabin) return `S${cabin[1]} ${cabin[2]}`;
+  // 3교대: 'S8209 A', '8209 2', 'S8209 C조', 'S8209 캐빈 Day', 'S8209 3교대조' 등. 호선 번호와 붙은 숫자('82091')는 S가 있을 때만 읽습니다.
+  const three = /^(S?)(\d{4})(\s*)(?:캐빈|CABIN)?[\s\-_/(]*(A|B|C|1|2|3|DAY|EVENING|NIGHT)\s*(?:조|반|교대|근무)?\)?$/i.exec(String(v ?? '').trim());
+  if (three && (three[1] || three[3] || !/\d/.test(three[4]))) {
+    return `S${three[2]} ${THREE_SHIFTS[{ A: 0, 1: 0, DAY: 0, B: 1, 2: 1, EVENING: 1, C: 2, 3: 2, NIGHT: 2 }[three[4].toUpperCase()]!]}`;
+  }
+  return text.slice(0, 30);
 }
 /** 세로로 한 글자씩 적은 팀 이름("사\n무\n실\n\n관리팀")을 이어 붙입니다. */
 const teamName = (v: unknown) => !/\n/.test(String(v ?? '')) ? oneLine(v) : String(v ?? '').split(/\n\s*\n/).map((part) => part.replace(/\s+/g, '')).filter(Boolean).join(' ');
