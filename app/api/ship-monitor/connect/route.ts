@@ -2,10 +2,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { monitorUser } from '@/lib/shipMonitorServer';
+import { SHIP_MONITOR_ENABLED } from '@/lib/shipMonitor';
 
 export const runtime = 'nodejs';
 
 export async function POST(request: NextRequest) {
+  if (!SHIP_MONITOR_ENABLED) return NextResponse.json({ error: '아직 사용하지 않는 기능입니다.' }, { status: 404 });
   try {
     const user = await monitorUser(request);
     if (!user) return NextResponse.json({ success: false, error: '로그인이 필요합니다.' }, { status: 401 });

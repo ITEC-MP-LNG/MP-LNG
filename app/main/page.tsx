@@ -32,6 +32,7 @@ import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { nextLogoutTime } from '@/lib/sessionTime';
 import { callScheduleApi, clearMyScheduleCache, SCHEDULE_ENABLED, isOffCode, loadMyMonth, saveMyMonth, todayKey, todayStatusOf, type Leave, type MyMonth } from '@/lib/workSchedule';
 import MySchedule from '@/components/schedule/MySchedule';
+import { SHIP_MONITOR_ENABLED } from '@/lib/shipMonitor';
 import {
   AppUser,
   InventoryItem,
@@ -860,7 +861,7 @@ if (!targetUser) {
   // 압력 모니터링 메뉴는 관리자와, 근무표에서 지금 배에 근무 중인 사람에게만 보입니다. 메뉴를 열 때만 확인합니다.
   const toggleAccountMenu = () => {
     setAccountMenuOpen(!accountMenuOpen);
-    if (accountMenuOpen || isAdmin) return;
+    if (!SHIP_MONITOR_ENABLED || accountMenuOpen || isAdmin) return;
     fetch('/api/ship-monitor?menu', { credentials: 'include', cache: 'no-store' })
       .then((response) => (response.ok ? response.json() : null))
       .then((result) => setShipMonitorOn(result?.show === true))
@@ -1062,7 +1063,7 @@ const bottomMenuItems = isAdmin
                   </div>
                   <div className="border-t border-[#E2E5E9] pt-1">
                     {SCHEDULE_ENABLED && <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setMyScheduleOpen(true); }} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><CalendarDays className="h-4 w-4 text-[#243B5A]" /> 근무표 보기</button>}
-                    {(isAdmin || shipMonitorOn) && <button type="button" role="menuitem" onClick={() => router.push('/ship-monitor')} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><Ship className="h-4 w-4 text-[#243B5A]" /> 압력 모니터링</button>}
+                    {SHIP_MONITOR_ENABLED && (isAdmin || shipMonitorOn) && <button type="button" role="menuitem" onClick={() => router.push('/ship-monitor')} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><Ship className="h-4 w-4 text-[#243B5A]" /> 압력 모니터링</button>}
                   </div>
                   <div className="border-t border-[#E2E5E9] px-1 py-2">
   <PushNotificationButton />

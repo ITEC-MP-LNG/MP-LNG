@@ -1,7 +1,7 @@
 // 배 모니터링 조회와 확인. 관리자는 모든 호선, 나머지는 근무표에서 지금 근무 중인 호선만 봅니다. (DB의 ship_monitor_people)
 import { NextRequest, NextResponse } from 'next/server';
 import { monitorUser } from '@/lib/shipMonitorServer';
-import type { Monitor, MonitorAlarm, MonitorData, MonitorResponse } from '@/lib/shipMonitor';
+import { SHIP_MONITOR_ENABLED, type Monitor, type MonitorAlarm, type MonitorData, type MonitorResponse } from '@/lib/shipMonitor';
 
 export const runtime = 'nodejs';
 
@@ -12,6 +12,7 @@ type Person = { monitor_id: string; user_id: string; name: string; crew: boolean
 type AlarmRow = Omit<MonitorAlarm, 'acks' | 'mine'> & { recipients: string[]; acks: Record<string, { name: string; at: string }> };
 
 export async function GET(request: NextRequest) {
+  if (!SHIP_MONITOR_ENABLED) return NextResponse.json({ error: '아직 사용하지 않는 기능입니다.' }, { status: 404 });
   try {
     const user = await monitorUser(request);
     if (!user) return json({ error: '로그인이 필요합니다.' }, 401);
@@ -76,6 +77,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!SHIP_MONITOR_ENABLED) return NextResponse.json({ error: '아직 사용하지 않는 기능입니다.' }, { status: 404 });
   try {
     const user = await monitorUser(request);
     if (!user) return json({ error: '로그인이 필요합니다.' }, 401);

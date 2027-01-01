@@ -1,5 +1,6 @@
 'use client';
 
+import { SHIP_MONITOR_ENABLED } from '@/lib/shipMonitor';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { LogIn, User, Lock, Eye, EyeOff } from 'lucide-react';
@@ -341,7 +342,7 @@ const handleLogin = async (e: React.FormEvent) => {
             // 알람을 눌러 들어왔다가 로그인한 경우 배 화면으로 돌아갑니다.
             const next = sessionStorage.getItem('afterLogin') || '';
             sessionStorage.removeItem('afterLogin');
-            router.replace(next.startsWith('/ship-monitor') ? next : '/main');
+            router.replace(SHIP_MONITOR_ENABLED && next.startsWith('/ship-monitor') ? next : '/main');
           }
         }}
       />

@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseAdmin } from '@/lib/authSecurity';
 import { sendPushToUsers } from '@/lib/push';
+import { SHIP_MONITOR_ENABLED } from '@/lib/shipMonitor';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -10,6 +11,7 @@ export const maxDuration = 30;
 type Due = { user_id: string; monitor_id: string; ship_no: string | null; n: number; message: string; since: string; kind: string };
 
 export async function POST(request: NextRequest) {
+  if (!SHIP_MONITOR_ENABLED) return NextResponse.json({ error: '아직 사용하지 않는 기능입니다.' }, { status: 404 });
   try {
     const db = getSupabaseAdmin();
     const { data, error } = await db.rpc('ship_monitor_claim');

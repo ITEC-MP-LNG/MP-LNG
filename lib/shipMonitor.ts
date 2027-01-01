@@ -1,5 +1,8 @@
 // 배 모니터링: 현장 PC가 보낸 값과 알람 (서버와 화면이 같이 쓰는 형식)
 
+/** 압력 모니터링 사용 여부. 운영에는 아직 내보내지 않으므로 운영 배포본에서만 false로 둡니다. */
+export const SHIP_MONITOR_ENABLED = true;
+
 export type MonitorTank = { tank: number; kind?: string | null; ibs?: number | null; is?: number | null; diff?: number | null; alarm?: number[] };
 export type MonitorSpot = { id: string; sensor?: string | null; temp?: number | null; warn?: boolean; linked?: boolean };
 export type MonitorData = { measured?: string | null; ap?: number | null; tanks?: MonitorTank[]; spots?: MonitorSpot[] };
