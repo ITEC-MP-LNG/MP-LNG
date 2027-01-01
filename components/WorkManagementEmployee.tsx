@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabase';
 import { saveMyNightTask, saveMyTaskRemarks, saveMyTaskStatus } from '@/lib/tasksApi';
 import { EMPTY_TRANSFER_DRAFT, hasTransferTarget, RemarkTransferPicker, saveRemarkTransfer } from '@/components/RemarkTransfer';
 import type { TransferDraft } from '@/components/RemarkTransfer';
+import { addBlock, BLOCK_REASONS, blockReasonOf, joinBlock, splitBlock } from '@/lib/taskReport';
 
  type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED';
  type TaskType = 'DAILY' | 'DAILY_OTHER';
@@ -121,11 +122,9 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
   const [selectedTask, setSelectedTask] = useState<EmployeeTask | null>(null);
   // 사진은 '사진 보기'를 눌렀을 때만 화면에 불러옵니다. (경로만 목록과 함께 받고 이미지 요청은 그때 발생)
   const [photoViewerTask, setPhotoViewerTask] = useState<EmployeeTask | null>(null);
-  const [statusModal, setStatusModal] = useState<{
-    task: EmployeeTask;
-    status: TaskStatus;
-    remarks: string;
-  } | null>(null);
+  // 비고 작성 (상태는 그대로 둡니다)
+  const [statusModal, setStatusModal] = useState<{ task: EmployeeTask; remarks: string } | null>(null);
+  const [blockSheet, setBlockSheet] = useState<{ task: EmployeeTask; reason: string; detail: string } | null>(null);
   const [nightEditor, setNightEditor] = useState<{
     task: EmployeeTask | null;
     title: string;
@@ -302,6 +301,14 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
     task.status !== 'COMPLETED'
   ), [visibleTasks, tomorrow]);
 
+  // 완료를 누르지 않고 지나간 내 업무와, 오늘 완료해서 아직 되돌릴 수 있는 내 업무
+  const missedTasks = useMemo(() => tasks.filter(task =>
+    task.task_type === 'DAILY' && normalizeTaskDate(task.start_date) < today && task.status !== 'COMPLETED' && isAssignedToCurrentUser(task)
+  ), [tasks, today, isAssignedToCurrentUser]);
+  const doneTodayTasks = useMemo(() => tasks.filter(task =>
+    task.task_type === 'DAILY' && normalizeTaskDate(task.start_date) === today && task.status === 'COMPLETED' && isAssignedToCurrentUser(task)
+  ), [tasks, today, isAssignedToCurrentUser]);
+
   const nightTasks = useMemo(() => visibleTasks.filter(task =>
     task.task_type === 'DAILY_OTHER' && task.start_date === today && task.status !== 'COMPLETED'
   ), [visibleTasks, today]);
@@ -368,41 +375,69 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
     return String(task.created_by_name || '').trim().toLowerCase() === normalizedUserName;
   }, [currentUser?.id, normalizedUserName]);
 
-  const updateStatus = async () => {
-    if (!statusModal || !currentUser?.id) return;
-    const { task, status, remarks } = statusModal;
-    const isAssigned = [
-      ...task.assigned_names,
-      ...task.day_workers,
-      ...task.night_workers,
-      ...(task.evening_workers || []),
-    ].some(name => name.trim().toLowerCase() === normalizedUserName);
-    if (task.task_type === 'DAILY' && !isAssigned) {
-      setNotice('배정된 직원만 업무 상태를 변경할 수 있습니다.');
-      return;
+  // 상태 저장. 누르기 직전에 그 업무 한 건만 다시 읽어, 동료가 먼저 적은 비고나 완료를 덮어쓰지 않습니다.
+  const saveReport = async (task: EmployeeTask, status: TaskStatus | null, nextRemarks: (latest: string) => string, doneMessage: string) => {
+    if (saving || !currentUser?.id) return false;
+    if (task.task_type === 'DAILY' && !isAssignedToCurrentUser(task)) {
+      setNotice('배정된 직원만 처리할 수 있습니다.');
+      return false;
     }
-
     setSaving(true);
     try {
+      const { data: latest, error: readError } = await supabase.from('tasks').select('status, remarks, completion_pending_review').eq('id', task.id).maybeSingle();
+      if (readError) throw readError;
+      if (!latest) {
+        setTasks(prev => prev.filter(item => item.id !== task.id));
+        throw new Error('삭제된 업무입니다.');
+      }
+      const latestPatch: Partial<EmployeeTask> = { status: (latest.status || 'PENDING') as TaskStatus, remarks: latest.remarks, completion_pending_review: latest.completion_pending_review === true };
+      // 내가 볼 때와 완료 여부가 달라졌으면 저장하지 않고 최신 상태를 보여줍니다.
+      if ((latestPatch.status === 'COMPLETED') !== (task.status === 'COMPLETED')) {
+        setTasks(prev => prev.map(item => item.id === task.id ? { ...item, ...latestPatch } : item));
+        setNotice(latestPatch.status === 'COMPLETED' ? '다른 작업자가 먼저 완료했습니다.' : '그 사이 업무 상태가 바뀌었습니다. 다시 확인해 주세요.');
+        return true;
+      }
+      const nextStatus = status || latestPatch.status!;
+      const remarks = nextRemarks(String(latest.remarks || ''));
       // 주간 불러오기로 만든 일일업무면 서버가 같은 주간업무 상태도 함께 맞춥니다.
-      const { error } = await saveMyTaskStatus(task.id, status, remarks);
+      const { error } = await saveMyTaskStatus(task.id, nextStatus, remarks);
       if (error) throw error;
-      setNotice(task.task_type === 'DAILY' && status === 'COMPLETED'
-        ? '업무가 완료 상태로 저장되었습니다. 관리자 확인 후 완료 이력으로 이동됩니다.'
-        : '업무 상태 및 비고가 저장되었습니다.');
-      const patch: Partial<EmployeeTask> = task.task_type === 'DAILY' && status === 'COMPLETED'
-        ? { status: 'COMPLETED', remarks, completion_pending_review: true }
-        : { status, remarks, ...(task.task_type === 'DAILY' ? { completion_pending_review: false } : {}) };
+      const patch: Partial<EmployeeTask> = { status: nextStatus, remarks, ...(task.task_type === 'DAILY' ? { completion_pending_review: nextStatus === 'COMPLETED' } : {}) };
       setTasks(prev => prev.map(item => item.id === task.id ? { ...item, ...patch } : item));
-      void flushTransfer(task, remarks);
-      setStatusModal(null);
+      setNotice(doneMessage);
+      if (!status) void flushTransfer(task, splitBlock(remarks).rest); // 비고 창에서 '다음 업무로 전달'을 고른 경우만
       setSelectedTask(null);
+      return true;
     } catch (error: any) {
-      setNotice(`상태 저장 실패: ${error?.message || '알 수 없는 오류'}`);
+      setNotice(`저장 실패: ${error?.message || '알 수 없는 오류'}`);
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  const completeTask = (task: EmployeeTask) => void saveReport(task, 'COMPLETED', latest => latest, `'${task.title}' 완료했습니다.${task.task_type === 'DAILY' ? " 잘못 눌렀으면 아래 '오늘 완료한 업무'에서 취소할 수 있습니다." : ''}`);
+  const undoComplete = (task: EmployeeTask) => void saveReport(task, 'PENDING', latest => splitBlock(latest).rest, `'${task.title}' 완료를 취소했습니다.`);
+  const clearBlock = (task: EmployeeTask) => void saveReport(task, 'PENDING', latest => splitBlock(latest).rest, `'${task.title}' 진행 안 됨을 취소했습니다.`);
+  const saveBlock = async () => {
+    if (!blockSheet?.reason) return;
+    const { task, reason, detail } = blockSheet;
+    if (await saveReport(task, 'PENDING', latest => addBlock(latest, reason, detail, userName), `'${task.title}' 진행 안 됨으로 알렸습니다.`)) setBlockSheet(null);
+  };
+  const saveRemarkOnly = async () => {
+    if (!statusModal) return;
+    const { task, remarks } = statusModal;
+    if (await saveReport(task, null, latest => joinBlock(splitBlock(latest).line, remarks), '비고를 저장했습니다.')) setStatusModal(null);
+  };
+  const canReport = (task: EmployeeTask) => normalizeTaskDate(task.start_date) <= today && task.status !== 'COMPLETED'
+    && (task.task_type === 'DAILY_OTHER' ? isOwnNightTask(task) : isAssignedToCurrentUser(task));
+  const renderReportButtons = (task: EmployeeTask) => canReport(task) && (
+    <div className="mt-2.5 flex gap-2" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+      <button type="button" disabled={saving} onClick={() => completeTask(task)} className="min-h-12 flex-[3] rounded-lg bg-emerald-700 text-sm font-bold text-white disabled:opacity-50">완료</button>
+      {task.task_type === 'DAILY' && (blockReasonOf(task)
+        ? <button type="button" disabled={saving} onClick={() => clearBlock(task)} className="min-h-12 flex-[2] rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-600 disabled:opacity-50">안 됨 취소</button>
+        : <button type="button" disabled={saving} onClick={() => setBlockSheet({ task, reason: '', detail: '' })} className="min-h-12 flex-[2] rounded-lg border border-rose-300 bg-white text-xs font-bold text-rose-700 disabled:opacity-50">진행 안 됨</button>)}
+    </div>
+  );
 
   const saveNightTask = async () => {
     if (!nightEditor || !currentUser?.id || !userName || !nightEditor.title.trim()) return;
@@ -528,10 +563,12 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
             </div>
           )}
         </div>
-        <span className={`shrink-0 rounded-full px-2.5 py-1 text-2xs font-bold ${task.status === 'IN_PROGRESS' ? 'bg-emerald-100 text-emerald-700' : task.status === 'COMPLETED' ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>
+        {!blockReasonOf(task) && (task.status !== 'PENDING' || !canReport(task)) && <span className={`shrink-0 rounded-full px-2.5 py-1 text-2xs font-bold ${task.status === 'IN_PROGRESS' ? 'bg-emerald-100 text-emerald-700' : task.status === 'COMPLETED' ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'}`}>
           {statusText[task.status] || '대기'}
-        </span>
+        </span>}
       </div>
+      {blockReasonOf(task) && <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">진행 안 됨 · {blockReasonOf(task)} <span className="font-normal">({splitBlock(task.remarks).time} {splitBlock(task.remarks).by})</span></p>}
+      {renderReportButtons(task)}
     </div>
   );
 
@@ -602,6 +639,12 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       {!isLoading && safetyConfirmed && taskView !== 'PAST' && (
         <>
           <div className="space-y-1.5">
+            {taskView === 'MINE' && missedTasks.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-2.5 sm:p-3">
+                <h3 className="text-sm font-extrabold text-amber-900">완료를 안 누른 지난 업무 {missedTasks.length}건</h3>
+                {missedTasks.map(task => <div key={task.id}><p className="mb-1 text-2xs font-bold text-amber-900">{normalizeTaskDate(task.start_date)}</p>{renderTask(task)}</div>)}
+              </div>
+            )}
             <div className="rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
               <div className="mb-2 flex items-center justify-between gap-2">
                 <div>
@@ -617,6 +660,23 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
                 {renderSection('기타 시간대 업무', groupedToday.other, '등록된 기타 시간대 업무가 없습니다.')}
               </div>
             </div>
+
+            {taskView === 'MINE' && doneTodayTasks.length > 0 && (
+              <div className="space-y-2 rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
+                <h3 className="text-base font-extrabold" style={{ color: NAVY }}>오늘 완료한 업무 {doneTodayTasks.length}건</h3>
+                {doneTodayTasks.map(task => (
+                  <div key={task.id} className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5">
+                    <p className="text-2xs font-semibold text-slate-600">{[task.category, task.cargo_hold, String(task.time_slot || '').split('(')[0]].filter(Boolean).join(' · ')} · {task.completion_pending_review ? '관리자 확인 대기' : '관리자 확인 완료'}</p>
+                    <p className="break-words text-sm font-bold text-slate-800">{task.title}</p>
+                    {task.remarks && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-600">{task.remarks}</p>}
+                    <div className="mt-2 flex gap-2">
+                      <button type="button" disabled={saving} onClick={() => setRemarkEditor({ task, text: task.remarks || '' })} className="min-h-11 flex-1 rounded-lg border bg-white text-xs font-bold disabled:opacity-50" style={{ borderColor: NAVY, color: NAVY }}>비고 쓰기</button>
+                      {task.completion_pending_review && <button type="button" disabled={saving} onClick={() => undoComplete(task)} className="min-h-11 flex-1 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-600 disabled:opacity-50">완료 취소</button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
 
             <div className="rounded-xl border bg-white p-2.5 sm:p-3" style={{ borderColor: BORDER }}>
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -662,7 +722,10 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
             {selectedTask.remarks && <div><p className="mb-1 text-xs font-bold text-slate-500">비고</p><p className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-sm text-slate-700">{selectedTask.remarks}</p></div>}
             {selectedTask.completion_pending_review && <p className="rounded-lg bg-amber-50 p-2 text-xs text-amber-700">완료 처리되었으며 관리자 최종 확인을 기다리고 있습니다.</p>}
             {selectedTask.task_type !== 'DAILY' || isAssignedToCurrentUser(selectedTask) ? (
-              <button type="button" onClick={() => setStatusModal({ task: selectedTask, status: selectedTask.status, remarks: selectedTask.remarks || '' })} className="w-full rounded-lg py-3 text-sm font-bold text-white" style={{ background: NAVY }}>업무 상태 변경</button>
+              <>
+                {renderReportButtons(selectedTask)}
+                <button type="button" onClick={() => setStatusModal({ task: selectedTask, remarks: splitBlock(selectedTask.remarks).rest })} className="min-h-12 w-full rounded-lg border text-sm font-bold" style={{ borderColor: NAVY, color: NAVY }}>비고 쓰기</button>
+              </>
             ) : (
               <p className="rounded-lg bg-slate-50 p-3 text-center text-xs text-slate-500">다른 직원에게 배정된 업무입니다. 담당 인원 확인 및 전화 연결만 가능합니다.</p>
             )}
@@ -673,13 +736,29 @@ export default function WorkManagementEmployee({ currentUser, safetyGateReady = 
       {statusModal && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/45 p-3" onClick={() => !saving && setStatusModal(null)}>
           <div role="dialog" aria-modal="true" className="w-full max-w-md space-y-4 rounded-2xl bg-white p-4 shadow-2xl" onClick={event => event.stopPropagation()}>
-            <h3 className="text-base font-bold" style={{ color: NAVY }}>업무 상태 변경</h3>
-            <div className="grid grid-cols-3 gap-2">
-              {(['PENDING', 'IN_PROGRESS', 'COMPLETED'] as TaskStatus[]).map(status => <button key={status} type="button" onClick={() => setStatusModal(prev => prev ? { ...prev, status } : prev)} className={`rounded-lg border py-2 text-xs font-bold ${statusModal.status === status ? 'text-white' : 'bg-white text-slate-600'}`} style={{ backgroundColor: statusModal.status === status ? NAVY : undefined, borderColor: BORDER }}>{statusText[status]}</button>)}
-            </div>
+            <h3 className="text-base font-bold" style={{ color: NAVY }}>비고 쓰기</h3>
             <label className="block space-y-1"><span className="text-xs font-bold text-slate-600">비고</span><textarea value={statusModal.remarks} onChange={event => setStatusModal(prev => prev ? { ...prev, remarks: event.target.value } : prev)} rows={3} className="w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-slate-400" placeholder="특이사항이나 전달할 내용을 입력하세요." /></label>
             <RemarkTransferPicker key={statusModal.task.id} sourceTitle={statusModal.task.title} source={statusModal.task} onChange={draft => { transferDraftRef.current = draft; }} />
-            <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setStatusModal(null)} className="flex-1 rounded-lg border py-2.5 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving} onClick={() => void updateStatus()} className="flex-1 rounded-lg py-2.5 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
+            <div className="flex gap-2"><button type="button" disabled={saving} onClick={() => setStatusModal(null)} className="flex-1 rounded-lg border py-2.5 text-xs font-bold text-slate-600" style={{ borderColor: BORDER }}>취소</button><button type="button" disabled={saving} onClick={() => void saveRemarkOnly()} className="flex-1 rounded-lg py-2.5 text-xs font-bold text-white disabled:opacity-50" style={{ background: NAVY }}>{saving ? '저장 중...' : '저장'}</button></div>
+          </div>
+        </div>
+      )}
+
+      {blockSheet && (
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-slate-900/45 sm:items-center sm:p-3" onClick={() => !saving && setBlockSheet(null)}>
+          <div role="dialog" aria-modal="true" aria-label="진행 안 됨" className="w-full max-w-md space-y-3 rounded-t-2xl bg-white p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl" onClick={event => event.stopPropagation()}>
+            <div>
+              <h3 className="text-base font-bold" style={{ color: NAVY }}>왜 진행이 안 됐나요?</h3>
+              <p className="mt-0.5 break-words text-xs text-slate-500">{[blockSheet.task.category, blockSheet.task.cargo_hold, blockSheet.task.title].filter(Boolean).join(' · ')}</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {BLOCK_REASONS.map(reason => <button key={reason} type="button" aria-pressed={blockSheet.reason === reason} onClick={() => setBlockSheet(prev => prev ? { ...prev, reason } : prev)} className={`min-h-12 rounded-lg border text-sm font-bold ${blockSheet.reason === reason ? 'border-rose-700 bg-rose-700 text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{reason}</button>)}
+            </div>
+            <input value={blockSheet.detail} maxLength={60} aria-label="자세한 내용" placeholder="자세한 내용 (선택)" onChange={event => setBlockSheet(prev => prev ? { ...prev, detail: event.target.value } : prev)} className="min-h-12 w-full rounded-lg border border-slate-300 px-3 text-base outline-none focus:border-slate-500" />
+            <div className="flex gap-2">
+              <button type="button" disabled={saving} onClick={() => setBlockSheet(null)} className="min-h-12 flex-1 rounded-lg border border-slate-300 text-sm font-bold text-slate-600">취소</button>
+              <button type="button" disabled={saving || !blockSheet.reason} onClick={() => void saveBlock()} className="min-h-12 flex-[2] rounded-lg text-sm font-bold text-white disabled:opacity-40" style={{ background: NAVY }}>{saving ? '저장 중...' : '관리자에게 알리기'}</button>
+            </div>
           </div>
         </div>
       )}

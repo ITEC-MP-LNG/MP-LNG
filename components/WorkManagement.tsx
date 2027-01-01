@@ -11,6 +11,8 @@ import {
   RefreshCw
 } from 'lucide-react';
 import CabinSchedule from '@/components/schedule/CabinSchedule';
+import PendingReviewDialog from '@/components/PendingReviewDialog';
+import { blockReasonOf, reportOf, type TaskReport } from '@/lib/taskReport';
 import { cabinDayOf, crewOf, callScheduleApi, displayCode, isAwayCode, isOffCode, shiftDate, todayKey, type CabinMonth } from '@/lib/workSchedule';
 import { supabase } from '@/lib/supabase';
 import { removeTaskPhotos, uploadTaskPhotos } from '@/lib/photosApi';
@@ -782,6 +784,13 @@ export function AdminVehicleManagement({ currentUser }: { currentUser?: { id: st
     </div>
   );
 }
+
+const finalizeMessage = (result: { count: number; skipped: number; failed: string[]; cleanupFailed: boolean }) => [
+  result.count ? `${result.count}건을 확인 처리했습니다. 완료이력에서 볼 수 있습니다.` : '',
+  result.skipped ? `${result.skipped}건은 이미 확인되었거나 완료가 취소되어 건너뛰었습니다.` : '',
+  result.failed.length ? `${result.failed.length}건은 처리하지 못했습니다.\n${result.failed.slice(0, 5).join('\n')}` : '',
+  result.cleanupFailed ? '일부 사진 또는 안전 확인 기록은 정리하지 못했습니다.' : '',
+].filter(Boolean).join('\n');
 
 export default function WorkManagement({ currentUser }: { currentUser?: { id: string; name: string; role: string } | null }) {
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -2082,7 +2091,10 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       IN_PROGRESS: { label: '진행중', bg: 'bg-emerald-500 text-white border-emerald-600 hover:bg-emerald-600 shadow-xs', icon: PlayCircle },
       COMPLETED: { label: '완료', bg: 'bg-slate-200 text-slate-700 border-slate-300 hover:bg-slate-300', icon: CheckCircle2 },
     };
-    const config = statusConfig[task.status] || statusConfig.PENDING;
+    const blocked = task.task_type === 'DAILY' ? blockReasonOf(task) : '';
+    const config = blocked
+      ? { label: `진행 안 됨 · ${blocked}`, bg: 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200', icon: AlertCircle }
+      : statusConfig[task.status] || statusConfig.PENDING;
     const Icon = config.icon;
 
     return (
@@ -2090,7 +2102,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
         type="button"
         onClick={(e) => handleNextStatus(e, task)}
         title="클릭 시 상태 및 비고란 변경 모달 호출"
-        className={`px-3 md:px-1.5 py-0.5 rounded-full border text-2xs font-bold flex items-center gap-1 transition-all shrink-0 ${config.bg}`}
+        className={`px-3 md:px-1.5 py-0.5 rounded-full border text-left text-2xs font-bold flex items-center gap-1 transition-all ${blocked ? 'min-w-0 max-w-full' : 'shrink-0'} ${config.bg}`}
       >
         <Icon className="h-2.5 w-2.5" />
         <span>{config.label}</span>
@@ -2578,6 +2590,68 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     assignedList, appUsers, tasks, applySavedTasks, showCustomAlert, showCustomConfirm, selectedPhotoFiles, keptExistingPhotoPaths, requireAllAssigneesConsent,
   ]);
 
+  // 관리자 최종 확인(한 건 또는 여러 건). 업무마다 저장하고, 사진과 안전 확인 기록은 한 번에 모아 정리합니다.
+  const finalizeTasks = useCallback(async (list: Task[], onProgress?: (done: number) => void) => {
+    const saved: any[] = [];
+    const failed: string[] = [];
+    let skipped = 0;
+    let cleanupFailed = false;
+    let done = 0;
+    const finalizeOne = async (task: Task) => {
+      try {
+        const { data, weeklyIds, error } = await updateTask(task.id, {
+          status: 'COMPLETED',
+          completion_pending_review: false,
+          completed_by_id: currentUser?.id || null,
+          completed_by_name: currentUser?.name || null,
+          completed_at: new Date().toISOString(),
+        }, { ifPendingReview: true, weekly: true });
+        if (error) throw error;
+        if (!data) { skipped++; return; } // 다른 관리자가 먼저 확인했거나 직원이 완료를 취소한 업무
+        let row: any = data;
+        applyWeeklySync(weeklyIds, {
+          status: 'COMPLETED',
+          completed_by_id: row.completed_by_id ?? currentUser?.id ?? null,
+          completed_by_name: row.completed_by_name ?? currentUser?.name ?? null,
+          completed_at: row.completed_at ?? new Date().toISOString(),
+        });
+        if (task.task_type === 'DAILY' && (task.photo_paths || []).length > 0) {
+          const { error: photoError } = await removeTaskPhotos('work', task.photo_paths || []);
+          const { error: pathError } = photoError ? { error: photoError } : await updateTask(task.id, { photo_paths: [] });
+          if (pathError) { cleanupFailed = true; console.warn('관리자 최종 확인 후 업무 사진 정리 실패:', task.id, pathError.message); }
+          else row = { ...row, photo_paths: [] };
+        }
+        saved.push(row);
+      } catch (error: any) {
+        failed.push(`${task.title}: ${error?.message || '알 수 없는 오류'}`);
+      } finally {
+        onProgress?.(++done);
+      }
+    };
+    for (let i = 0; i < list.length; i += 4) await Promise.all(list.slice(i, i + 4).map(finalizeOne));
+
+    if (saved.length) {
+      const ids = saved.map(row => row.id);
+      const { data: safetyRows, error: readError } = await supabase.from('task_safety_confirmations').select('id, photo_paths').in('task_id', ids);
+      let safetyError: { message: string } | null = readError;
+      if (!readError && safetyRows?.length) {
+        const paths = safetyRows.flatMap((row: any) => Array.isArray(row.photo_paths) ? row.photo_paths : []);
+        for (let i = 0; i < paths.length; i += 20) {
+          const { error } = await removeTaskPhotos('safety', paths.slice(i, i + 20));
+          if (error) safetyError = error;
+        }
+        const { error } = await supabase.from('task_safety_confirmations').delete().in('task_id', ids);
+        if (error) safetyError = error;
+        else setTaskSafetyConfirmations(prev => prev.filter(row => !ids.includes(row.task_id)));
+      }
+      if (safetyError) { cleanupFailed = true; console.warn('관리자 최종 확인 후 안전 확인 기록 정리 실패:', safetyError.message); }
+      await applySavedTasks(saved);
+    }
+    if (skipped) await fetchTasks();
+    setSelectedTaskIds([]);
+    return { count: saved.length, skipped, failed, cleanupFailed };
+  }, [currentUser, applySavedTasks, applyWeeklySync, fetchTasks]);
+
   const handleFinalizeDailyTask = useCallback((task: Task) => {
     if (!isAdmin) {
       showCustomAlert('권한 제한', '관리자만 관리자 확인 처리할 수 있습니다.');
@@ -2593,85 +2667,11 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       '업무 관리자 확인',
       '업무 내용을 확인하셨습니까? 관리자 확인 처리하면 완료이력에 기록됩니다.',
       async () => {
-        try {
-          const { data: finalizedRow, weeklyIds, error } = await updateTask(task.id, {
-            status: 'COMPLETED',
-            completion_pending_review: false,
-            completed_by_id: currentUser?.id || null,
-            completed_by_name: currentUser?.name || null,
-            completed_at: new Date().toISOString(),
-          }, { ifPendingReview: true, weekly: true });
-          if (error) throw error;
-          let savedRow: any = finalizedRow;
-          if (finalizedRow) {
-            applyWeeklySync(weeklyIds, {
-              status: 'COMPLETED',
-              completed_by_id: finalizedRow.completed_by_id ?? currentUser?.id ?? null,
-              completed_by_name: finalizedRow.completed_by_name ?? currentUser?.name ?? null,
-              completed_at: finalizedRow.completed_at ?? new Date().toISOString(),
-            });
-          }
-
-          let photoDeleteFailed = false;
-          if (task.task_type === 'DAILY' && (task.photo_paths || []).length > 0) {
-            const { error: photoDeleteError } = await removeTaskPhotos('work', task.photo_paths || []);
-            if (photoDeleteError) {
-              photoDeleteFailed = true;
-              console.warn('관리자 최종 확인 후 업무 사진 삭제 실패:', task.id, photoDeleteError.message);
-            } else {
-              const { error: clearPathError } = await updateTask(task.id, { photo_paths: [] });
-              if (clearPathError) {
-                photoDeleteFailed = true;
-                console.warn('업무 사진 경로 정리 실패:', task.id, clearPathError.message);
-              } else if (savedRow) {
-                savedRow = { ...savedRow, photo_paths: [] };
-              }
-            }
-          }
-
-          let safetyCleanupFailed = false;
-          const { data: safetyRows, error: safetyReadError } = await supabase
-            .from('task_safety_confirmations')
-            .select('id, photo_paths')
-            .eq('task_id', task.id);
-          if (safetyReadError) {
-            safetyCleanupFailed = true;
-            console.warn('관리자 최종 확인 후 안전 확인 내역 조회 실패:', task.id, safetyReadError.message);
-          } else if (safetyRows && safetyRows.length > 0) {
-            const safetyPhotoPaths = safetyRows.flatMap((row: any) => Array.isArray(row.photo_paths) ? row.photo_paths : []);
-            if (safetyPhotoPaths.length > 0) {
-              const { error: safetyPhotoDeleteError } = await removeTaskPhotos('safety', safetyPhotoPaths);
-              if (safetyPhotoDeleteError) {
-                safetyCleanupFailed = true;
-                console.warn('관리자 최종 확인 후 안전 확인 사진 삭제 실패:', task.id, safetyPhotoDeleteError.message);
-              }
-            }
-            const { error: safetyRowsDeleteError } = await supabase
-              .from('task_safety_confirmations')
-              .delete()
-              .eq('task_id', task.id);
-            if (safetyRowsDeleteError) {
-              safetyCleanupFailed = true;
-              console.warn('관리자 최종 확인 후 안전 확인 기록 삭제 실패:', task.id, safetyRowsDeleteError.message);
-            } else {
-              setTaskSafetyConfirmations(prev => prev.filter(row => row.task_id !== task.id));
-            }
-          }
-
-          setSelectedTaskIds([]);
-          await applySavedTasks([savedRow]);
-          showCustomAlert(
-            '완료',
-            photoDeleteFailed || safetyCleanupFailed
-              ? `관리자 최종 확인은 완료되었습니다. ${photoDeleteFailed ? '일부 업무 사진 정리에 실패했습니다. ' : ''}${safetyCleanupFailed ? '일부 안전 확인 기록 정리에 실패했습니다. ' : ''}Supabase 삭제 권한 또는 저장 상태를 확인해 주세요.`
-              : '관리자 최종 확인이 완료되었습니다. 안전 확인 항목과 사진이 정리되었습니다.'
-          );
-        } catch (err: any) {
-          showCustomAlert('오류', `관리자 확인 처리 실패: ${err.message}`);
-        }
+        const result = await finalizeTasks([task]);
+        showCustomAlert(result.failed.length ? '오류' : '완료', finalizeMessage(result));
       }
     );
-  }, [isAdmin, currentUser, showCustomAlert, showCustomConfirm, applySavedTasks, applyWeeklySync]);
+  }, [isAdmin, showCustomAlert, showCustomConfirm, finalizeTasks]);
 
   const handleDeleteTask = useCallback(async (id: string) => {
     const targetTask = tasks.find((task) => task.id === id);
@@ -2980,12 +2980,26 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
     return Array.from(starts.entries()).sort((a, b) => b[0].localeCompare(a[0]));
   }, [tasks, currentWeekMonday]);
 
+  // 오늘 일일업무 현황과 관리자 확인 대기. 이미 불러온 업무로만 계산합니다.
+  const [reportFilter, setReportFilter] = useState<'ALL' | TaskReport>('ALL');
+  const [isPendingReviewOpen, setIsPendingReviewOpen] = useState(false);
+  const pendingReviewTasks = useMemo(() => tasks.filter(t => (t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER') && t.status === 'COMPLETED' && t.completion_pending_review === true), [tasks]);
+  const todayReport = useMemo(() => {
+    const count = { DONE: 0, BLOCKED: 0, NONE: 0 };
+    tasks.forEach(t => { if (t.task_type === 'DAILY' && t.start_date === todayForUserStatus) count[reportOf(t)]++; });
+    return count;
+  }, [tasks, todayForUserStatus]);
+  // 야간진행·완료이력으로 옮기면 필터를 풉니다.
+  const activeReportFilter = taskTab === 'DAILY' && dailySubTab === 'ACTIVE' ? reportFilter : 'ALL';
+
   const filteredTasks = useMemo(() => {
     const list = tasks.filter((t) => {
       if (taskTab === 'DAILY') {
         const isDailyType = t.task_type === 'DAILY' || t.task_type === 'DAILY_OTHER';
         if (!isDailyType) return false;
-        if (dailySubTab === 'ACTIVE') {
+        if (activeReportFilter !== 'ALL') {
+          if (t.task_type !== 'DAILY' || t.start_date !== todayForUserStatus || reportOf(t) !== activeReportFilter) return false;
+        } else if (dailySubTab === 'ACTIVE') {
           if (!(t.task_type === 'DAILY' && (t.status !== 'COMPLETED' || t.completion_pending_review === true))) return false;
           const todayDate = new Date();
           const today = formatDateToYYYYMMDD(todayDate);
@@ -3058,7 +3072,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
       if (orderA !== orderB) return orderA - orderB;
       return (a.start_date || '').localeCompare(b.start_date || '');
     });
-  }, [tasks, taskTab, dailySubTab, cabinSubTab, cabinStatusSubTab, cabinDate, coveredByRoster, currentWeekMonday, tableFilterVessel, tableFilterCargoHold, tableFilterDate, tableFilterTimeSlot, tableFilterStatus]);
+  }, [tasks, taskTab, dailySubTab, activeReportFilter, todayForUserStatus, cabinSubTab, cabinStatusSubTab, cabinDate, coveredByRoster, currentWeekMonday, tableFilterVessel, tableFilterCargoHold, tableFilterDate, tableFilterTimeSlot, tableFilterStatus]);
 
   const toggleTaskSelection = useCallback((id: string, checked: boolean) => {
     setSelectedTaskIds((prev) => checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id));
@@ -3399,6 +3413,32 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             ))}
           </div>
         </div>
+
+        {isAdmin && pendingReviewTasks.length > 0 && (
+          <button type="button" onClick={() => setIsPendingReviewOpen(true)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 text-left text-xs font-bold text-amber-900">
+            <span>확인 대기 {pendingReviewTasks.length}건 <span className="font-normal">· 지난 날짜 포함</span></span>
+            <span className="shrink-0">보기</span>
+          </button>
+        )}
+        {isPendingReviewOpen && (
+          <TopLayer>
+            <PendingReviewDialog tasks={pendingReviewTasks} onClose={() => setIsPendingReviewOpen(false)} onConfirm={async (list, onProgress) => {
+              const result = await finalizeTasks(list, onProgress);
+              if (result.count >= pendingReviewTasks.length) setIsPendingReviewOpen(false);
+              showCustomAlert(result.failed.length ? '일부 처리 실패' : '확인 처리 완료', finalizeMessage(result));
+            }} />
+          </TopLayer>
+        )}
+        {isAdmin && taskTab === 'DAILY' && dailySubTab === 'ACTIVE' && (
+          <div role="group" aria-label="오늘 업무 현황" className="grid grid-cols-3 gap-1.5">
+            {([['DONE', '완료', 'text-emerald-700'], ['BLOCKED', '진행 안 됨', 'text-rose-700'], ['NONE', '응답 없음', 'text-[#243B5A]']] as const).map(([key, label, tone]) => (
+              <button key={key} type="button" aria-pressed={reportFilter === key} onClick={() => { setReportFilter(reportFilter === key ? 'ALL' : key); setSelectedTaskIds([]); }}
+                className={`min-h-12 rounded-xl border bg-white px-2 text-center text-2xs font-semibold text-[#64748B] ${reportFilter === key ? 'border-[#243B5A] ring-2 ring-[#243B5A]' : 'border-[#E2E5E9]'}`}>
+                <span className={`mr-1 text-base font-extrabold ${tone}`}>{todayReport[key]}</span>오늘 {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {taskTab === 'VEHICLE' ? (
           null
@@ -3753,7 +3793,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
             </div>
             {filteredTasks.length === 0 ? (
               <div className="rounded-xl border bg-white py-10 text-center text-xs text-[#64748B]">
-                {dailySubTab === 'ACTIVE' ? '등록된 진행중/대기 일일 업무가 없습니다.' : dailySubTab === 'OTHER' ? '등록된 야간업무진행가 없습니다.' : '완료 이력이 없습니다.'}
+                {activeReportFilter !== 'ALL' ? '해당하는 오늘 업무가 없습니다.' : dailySubTab === 'ACTIVE' ? '등록된 진행중/대기 일일 업무가 없습니다.' : dailySubTab === 'OTHER' ? '등록된 야간업무진행가 없습니다.' : '완료 이력이 없습니다.'}
               </div>
             ) : filteredTasks.map((t) => (
               <div key={`mobile-${t.id}`} className={`rounded-xl border bg-white p-2.5 shadow-2xs transition-colors ${selectedTaskIds.includes(t.id) ? 'border-[#243B5A] ring-2 ring-[#243B5A]/15' : 'border-[#E2E5E9] hover:border-[#243B5A]'}`} onClick={() => handleOpenTaskDetail(t)}>
@@ -3904,7 +3944,7 @@ export default function WorkManagement({ currentUser }: { currentUser?: { id: st
                 {filteredTasks.length === 0 ? (
                   <tr>
                     <td colSpan={isAdmin ? (dailySubTab === 'OTHER' ? 7 : 8) : (dailySubTab === 'OTHER' ? 6 : 7)} className="text-center py-12 text-[#64748B]">
-                      {dailySubTab === 'ACTIVE' ? '등록된 진행중/대기 일일 업무가 없습니다.' : dailySubTab === 'OTHER' ? '등록된 야간업무진행가 없습니다.' : '완료 이력이 없습니다.'}
+                      {activeReportFilter !== 'ALL' ? '해당하는 오늘 업무가 없습니다.' : dailySubTab === 'ACTIVE' ? '등록된 진행중/대기 일일 업무가 없습니다.' : dailySubTab === 'OTHER' ? '등록된 야간업무진행가 없습니다.' : '완료 이력이 없습니다.'}
                     </td>
                   </tr>
                 ) : (
