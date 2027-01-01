@@ -30,6 +30,7 @@ import { DialogCard, TopNotice, TopLayer } from '@/components/TopLayer';
 import ExcelJS from 'exceljs';
 import ConsumableUsageReport from './ConsumableUsageReport';
 import CalendarDatePicker from './CalendarDatePicker';
+import ChipPick from '@/components/ChipPick';
 import { addUsageSheets, type UsageReport } from '@/lib/consumableUsage';
 
 // 이력 한 줄의 상태 판단 (기존 버튼 노출 조건과 동일)
@@ -346,6 +347,7 @@ export default function MaterialManagement({
   const [selectedVbtSubCategory, setSelectedVbtSubCategory] = useState<VbtSubCategory>('1L');
 
   const [isSubCatModalOpen, setIsSubCatModalOpen] = useState<boolean>(false);
+  const [kindOpenedFromCategory, setKindOpenedFromCategory] = useState(false);
   const [newSubCatInput, setNewSubCatInput] = useState<string>('');
   const [editingSubCatIndex, setEditingSubCatIndex] = useState<number | null>(null);
   const [editSubCatInputValue, setEditSubCatInputValue] = useState<string>('');
@@ -803,6 +805,12 @@ export default function MaterialManagement({
   const [itemSerialNo, setItemSerialNo] = useState('');
   const [itemCategory, setItemCategory] = useState('압력계');
   const [itemNameCategory, setItemNameCategory] = useState('');
+  // '+ 새로'로 적는 중인 이름. null이면 목록에서 고르는 중입니다.
+  const [newCategoryName, setNewCategoryName] = useState<string | null>(null);
+  const [newKindName, setNewKindName] = useState<string | null>(null);
+  const [newCabinSheetName, setNewCabinSheetName] = useState<string | null>(null);
+  const [savingInventory, setSavingInventory] = useState(false);
+  const savingInventoryRef = useRef(false);
   const [itemVbtType, setItemVbtType] = useState('');
   const [itemCalDate, setItemCalDate] = useState('');
   const [itemNextCalDate, setItemNextCalDate] = useState('');
@@ -938,7 +946,8 @@ export default function MaterialManagement({
     setItemNextCalDate(`${nextDate.getFullYear()}-${String(nextDate.getMonth() + 1).padStart(2, '0')}-${String(nextDate.getDate()).padStart(2, '0')}`);
   };
 
-  const handleOpenInventoryCreate = () => {
+  // category: 카테고리(또는 CABIN Sheet) 안에서 등록을 누르면 그 값이 미리 선택됩니다.
+  const handleOpenInventoryCreate = (category = '') => {
     if (!isAdmin) return showCenterToast('관리자만 자재를 등록할 수 있습니다.');
     setEditingItem(null);
     setItemType(inventoryTab);
@@ -951,10 +960,15 @@ export default function MaterialManagement({
     setItemCalDate('');
     setItemNextCalDate('');
     setItemNeedsCalibration(false);
-    setItemCategory(inventoryTab === '고정' ? selectedFixedSubCategory : inventoryTab === '소모성' ? selectedConsumableCategory : '일반');
-    setItemNameCategory(selectedItemSubCategory === '전체 보기' ? '' : selectedItemSubCategory);
-    
-    setCabinSheetName(selectedCabinSheet || 'C#1');
+    // '전체 보기'와 '교정 대상'은 모아 보는 화면일 뿐 실제 카테고리가 아닙니다.
+    const isRealCategory = category !== '교정' && getCurrentSubCategories().includes(category);
+    setItemCategory(isRealCategory ? category : '');
+    setItemNameCategory(isRealCategory && selectedItemSubCategory !== '전체 보기' ? selectedItemSubCategory : '');
+    setItemQuantity(1);
+    setItemMinQty(0);
+    resetNewNames();
+
+    setCabinSheetName(inventoryTab === 'CABIN' ? category : '');
     setCabinLocationSection('');
     setCabinMakerModel('');
     setCabinSerialNo('');
@@ -965,9 +979,16 @@ export default function MaterialManagement({
     setShowInventorySheet(true);
   };
 
+  const resetNewNames = () => { setNewCategoryName(null); setNewKindName(null); setNewCabinSheetName(null); };
+
+  const kindOfMaterial = (type: string, category: string, name: string) => String(itemSubCategoryRows.find(row =>
+    row.inventory_type === type && row.parent_category === category && String(row.material_name || '').trim() === name.trim() && row.is_active !== false
+  )?.name || '');
+
   const handleOpenInventoryEdit = (item: any) => {
     if (!isAdmin) return showCenterToast('관리자만 자재 정보를 수정할 수 있습니다.');
     setEditingItem(item);
+    resetNewNames();
     setItemType(item.type as MainTab);
 
     if (item.type === 'CABIN') {
@@ -984,8 +1005,7 @@ export default function MaterialManagement({
       setItemName(item.name);
       setItemSerialNo(item.serial_number || '');
       setItemCategory(item.category);
-      const linkedNameCategory = itemSubCategoryRows.find(row => row.inventory_type === item.type && row.parent_category === item.category && row.material_name === item.name && row.is_active !== false);
-      setItemNameCategory(linkedNameCategory?.name || '');
+      setItemNameCategory(kindOfMaterial(item.type, item.category, String(item.name || '')));
       setItemVbtType(item.vbt_type || '');
       const { calDate, nextCalDate } = parseCalDates(item.sub_equipment);
       setItemCalDate(calDate);
@@ -1006,16 +1026,78 @@ export default function MaterialManagement({
     if (cabinDirtyRef.current) { cabinDirtyRef.current = false; void fetchCabinInventory(); }
   };
 
+  // 자재명에 걸린 종류 연결을 정리합니다. 종류의 마지막 연결이면 종류 이름은 남겨 둡니다.
+  const unlinkMaterial = async (type: string, category: string, name: string, keepKind = '') => {
+    const inCategory = itemSubCategoryRows.filter(row => row.inventory_type === type && row.parent_category === category);
+    const targets = inCategory.filter(row => String(row.material_name || '').trim() === name.trim() && row.name !== keepKind);
+    for (const row of targets) {
+      const isLast = !inCategory.some(other => other.name === row.name && other.id !== row.id);
+      const table = supabase.from('inventory_item_subcategories');
+      const { error } = isLast ? await table.update({ material_name: '' }).eq('id', row.id) : await table.delete().eq('id', row.id);
+      if (error) throw error;
+    }
+    return targets.length > 0;
+  };
+
+  // 자재를 저장한 뒤 종류 연결을 맞춥니다. 이름·카테고리·종류를 바꾸면 옛 연결도 함께 정리합니다.
+  const syncMaterialKind = async (type: string, category: string, name: string, kind: string, before: any | null) => {
+    let changed = false;
+    const inCategory = itemSubCategoryRows.filter(row => row.inventory_type === type && row.parent_category === category);
+    const sameKind = inCategory.filter(row => row.name === kind);
+
+    if (before) {
+      const oldName = String(before.name || '').trim();
+      const oldCategory = String(before.category || '');
+      const moved = oldName !== name || oldCategory !== category;
+      const oldKind = kindOfMaterial(type, oldCategory, oldName);
+      const othersUseOldName = inventoryList.some(item => item.id !== before.id && item.type === type && item.category === oldCategory && String(item.name || '').trim() === oldName);
+      // 이름만 바꾼 경우에는 연결 행의 이름만 고쳐 순서와 종류를 그대로 둡니다.
+      const renameRow = oldName !== name && oldCategory === category && kind && !othersUseOldName
+        ? sameKind.find(row => String(row.material_name || '').trim() === oldName) : undefined;
+      if (renameRow && !sameKind.some(row => String(row.material_name || '').trim() === name)) {
+        const { error } = await supabase.from('inventory_item_subcategories').update({ material_name: name }).eq('id', renameRow.id);
+        if (error) throw error;
+        return true;
+      }
+      if (moved ? !othersUseOldName : oldKind !== kind) changed = await unlinkMaterial(type, oldCategory, oldName, moved ? '' : kind);
+    }
+
+    if (kind && !sameKind.some(row => String(row.material_name || '').trim() === name && row.is_active !== false)) {
+      const orderOf = (rows: any[]) => rows.reduce((max, row) => Math.max(max, Number(row.sort_order || 0)), -1);
+      const { error } = await supabase.from('inventory_item_subcategories').insert([{
+        inventory_type: type, parent_category: category, name: kind, material_name: name,
+        sort_order: sameKind.length ? orderOf(sameKind) : orderOf(inCategory) + 1, is_active: true,
+      }]);
+      if (error) throw error;
+      changed = true;
+    }
+    return changed;
+  };
+
   const handleSubmitInventory = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isAdmin) return showCenterToast('관리자 권한이 필요합니다.');
+    if (savingInventoryRef.current) return;
+    savingInventoryRef.current = true;
+    setSavingInventory(true);
+    try {
+      await saveInventory(e);
+    } finally {
+      savingInventoryRef.current = false;
+      setSavingInventory(false);
+    }
+  };
+
+  const saveInventory = async (e: React.FormEvent) => {
     const submitter = (e.nativeEvent as any)?.submitter as HTMLButtonElement | undefined;
     const keepOpen = submitter?.dataset?.keep === '1' && !editingItem;
 
     try {
       if (itemType === 'CABIN') {
+        const sheetName = cleanSheetName(newCabinSheetName ?? cabinSheetName);
+        if (!sheetName) return showCenterToast('Sheet를 선택하거나 새로 적어주세요.');
         const cabinPayload = {
-          sheet_name: cabinSheetName.trim(),
+          sheet_name: sheetName,
           location_or_section: cabinLocationSection.trim(),
           no: itemCode.trim(),
           item: itemName.trim(),
@@ -1034,13 +1116,38 @@ export default function MaterialManagement({
           if (error) throw error;
           showCenterToast('신규 CABIN 자재가 등록되었습니다.');
         }
+        if (!customCabinSheets.includes(sheetName)) setCustomCabinSheets(prev => [...prev, sheetName]);
+        setCabinSheetName(sheetName);
+        setNewCabinSheetName(null);
         if (keepOpen) cabinDirtyRef.current = true; else { cabinDirtyRef.current = false; await fetchCabinInventory(); }
       } else {
         const subEquipValue = itemType === '고정' && itemNeedsCalibration && itemCalDate.trim()
           ? (itemNextCalDate.trim() ? `${itemCalDate.trim()} | ${itemNextCalDate.trim()}` : itemCalDate.trim())
           : null;
         if (itemType === '고정' && itemNeedsCalibration && !itemCalDate.trim()) {
+          setShowMoreFields(true);
           return showCenterToast('교정관리가 필요한 자재는 교정일자를 입력해주세요.');
+        }
+
+        const materialName = itemName.trim();
+        const category = (newCategoryName ?? itemCategory).trim();
+        const kind = (newKindName ?? itemNameCategory).trim();
+        if (!materialName) return showCenterToast('자재명을 입력해주세요.');
+        if (!category) return showCenterToast('카테고리를 선택하거나 새로 적어주세요.');
+        if ((newCategoryName !== null && ['전체 보기', '교정', '교정 대상'].includes(category)) || kind === '전체 보기') {
+          return showCenterToast('기본 항목 이름은 새로 만들 수 없습니다.');
+        }
+
+        const categoryList = itemType === '고정' ? fixedSubCategories : consumableSubCategories;
+        if (newCategoryName !== null) {
+          if (!categoryList.includes(category)) {
+            const { error } = await supabase.from('inventory_subcategories').insert([{ inventory_type: itemType, name: category, sort_order: categoryList.length }]);
+            // 23505: 다른 관리자가 먼저 만든 경우 그대로 사용합니다.
+            if (error && error.code !== '23505') throw error;
+            (itemType === '고정' ? setFixedSubCategories : setConsumableSubCategories)(prev => prev.includes(category) ? prev : [...prev, category]);
+          }
+          setItemCategory(category);
+          setNewCategoryName(null);
         }
 
         const payload = {
@@ -1048,14 +1155,14 @@ export default function MaterialManagement({
           // 연결된 자재명 카테고리가 있으면 해당 이름을 code로 사용합니다.
           // 임의 번호는 생성하지 않으며, 기존 자재 수정 시에는 기존 code를 보존합니다.
           code: String(
-            itemNameCategory.trim() ||
+            kind ||
             editingItem?.code ||
             itemCode.trim() ||
-            itemName.trim()
+            materialName
           ),
-          name: itemName.trim(),
+          name: materialName,
           serial_number: itemSerialNo.trim() || null,
-          category: itemCategory,
+          category,
           vbt_type: itemType === '고정' ? (itemVbtType || null) : null,
           sub_equipment: itemType === '고정' ? subEquipValue : null,
           quantity: itemQuantity,
@@ -1076,14 +1183,13 @@ export default function MaterialManagement({
           showCenterToast('신규 자재가 등록되었습니다.');
         }
         if (keepOpen) inventoryDirtyRef.current = true; else { inventoryDirtyRef.current = false; await fetchInventory(); }
-        if (itemNameCategory.trim() && itemName.trim()) {
-          const alreadyLinked = itemSubCategoryRows.some(row => row.inventory_type === itemType && row.parent_category === itemCategory && row.name === itemNameCategory && String(row.material_name || '').trim() === itemName.trim() && row.is_active !== false);
-          if (!alreadyLinked) {
-            const nextSortOrder = itemSubCategoryRows.filter(row => row.inventory_type === itemType && row.parent_category === itemCategory && row.name === itemNameCategory).reduce((max, row) => Math.max(max, Number(row.sort_order || 0)), 0);
-            const { error: linkError } = await supabase.from('inventory_item_subcategories').insert([{ inventory_type: itemType, parent_category: itemCategory, name: itemNameCategory, material_name: itemName.trim(), sort_order: nextSortOrder, is_active: true }]);
-            if (linkError) throw linkError;
-            await refreshItemSubCategoryRows();
-          }
+        setItemNameCategory(kind);
+        setNewKindName(null);
+        try {
+          if (await syncMaterialKind(itemType, category, materialName, kind, editingItem)) await refreshItemSubCategoryRows();
+        } catch (linkError: any) {
+          // 자재는 이미 저장됐으므로 다시 저장해 중복 등록되지 않게 구분해서 알립니다.
+          showCenterToast('자재는 저장됐지만 종류 연결에 실패했습니다: ' + (linkError?.message || '알 수 없는 오류'));
         }
       }
 
@@ -1119,6 +1225,8 @@ export default function MaterialManagement({
           await fetchCabinInventory();
         } else {
           await fetchInventory();
+          const stillUsed = inventoryList.some(other => other.id !== item.id && other.type === item.type && other.category === item.category && String(other.name || '').trim() === String(item.name || '').trim());
+          if (!stillUsed && await unlinkMaterial(item.type, item.category, String(item.name || ''))) await refreshItemSubCategoryRows();
         }
       } catch (err: any) {
         showCenterToast('삭제 실패: ' + err.message);
@@ -3111,8 +3219,8 @@ if (cat !== 'VBT') return false;
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
           <div className="bg-white rounded-xl border border-[#E2E5E9] max-w-lg w-full p-5 shadow-2xl space-y-4 text-[#1F2937] max-h-[85vh] overflow-y-auto">
             <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold">{inventoryTab === 'CABIN' ? '자재명 추가 / 수정 / 삭제' : '자재 종류 추가 / 수정 / 삭제'}</h3>
-              <button onClick={() => { setIsItemSubCatModalOpen(false); setEditingItemSubCatId(null); }}><X className="h-4 w-4" /></button>
+              <h3 className="text-sm font-bold">{inventoryTab === 'CABIN' ? '자재명 추가 / 수정 / 삭제' : `${getCurrentItemSubCategoryContext().parentCategory} 종류 관리`}</h3>
+              <button aria-label="닫기" onClick={() => { setIsItemSubCatModalOpen(false); setEditingItemSubCatId(null); if (kindOpenedFromCategory) { setKindOpenedFromCategory(false); setIsSubCatModalOpen(true); } }}><X className="h-4 w-4" /></button>
             </div>
             <p className="text-2xs text-[#64748B]">{inventoryTab === 'CABIN' ? 'CABIN 자재명 탭을 추가하거나 이름 및 연결 자재를 수정할 수 있습니다. 삭제해도 실제 CABIN 자재 데이터는 삭제되지 않습니다.' : '실제 자재명은 변경하지 않고, 선택한 자재들을 하나의 종류로 묶어 보여줍니다.'}</p>
 
@@ -3193,7 +3301,7 @@ if (cat !== 'VBT') return false;
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
           <div className="bg-white rounded-xl border border-[#E2E5E9] max-w-sm w-full p-5 shadow-2xl space-y-4 text-[#1F2937]">
             <div className="flex justify-between items-center">
-              <h3 className="text-sm font-bold">[{inventoryTab}] 서브 카테고리 추가 / 수정 / 삭제</h3>
+              <h3 className="text-sm font-bold">{inventoryTab === '고정' ? '기자재' : inventoryTab} 분류 관리</h3>
               <button onClick={() => setIsSubCatModalOpen(false)}><X className="h-4 w-4" /></button>
             </div>
             <div className="space-y-2">
@@ -3245,6 +3353,20 @@ if (cat !== 'VBT') return false;
                     )}
 
                     <div className="flex items-center space-x-1 shrink-0 ml-1">
+                      {cat !== '교정' && cat !== 'VBT' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentSelectedCategory(cat);
+                            setIsSubCatModalOpen(false);
+                            setKindOpenedFromCategory(true);
+                            void handleOpenItemSubCategorySettings();
+                          }}
+                          className="px-1.5 py-0.5 bg-[#EEF4FB] border border-[#BFD3EA] text-[#243B5A] font-semibold rounded text-2xs"
+                        >
+                          종류
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => moveCurrentSubCategory(index, -1)}
@@ -3278,6 +3400,13 @@ if (cat !== 'VBT') return false;
                               if (inventoryTab === '고정' || inventoryTab === '소모성') {
                                 const { error: renameItemsError } = await supabase.from('inventory').update({ category: newName }).eq('type', inventoryTab).eq('category', cat);
                                 if (renameItemsError) throw renameItemsError;
+                                // 종류 연결도 새 카테고리 이름을 따라갑니다.
+                                if (itemSubCategoryRows.some(row => row.inventory_type === inventoryTab && row.parent_category === cat)) {
+                                  const { error: renameKindsError } = await supabase.from('inventory_item_subcategories').update({ parent_category: newName }).eq('inventory_type', inventoryTab).eq('parent_category', cat);
+                                  if (renameKindsError) throw renameKindsError;
+                                  await refreshItemSubCategoryRows();
+                                }
+                                void fetchInventory();
                                 await persistSubCategories(inventoryTab, list);
                               }
                               setCurrentSubCategories(list);
@@ -3448,7 +3577,7 @@ if (cat !== 'VBT') return false;
           {isAdmin && (
             <button type="button" onClick={() => inventoryTab === 'CABIN' ? setIsCabinSheetModalOpen(true) : setIsSubCatModalOpen(true)}
               className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[#E2E5E9] bg-white text-xs font-semibold text-[#64748B]">
-              <Settings className="h-4 w-4" /> 분류 추가 · 수정 · 삭제
+              <Settings className="h-4 w-4" /> 분류 관리 (이름 · 순서 · 삭제)
             </button>
           )}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
@@ -3488,7 +3617,7 @@ if (cat !== 'VBT') return false;
 
         {isAdmin && (
           <button
-            onClick={handleOpenInventoryCreate}
+            onClick={() => handleOpenInventoryCreate()}
             className="w-full sm:w-auto flex items-center justify-center space-x-1 bg-[#243B5A] hover:bg-[#1d3049] text-white px-3 py-2 sm:py-1.5 rounded-lg transition font-medium text-xs shadow-2xs shrink-0"
           >
             <Plus className="h-4 w-4 shrink-0" />
@@ -3510,6 +3639,12 @@ if (cat !== 'VBT') return false;
               onClick={() => { setCabinCalibrationOnly(!cabinCalibrationOnly); setSelectedItemSubCategory('전체 보기'); }}
               className={`ml-auto min-h-11 shrink-0 rounded-xl border px-3 text-xs font-semibold ${cabinCalibrationOnly ? 'border-amber-600 bg-amber-600 text-white' : 'border-amber-200 bg-amber-50 text-amber-800'}`}>
               교정 대상만
+            </button>
+          )}
+          {isAdmin && (
+            <button type="button" onClick={() => handleOpenInventoryCreate(inventoryTab === 'CABIN' ? selectedCabinSheet : currentActiveSubCatName)}
+              className={`${inventoryTab === 'CABIN' ? '' : 'ml-auto '}flex min-h-11 shrink-0 items-center gap-1 rounded-xl bg-[#243B5A] px-3.5 text-xs font-bold text-white`}>
+              <Plus className="h-4 w-4" /> 등록
             </button>
           )}
         </div>
@@ -4291,9 +4426,22 @@ if (cat !== 'VBT') return false;
 
       {/* 자재 등록 / 수정 Sheet 모달 */}
       {showInventorySheet && (() => {
-        const sheetCategories = itemType === '고정' ? fixedSubCategories : consumableSubCategories;
-        const nameCategoryOptions = Array.from(new Set(itemSubCategoryRows.filter(row => row.inventory_type === itemType && row.parent_category === itemCategory && row.is_active !== false).map(row => String(row.name || '').trim()).filter(Boolean)));
-        const needsTypeField = itemType === '고정' && (itemCategory === 'VBT' || itemCategory === '압력계');
+        // '교정'은 교정일자로 모아 보는 화면이라 새 자재의 카테고리로는 고르지 않습니다.
+        const sheetCategories = (itemType === '고정' ? fixedSubCategories : consumableSubCategories).filter(name => name !== '교정' || itemCategory === '교정');
+        const nameCategoryOptions = newCategoryName !== null ? [] : Array.from(new Set(itemSubCategoryRows.filter(row => row.inventory_type === itemType && row.parent_category === itemCategory && row.is_active !== false).map(row => String(row.name || '').trim()).filter(Boolean)));
+        const needsTypeField = itemType === '고정' && newCategoryName === null && (itemCategory === 'VBT' || itemCategory === '압력계');
+        // 종류를 실제로 나눠 쓰는 카테고리에서만 펼쳐 보입니다. ('무전기 > 무전기'처럼 이름이 같은 하나뿐이면 숨김)
+        const usesKinds = nameCategoryOptions.some(name => name !== itemCategory) || Boolean(itemNameCategory) || newKindName !== null;
+        const canUseKinds = (newCategoryName !== null || Boolean(itemCategory)) && itemCategory !== 'VBT';
+        const plain = (value: unknown) => String(value || '').toLowerCase().replace(/\s/g, '');
+        const typedName = plain(itemName);
+        const similarItems = editingItem || itemType === 'CABIN' || typedName.length < 2 ? [] : inventoryList
+          .filter(item => item.type === itemType && (plain(item.name).includes(typedName) || (plain(item.name).length >= 2 && typedName.includes(plain(item.name)))))
+          .filter((item, index, list) => list.findIndex(other => plain(other.name) === plain(item.name) && other.category === item.category) === index)
+          .sort((a, b) => Number(plain(b.name) === typedName) - Number(plain(a.name) === typedName))
+          .slice(0, 3);
+        const hasSameName = similarItems.some(item => plain(item.name) === typedName);
+        const sameNameCount = editingItem && editingItem.type !== 'CABIN' ? inventoryList.filter(item => item.type === itemType && item.category === editingItem.category && item.name === editingItem.name).length : 0;
         return (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-xs sm:p-4" onClick={closeInventorySheet}>
           <div className="flex max-h-[92vh] w-full max-w-md flex-col rounded-t-2xl sm:rounded-xl border border-[#E2E5E9] bg-white text-[#1F2937] shadow-2xl" onClick={event => event.stopPropagation()}>
@@ -4316,8 +4464,11 @@ if (cat !== 'VBT') return false;
                           setItemType(t);
                           if (t === '고정' || t === '소모성') {
                             const list = t === '고정' ? fixedSubCategories : consumableSubCategories;
-                            if (!list.includes(itemCategory)) setItemCategory(list[0] || '기타');
+                            if (!list.includes(itemCategory)) setItemCategory('');
                             setItemNameCategory('');
+                            resetNewNames();
+                          } else if (customCabinSheets.length === 0) {
+                            void fetchCabinInventory(); // Sheet 목록은 CABIN을 처음 고를 때만 불러옵니다.
                           }
                         }}
                         className={`rounded-lg border py-2.5 text-xs font-bold ${itemType === t ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-[#F5F6F8] text-[#64748B]'} disabled:opacity-50`}
@@ -4331,15 +4482,10 @@ if (cat !== 'VBT') return false;
               {itemType === 'CABIN' ? (
                 <>
                   <div>
-                    <label className="block text-[#64748B] font-semibold mb-1">Sheet 이름 / 카테고리</label>
-                    <input 
-                      type="text" 
-                      required 
-                      value={cabinSheetName} 
-                      onChange={e => setCabinSheetName(e.target.value)} 
-                      placeholder="예: C#1" 
-                      className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" 
-                    />
+                    <label className="block text-[#64748B] font-semibold mb-1">Sheet <span className="text-red-500">*</span></label>
+                    {loadingCabin && customCabinSheets.length === 0 && <p className="mb-1 text-2xs text-[#64748B]">Sheet 목록을 불러오는 중...</p>}
+                    <ChipPick name="Sheet" options={customCabinSheets} value={cabinSheetName} onChange={setCabinSheetName}
+                      newValue={newCabinSheetName} onNewChange={setNewCabinSheetName} newPlaceholder="예: #C10" />
                   </div>
                   <div>
                     <label className="block text-[#64748B] font-semibold mb-1">NO / 식별코드</label>
@@ -4361,6 +4507,12 @@ if (cat !== 'VBT') return false;
                       className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" 
                     />
                   </div>
+                  <div className="rounded-lg border border-[#E2E5E9]">
+                    <button type="button" aria-expanded={showMoreFields} onClick={() => setShowMoreFields(prev => !prev)} className="flex min-h-11 w-full items-center justify-between px-3 py-2.5 font-semibold text-[#475569]">
+                      <span>추가 입력 <span className="font-normal text-[#94A3B8]">· 모델 · 시리얼 · 성적서 · 교정 · 위치</span></span>
+                      {showMoreFields ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                    </button>
+                    {showMoreFields && (<div className="space-y-3 border-t border-[#E2E5E9] px-3 py-3">
                   <div>
                     <label className="block text-[#64748B] font-semibold mb-1">제조사 및 모델명</label>
                     <input 
@@ -4401,44 +4553,60 @@ if (cat !== 'VBT') return false;
                       className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" 
                     />
                   </div>
+                    </div>)}
+                  </div>
                 </>
               ) : (
                 <>
                   <div>
-                    <label className="mb-1 block font-semibold text-[#64748B]">품목명 / 자재명 <span className="text-red-500">*</span></label>
-                    <input type="text" required value={itemName} onChange={e => setItemName(e.target.value)} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
+                    <label className="mb-1 block font-semibold text-[#64748B]">자재명 <span className="text-red-500">*</span></label>
+                    <input type="text" required aria-label="자재명" value={itemName} onChange={e => setItemName(e.target.value)} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
+                    {similarItems.length > 0 && (
+                      <div className="mt-2 space-y-1.5 rounded-lg bg-[#F5F6F8] p-2">
+                        <p className="text-2xs text-[#64748B]">비슷한 자재를 누르면 카테고리·종류·단위·위치를 그대로 가져옵니다.</p>
+                        {similarItems.map(item => (
+                          <button key={item.id} type="button" onClick={() => {
+                            resetNewNames();
+                            setItemCategory(item.category || '');
+                            setItemNameCategory(kindOfMaterial(itemType, item.category || '', String(item.name || '')));
+                            setItemUnit(item.unit || '');
+                            setItemLocation(item.location || '');
+                            setItemVbtType(item.vbt_type || '');
+                            setItemMinQty(Number(item.min_quantity || 0));
+                          }} className="flex min-h-10 w-full items-center justify-between gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 text-left">
+                            <span className="min-w-0 truncate font-semibold">{item.name} <span className="font-normal text-[#64748B]">· {item.category}</span></span>
+                            <span className="shrink-0 text-2xs font-bold text-[#2563EB]">가져오기</span>
+                          </button>
+                        ))}
+                        {hasSameName && itemType === '소모성' && <p className="text-2xs font-semibold text-amber-800">같은 이름이 이미 있습니다. 수량만 늘리려면 등록하지 말고 목록에서 입고를 쓰세요.</p>}
+                      </div>
+                    )}
                   </div>
 
                   <div>
-                    <div className="mb-1 flex items-center justify-between gap-2">
-                      <label className="block font-semibold text-[#64748B]">카테고리</label>
-                      {isAdmin && <button type="button" onClick={() => setIsSubCatModalOpen(true)} className="text-2xs font-semibold text-[#243B5A] underline">추가 · 수정 · 삭제</button>}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {sheetCategories.map(cat => (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => { setItemCategory(cat); setItemNameCategory(''); }}
-                          className={`rounded-full border px-3 py-1.5 text-2xs font-semibold ${itemCategory === cat ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}
-                        >
-                          {cat === '교정' ? '교정 대상' : cat}
-                        </button>
-                      ))}
-                    </div>
+                    <label className="mb-1 block font-semibold text-[#64748B]">카테고리 <span className="text-red-500">*</span></label>
+                    <ChipPick name="카테고리" options={sheetCategories} value={itemCategory}
+                      onChange={value => { if (value !== itemCategory) { setItemCategory(value); setItemNameCategory(''); setNewKindName(null); } }}
+                      newValue={newCategoryName}
+                      onNewChange={value => { if ((value === null) !== (newCategoryName === null)) { setItemNameCategory(''); setNewKindName(null); } setNewCategoryName(value); }}
+                      newPlaceholder="새 카테고리 이름" labelOf={value => value === '교정' ? '교정 대상' : value} />
                   </div>
+
+                  {canUseKinds && (usesKinds ? (
+                    <div>
+                      <label className="mb-1 block font-semibold text-[#64748B]">종류 <span className="font-normal text-[#94A3B8]">(안 골라도 등록됩니다)</span></label>
+                      <ChipPick name="종류" options={nameCategoryOptions} value={itemNameCategory} onChange={setItemNameCategory}
+                        newValue={newKindName} onNewChange={setNewKindName} newPlaceholder="새 종류 이름 (예: 스패너)" noneLabel="선택 안 함" />
+                      {sameNameCount > 1 && <p className="mt-1 text-2xs text-[#64748B]">종류를 바꾸면 이름이 같은 자재 {sameNameCount}건에 함께 적용됩니다.</p>}
+                    </div>
+                  ) : (
+                    <button type="button" onClick={() => setNewKindName('')} className="min-h-10 text-2xs font-semibold text-[#64748B] underline">이 카테고리를 종류별로 나누기 (선택)</button>
+                  ))}
 
                   {needsTypeField && (
                     <div>
                       <label className="mb-1 block font-semibold text-[#64748B]">{itemCategory === '압력계' ? '구분' : 'VBT 타입'}</label>
                       <input type="text" placeholder={itemCategory === '압력계' ? '예: VBT, MINI 등' : '예: 1L, 2S 등'} value={itemVbtType} onChange={e => setItemVbtType(e.target.value)} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
-                    </div>
-                  )}
-
-                  {itemType === '고정' && (
-                    <div>
-                      <label className="mb-1 block font-semibold text-[#64748B]">시리얼 번호 (S/N)</label>
-                      <input type="text" value={itemSerialNo} onChange={e => setItemSerialNo(e.target.value)} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
                     </div>
                   )}
 
@@ -4461,8 +4629,8 @@ if (cat !== 'VBT') return false;
                   )}
 
                   <div className="rounded-lg border border-[#E2E5E9]">
-                    <button type="button" onClick={() => setShowMoreFields(prev => !prev)} className="flex w-full items-center justify-between px-3 py-2.5 font-semibold text-[#475569]">
-                      <span>추가 옵션 <span className="font-normal text-[#94A3B8]">· 위치{itemType === '고정' ? ' · 교정' : ''} · 자재명 연결{itemType === '소모성' ? ' · 시리얼' : ''}</span></span>
+                    <button type="button" aria-expanded={showMoreFields} onClick={() => setShowMoreFields(prev => !prev)} className="flex min-h-11 w-full items-center justify-between px-3 py-2.5 font-semibold text-[#475569]">
+                      <span>추가 입력 <span className="font-normal text-[#94A3B8]">· 위치 · 시리얼{itemType === '고정' ? ' · 교정' : ''}</span></span>
                       {showMoreFields ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                     </button>
                     {showMoreFields && (
@@ -4502,24 +4670,9 @@ if (cat !== 'VBT') return false;
                           </div>
                         )}
 
-                        {itemType === '소모성' && (
-                          <div>
-                            <label className="mb-1 block font-semibold text-[#64748B]">시리얼 번호 (S/N)</label>
-                            <input type="text" value={itemSerialNo} onChange={e => setItemSerialNo(e.target.value)} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
-                          </div>
-                        )}
-
                         <div>
-                          <div className="mb-1 flex items-center justify-between gap-2">
-                            <label className="block font-semibold text-[#64748B]">자재명 카테고리 <span className="font-normal text-[#94A3B8]">(선택)</span></label>
-                            {isAdmin && <button type="button" onClick={() => { void handleOpenItemSubCategorySettings(); }} className="text-2xs font-semibold text-[#243B5A] underline">추가 · 수정 · 삭제</button>}
-                          </div>
-                          <div className="flex flex-wrap gap-1.5">
-                            <button type="button" onClick={() => setItemNameCategory('')} className={`rounded-full border px-3 py-1.5 text-2xs font-semibold ${itemNameCategory === '' ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>연결 안 함</button>
-                            {nameCategoryOptions.map(name => (
-                              <button key={name} type="button" onClick={() => setItemNameCategory(name)} className={`rounded-full border px-3 py-1.5 text-2xs font-semibold ${itemNameCategory === name ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#E2E5E9] bg-white text-[#475569]'}`}>{name}</button>
-                            ))}
-                          </div>
+                          <label className="mb-1 block font-semibold text-[#64748B]">시리얼 번호 (S/N)</label>
+                          <input type="text" value={itemSerialNo} onChange={e => setItemSerialNo(e.target.value)} className="w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]" />
                         </div>
                       </div>
                     )}
@@ -4551,9 +4704,9 @@ if (cat !== 'VBT') return false;
                   <button type="button" onClick={() => handleDeleteInventory(editingItem)} className="rounded-lg bg-red-100 px-3 py-2.5 text-xs font-semibold text-red-600 transition hover:bg-red-200">삭제</button>
                 )}
                 {!editingItem && (
-                  <button type="submit" data-keep="1" className="flex-1 rounded-lg border border-[#243B5A] py-2.5 text-xs font-bold text-[#243B5A]">저장 후 계속 추가</button>
+                  <button type="submit" data-keep="1" disabled={savingInventory} className="flex-1 disabled:opacity-50 rounded-lg border border-[#243B5A] py-2.5 text-xs font-bold text-[#243B5A]">저장 후 계속 추가</button>
                 )}
-                <button type="submit" className="flex-1 rounded-lg bg-[#243B5A] py-2.5 text-xs font-bold text-white transition hover:bg-[#1d3049]">저장</button>
+                <button type="submit" disabled={savingInventory} className="flex-1 rounded-lg bg-[#243B5A] py-2.5 text-xs font-bold text-white transition hover:bg-[#1d3049] disabled:opacity-50">{savingInventory ? '저장 중...' : '저장'}</button>
               </div>
             </form>
           </div>
