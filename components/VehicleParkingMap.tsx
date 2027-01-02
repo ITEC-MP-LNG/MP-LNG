@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import { CarFront, Truck } from 'lucide-react';
 
-export type VehicleKind = 'truck' | 'staria1' | 'staria2' | 'car';
+type VehicleKind = 'truck' | 'staria1' | 'staria2' | 'car';
 
 export type MapPin = {
   id: string;
@@ -15,9 +15,9 @@ export type MapPin = {
 
 export type MapPoint = { x: number; y: number };
 
-export const MAP_IMAGE_SRC = '/HDHS yard.webp';
+const MAP_IMAGE_SRC = '/HDHS yard.webp';
 
-export function vehicleKind(vehicleNumber: string): VehicleKind {
+function vehicleKind(vehicleNumber: string): VehicleKind {
   if (/포터|화물|트럭|truck/i.test(vehicleNumber)) return 'truck';
   if (/스타리아\s*2/i.test(vehicleNumber)) return 'staria2';
   if (/스타리아\s*1/i.test(vehicleNumber)) return 'staria1';
@@ -38,7 +38,7 @@ function Badge({ vehicleNumber, muted, active }: { vehicleNumber: string; muted?
     <span className={`relative flex h-9 w-9 items-center justify-center rounded-full border-2 border-white text-white shadow-lg ${KIND_COLOR[kind]} ${muted ? 'opacity-50' : ''} ${active ? 'ring-4 ring-emerald-400/70' : ''}`}>
       <Icon className="h-5 w-5" />
       {(kind === 'staria1' || kind === 'staria2') && (
-        <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-slate-900 text-[9px] font-black">
+        <span className="absolute -right-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-slate-900 text-2xs font-black">
           {kind === 'staria2' ? '2' : '1'}
         </span>
       )}
@@ -90,7 +90,7 @@ export default function VehicleParkingMap({ pins = [], draft, draftVehicleNumber
       {pins.map((pin) => (
         <div key={pin.id} className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-1/2" style={{ left: `${pin.x * 100}%`, top: `${pin.y * 100}%` }} title={pin.vehicleNumber}>
           <Badge vehicleNumber={pin.vehicleNumber} muted={pin.muted} />
-          <span className="absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap rounded bg-white/90 px-1 text-[9px] font-bold text-slate-800">
+          <span className="absolute left-1/2 top-full mt-0.5 -translate-x-1/2 whitespace-nowrap rounded bg-white/90 px-1 text-2xs font-bold text-slate-800">
             {pin.vehicleNumber.slice(-4)}
           </span>
         </div>

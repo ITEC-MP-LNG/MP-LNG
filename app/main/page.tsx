@@ -1,5 +1,6 @@
 'use client';
 
+import { calculateCareerDetails } from '@/lib/career';
 import PushNotificationButton from '@/components/PushNotificationButton';
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -14,6 +15,7 @@ import {
   Users,
   Layers,
   Calendar,
+  CalendarDays,
   Briefcase,
   Anchor,
   Bell,
@@ -28,6 +30,9 @@ import {
 import { supabase } from '@/lib/supabase';
 import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { nextLogoutTime } from '@/lib/sessionTime';
+import { callScheduleApi, clearMyScheduleCache, SCHEDULE_ENABLED, SCHEDULE_MENU_ENABLED, isOffCode, loadMyMonth, saveMyMonth, todayKey, todayStatusOf, type Leave, type MyMonth } from '@/lib/workSchedule';
+import MySchedule from '@/components/schedule/MySchedule';
+import { SHIP_MONITOR_ENABLED } from '@/lib/shipMonitor';
 import {
   AppUser,
   InventoryItem,
@@ -51,33 +56,6 @@ import { PROCEDURE_AI_ADMIN_ONLY } from '@/lib/procedureAccess';
 import { DialogCard, TopNotice, TopLayer } from '@/components/TopLayer';
 import { useAppDialog } from '@/components/AppDialog';
 
-function calculateCareerDetails(startDateStr?: string) {
-  if (!startDateStr) return null;
-
-  const start = new Date(startDateStr);
-  const now = new Date();
-
-  if (isNaN(start.getTime())) return null;
-
-  let years = now.getFullYear() - start.getFullYear();
-
-  const isBeforeAnniversary =
-    now.getMonth() < start.getMonth() ||
-    (now.getMonth() === start.getMonth() && now.getDate() < start.getDate());
-
-  if (isBeforeAnniversary && years > 0) {
-    years -= 1;
-  }
-
-  const lastAnniversary = new Date(start);
-  lastAnniversary.setFullYear(start.getFullYear() + years);
-  const remainingDays = Math.floor(
-    (now.getTime() - lastAnniversary.getTime()) / (1000 * 60 * 60 * 24)
-  );
-
-  return `${years}년 ${remainingDays}일`;
-}
-
 interface ExtendedAppUser extends AppUser {
   join_date?: string;
   career_start_date?: string;
@@ -86,6 +64,7 @@ interface ExtendedAppUser extends AppUser {
 
 // 서버의 로그인 쿠키까지 지워야 완전히 로그아웃됩니다. (네트워크 오류여도 화면은 로그아웃)
 const clearServerSession = async () => {
+  clearMyScheduleCache();
   try {
     await fetch('/api/auth/logout', { method: 'POST', keepalive: true });
   } catch {
@@ -116,7 +95,6 @@ export default function MainPage() {
   const [educations, setEducations] = useState<Education[]>([]);
   const [eduRecords, setEduRecords] = useState<EducationRecord[]>([]);
   const [loadingEdu, setLoadingEdu] = useState(false);
-  const [educationRefreshVersion, setEducationRefreshVersion] = useState(0);
 
   const hasLoadedInventoryRef = useRef(false);
   const hasLoadedEducationRef = useRef(false);
@@ -130,6 +108,15 @@ export default function MainPage() {
 };
   const [showExitModal, setShowExitModal] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [myScheduleOpen, setMyScheduleOpen] = useState(false);
+  const [shipMonitorOn, setShipMonitorOn] = useState(false);
+  // 근무표: 로그인 한 번에 한 번만 받아 휴대폰에 저장하고, 오늘 근무중/휴무는 저장된 내용으로 판정합니다.
+  const [mySchedule, setMySchedule] = useState<MyMonth | null>(null);
+  const applyMySchedule = useCallback((data: MyMonth) => {
+    setMySchedule((prev) => (prev && prev.month === todayKey().slice(0, 7) && data.month !== prev.month ? { ...prev, manager: data.manager } : data));
+    const status = todayStatusOf(data);
+    if (status) setCurrentUser((prev) => (prev && prev.work_status !== status ? { ...prev, work_status: status } : prev));
+  }, []);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [procedureAiOpen, setProcedureAiOpen] = useState(false);
   const [pushSettingsOpen, setPushSettingsOpen] = useState(false);
@@ -865,6 +852,22 @@ if (!targetUser) {
     window.history.pushState(null, '', window.location.href);
   };
 
+  const myScheduleUserId = String(currentUser?.id || '');
+  useEffect(() => {
+    if (!SCHEDULE_ENABLED || !myScheduleUserId) return;
+    loadMyMonth(myScheduleUserId).then(applyMySchedule).catch((error) => console.warn('근무표 조회 실패:', error?.message || error));
+  }, [myScheduleUserId, applyMySchedule]);
+
+  // 압력 모니터링 메뉴는 관리자와, 근무표에서 지금 배에 근무 중인 사람에게만 보입니다. 메뉴를 열 때만 확인합니다.
+  const toggleAccountMenu = () => {
+    setAccountMenuOpen(!accountMenuOpen);
+    if (!SHIP_MONITOR_ENABLED || accountMenuOpen || isAdmin) return;
+    fetch('/api/ship-monitor?menu', { credentials: 'include', cache: 'no-store' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((result) => setShipMonitorOn(result?.show === true))
+      .catch(() => setShipMonitorOn(false));
+  };
+
   const handleOwnWorkStatusChange = async (status: '근무중' | '휴무') => {
     if (!currentUser) return;
 
@@ -875,7 +878,18 @@ if (!targetUser) {
     }
 
     try {
-      await callHrUsersApi({ action: 'update', id: String(currentUser.id), changes: { work_status: status } });
+      if (mySchedule && todayStatusOf(mySchedule)) {
+        // 오늘 근무표가 있으면 근무표 기록에 저장합니다. 근무표와 같은 상태로 돌아가면 따로 정한 내용을 지웁니다.
+        const date = todayKey();
+        const base = mySchedule.off.includes(date) ? '휴무' : mySchedule.row?.days[String(Number(date.slice(8)))] || '';
+        const sameAsSchedule = !!base && isOffCode(base) === (status === '휴무');
+        const { leave } = await callScheduleApi<{ leave: Leave | null }>('leave', { date, kind: sameAsSchedule ? null : status === '휴무' ? '휴무' : '근무' });
+        const next = { ...mySchedule, leaves: [...mySchedule.leaves.filter((item) => item.date !== date), ...(leave ? [leave] : [])] };
+        setMySchedule(next);
+        saveMyMonth(String(currentUser.id), next);
+      } else {
+        await callHrUsersApi({ action: 'update', id: String(currentUser.id), changes: { work_status: status } });
+      }
 
       setCurrentUser((prev) => {
         if (!prev) return prev;
@@ -945,14 +959,14 @@ const bottomMenuItems = isAdmin
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/55 backdrop-blur-md" />
         <div className="relative max-w-full mx-auto px-2 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
-            <div className="bg-[#243B5A] p-2 rounded-lg text-white shadow-xs">
+            <div className="hidden sm:block bg-[#243B5A] p-2 rounded-lg text-white shadow-xs">
               <Layers className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div>
               <h1 className="text-sm sm:text-base font-bold text-[#1F2937] tracking-tight leading-none break-keep">
                 통합현장<wbr />관리 <span className="hidden sm:inline text-[#243B5A]">SYSTEM</span>
               </h1>
-              <span className="text-[10px] text-[#64748B] hidden sm:inline-block">Enterprise Field Management</span>
+              <span className="text-2xs text-[#64748B] hidden sm:inline-block">Enterprise Field Management</span>
             </div>
           </div>
 
@@ -1027,28 +1041,38 @@ const bottomMenuItems = isAdmin
               aria-label="절차서 AI"
             >
               <Sparkles className="h-4 w-4 shrink-0" />
-              <span className="text-[11px] font-bold leading-none">AI</span>
+              <span className="text-2xs font-bold leading-none">AI</span>
             </button>
             )}
 <TopNotice message={toastMessage} tone="auto" />
+            {myScheduleOpen && <MySchedule userId={String(currentUser.id)} onClose={() => setMyScheduleOpen(false)} onLoaded={applyMySchedule} />}
             <div className="relative shrink-0">
-              <button type="button" onClick={() => setAccountMenuOpen((open) => !open)} aria-expanded={accountMenuOpen} aria-haspopup="menu" className="flex items-center space-x-1.5 sm:space-x-2 bg-[#F5F6F8] px-2 sm:px-3 py-1.5 rounded-lg border border-[#E2E5E9] max-w-[170px] sm:max-w-none hover:bg-[#E9EDF2] transition">
+              <button type="button" onClick={toggleAccountMenu} aria-expanded={accountMenuOpen} aria-haspopup="menu" className="flex items-center space-x-1.5 sm:space-x-2 bg-[#F5F6F8] px-2 sm:px-3 py-1.5 rounded-lg border border-[#E2E5E9] max-w-[170px] sm:max-w-none hover:bg-[#E9EDF2] transition">
                 <ShieldCheck className="hidden sm:block h-4 w-4 text-[#243B5A] shrink-0" />
                 <span className="text-xs font-semibold text-[#1F2937] truncate">{currentUser.name}</span>
-                <span className={`text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded-full font-bold shrink-0 ${currentUser.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{currentUser.work_status === '휴무' ? '휴무' : '근무중'}</span>
-                <ChevronDown className={`h-3.5 w-3.5 text-[#64748B] transition-transform ${accountMenuOpen ? 'rotate-180' : ''}`} />
+                <span className={`text-2xs sm:text-2xs px-1.5 sm:px-2 py-0.5 rounded-full font-bold shrink-0 ${currentUser.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{currentUser.work_status === '휴무' ? '휴무' : '근무중'}</span>
+                <ChevronDown className={`hidden min-[400px]:block h-3.5 w-3.5 shrink-0 text-[#64748B] transition-transform ${accountMenuOpen ? 'rotate-180' : ''}`} />
               </button>
               {accountMenuOpen && <>
                 <button type="button" aria-label="계정 메뉴 닫기" className="fixed inset-0 z-[80] cursor-default" onClick={() => setAccountMenuOpen(false)} />
                 <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-[90] w-52 rounded-xl border border-[#E2E5E9] bg-white p-1.5 shadow-[0_12px_32px_rgba(15,23,42,0.18)]">
-                  <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-[#64748B]">내 근무 상태 변경</div>
+                  <div className="px-3 pt-2 pb-1 text-2xs font-bold text-[#64748B]">내 근무 상태 변경</div>
                   <div className="grid grid-cols-2 gap-1 px-1 pb-2">
-                    <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('근무중')} className={`min-h-10 rounded-lg border px-2 py-2 text-[11px] font-bold ${currentUser.work_status !== '휴무' ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 근무중</button>
-                    <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('휴무')} className={`min-h-10 rounded-lg border px-2 py-2 text-[11px] font-bold ${currentUser.work_status === '휴무' ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 휴무</button>
+                    <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('근무중')} className={`min-h-10 rounded-lg border px-2 py-2 text-2xs font-bold ${currentUser.work_status !== '휴무' ? 'border-emerald-300 bg-emerald-50 text-emerald-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 근무중</button>
+                    <button type="button" role="menuitem" onClick={() => handleOwnWorkStatusChange('휴무')} className={`min-h-10 rounded-lg border px-2 py-2 text-2xs font-bold ${currentUser.work_status === '휴무' ? 'border-blue-300 bg-blue-50 text-blue-700' : 'border-[#E2E5E9] bg-white text-[#64748B]'}`}>● 휴무</button>
+                  </div>
+                  <div className="border-t border-[#E2E5E9] pt-1">
+                    {SCHEDULE_MENU_ENABLED && <button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setMyScheduleOpen(true); }} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><CalendarDays className="h-4 w-4 text-[#243B5A]" /> 근무표 보기</button>}
+                    {SHIP_MONITOR_ENABLED && (isAdmin || shipMonitorOn) && <button type="button" role="menuitem" onClick={() => router.push('/ship-monitor')} className="w-full min-h-11 flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]"><Ship className="h-4 w-4 text-[#243B5A]" /> 압력 모니터링</button>}
                   </div>
                   <div className="border-t border-[#E2E5E9] px-1 py-2">
   <PushNotificationButton />
 </div>
+{isAdmin && (
+  <button type="button" role="menuitem" onClick={() => router.push('/admin/login-stats')} className="w-full flex items-center gap-2 rounded-lg px-3 py-2.5 text-left text-xs font-semibold text-[#1F2937] hover:bg-[#F5F6F8]">
+    <ShieldCheck className="h-4 w-4 text-[#243B5A]" /> 로그인 현황
+  </button>
+)}
 {isAdmin && (
   <button
     type="button"
@@ -1086,7 +1110,7 @@ const bottomMenuItems = isAdmin
       <div className="flex-1 max-w-full w-full mx-auto flex">
         <aside className="hidden md:block relative isolate w-48 border-r border-white/70 p-2 space-y-1 shrink-0">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-white/45 backdrop-blur-md" />
-          <div className="px-3 py-2 text-[10px] font-bold text-[#64748B] uppercase tracking-wider">
+          <div className="px-3 py-2 text-2xs font-bold text-[#64748B] uppercase tracking-wider">
             통합 현장관리 Navigation
           </div>
           {desktopMenuItems.map((item) => {
@@ -1105,7 +1129,7 @@ const bottomMenuItems = isAdmin
                 <Icon className={`h-4 w-4 ${isActive ? 'text-white' : 'text-[#64748B]'}`} />
                 <span className="flex items-center gap-1.5">
                   <span>{item.label}</span>
-                  {navNewFlags[item.id] && <span className="text-[9px] font-black text-red-600 leading-none">N</span>}
+                  {navNewFlags[item.id] && <span className="text-2xs font-black text-red-600 leading-none">N</span>}
                 </span>
               </button>
             );
@@ -1212,7 +1236,6 @@ const bottomMenuItems = isAdmin
 
           {mainTab === 'EDUCATION' && (
             <EducationManagement
-              key={`education-${educationRefreshVersion}`}
               isAdmin={isAdmin}
               educations={educations}
               eduRecords={eduRecords}
@@ -1226,6 +1249,7 @@ const bottomMenuItems = isAdmin
           {mainTab === 'HR' && (
             <HRManagement 
               isAdmin={isAdmin} 
+              isScheduleManager={!!mySchedule?.manager}
               currentUserRole={currentUser.role}
               currentUser={currentUser}
               initialAction={hrLaunchAction}
@@ -1257,10 +1281,10 @@ const bottomMenuItems = isAdmin
               }`}
             >
               <Icon className={`h-5 w-5 mb-1 shrink-0 ${isActive ? 'text-[#243B5A]' : 'text-[#64748B]'}`} />
-              <span className="text-[10px] sm:text-[11px] leading-tight tracking-tight truncate w-full text-center">
+              <span className="text-2xs sm:text-2xs leading-tight tracking-tight truncate w-full text-center">
                 <span className="flex items-center justify-center gap-1">
                   <span>{item.label}</span>
-                  {navNewFlags[item.id] && <span className="text-[8px] font-black text-red-600 leading-none">N</span>}
+                  {navNewFlags[item.id] && <span className="text-2xs font-black text-red-600 leading-none">N</span>}
                 </span>
               </span>
             </button>
@@ -1276,9 +1300,9 @@ const bottomMenuItems = isAdmin
             }`}
           >
             <Menu className="h-5 w-5 mb-1 shrink-0" />
-            <span className="flex items-center gap-1 text-[10px] sm:text-[11px] leading-tight">
+            <span className="flex items-center gap-1 text-2xs sm:text-2xs leading-tight">
               더보기
-              {adminMoreItems.some(item => navNewFlags[item.id]) && <span className="text-[8px] font-black text-red-600">N</span>}
+              {adminMoreItems.some(item => navNewFlags[item.id]) && <span className="text-2xs font-black text-red-600">N</span>}
             </span>
           </button>
         )}
@@ -1301,7 +1325,7 @@ const bottomMenuItems = isAdmin
                 >
                   <Icon className="h-5 w-5 shrink-0" />
                   <span>{item.label}</span>
-                  {navNewFlags[item.id] && <span className="text-[9px] font-black text-red-600">N</span>}
+                  {navNewFlags[item.id] && <span className="text-2xs font-black text-red-600">N</span>}
                 </button>
               );
             })}
@@ -1333,7 +1357,7 @@ const bottomMenuItems = isAdmin
         <TopLayer><div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/40 p-4">
           <div role="dialog" aria-modal="true" aria-label="중요 공지 알림" className="relative flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[#E2E5E9] bg-white text-[#1F2937] shadow-xl">
             <div className="flex shrink-0 items-center justify-between border-b border-[#E2E5E9] p-4 sm:p-5">
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#243B5A] px-2 py-1 text-[10px] font-bold text-white">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#243B5A] px-2 py-1 text-2xs font-bold text-white">
                 <Bell className="h-3 w-3" />
                 중요 공지 알림
               </span>
@@ -1343,7 +1367,7 @@ const bottomMenuItems = isAdmin
             </div>
             <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
               <h2 className="text-sm font-bold sm:text-base">{String(loginNotice.title ?? '')}</h2>
-              <div className="flex items-center gap-3 border-b border-[#E2E5E9] pb-2 text-[10px] text-[#64748B]">
+              <div className="flex items-center gap-3 border-b border-[#E2E5E9] pb-2 text-2xs text-[#64748B]">
                 <span>작성자: {String(loginNotice.author_name ?? '')}</span>
                 <span>{String(loginNotice.created_at ?? '').slice(0, 10)}</span>
               </div>

@@ -6,7 +6,7 @@
 //  - 필요한 테이블: remark_transfers, task_trash (SQL 파일 참고)
 // ─────────────────────────────────────────────────────────────
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppDialog } from '@/components/AppDialog';
 import { AppSelect } from '@/components/AppSelect';
 import { supabase } from '@/lib/supabase';
@@ -17,7 +17,7 @@ export const DEFAULT_TASK_TITLES = ['정기 점검', '압력 점검', '가스 �
 export const DEFAULT_CABIN_TITLES = ['Cabin 정기 점검', 'Cabin 근무'];
 export const DEFAULT_CARGO_HOLDS = ['DF', 'TK1', 'TK2', 'TK3', 'TK4', 'C/D1', 'C/D2', 'C/D3', 'C/D4', 'C/D5'];
 
-export const TRANSFER_EXPIRE_DAYS = 30; // 전달 후 이 기간 안에 쓰이지 않으면 자동 정리
+const TRANSFER_EXPIRE_DAYS = 30; // 전달 후 이 기간 안에 쓰이지 않으면 자동 정리
 export const TRASH_KEEP_DAYS = 14;      // 삭제한 업무를 휴지통에 보관하는 기간
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -28,7 +28,7 @@ export type TransferDraft = { enabled: boolean; titles: string[]; holds: string[
 export const EMPTY_TRANSFER_DRAFT: TransferDraft = { enabled: false, titles: [], holds: [], taskIds: [] };
 export const hasTransferTarget = (draft: TransferDraft) => draft.enabled && (draft.taskIds.length > 0 || draft.titles.length > 0);
 
-export const UPCOMING_DAYS = 14; // 예정 업무로 보여주는 기간
+const UPCOMING_DAYS = 14; // 예정 업무로 보여주는 기간
 export type UpcomingTask = { id: string; title: string; category: string | null; cargo_hold: string | null; start_date: string };
 
 export type RemarkTransfer = {
@@ -105,7 +105,7 @@ async function fetchUpcomingTasks(): Promise<UpcomingTask[]> {
 const taskLabel = (task: UpcomingTask, withShip: boolean) =>
   [`${Number(task.start_date.slice(5, 7))}/${Number(task.start_date.slice(8, 10))}`, withShip ? task.category : '', task.cargo_hold, task.title].filter(Boolean).join(' ');
 
-export const buildTransferTargets = (draft: TransferDraft) => {
+const buildTransferTargets = (draft: TransferDraft) => {
   if (!draft.enabled || draft.titles.length === 0) return [] as { title: string; hold: string | null }[];
   const holds: (string | null)[] = draft.holds.length > 0 ? draft.holds : [null];
   return draft.titles.flatMap(title => holds.map(hold => ({ title, hold })));
@@ -256,7 +256,7 @@ export function RemarkTransferPicker({
   const targets = useMemo(() => buildTransferTargets({ enabled, titles, holds, taskIds: [] }), [enabled, titles, holds]);
 
   const chipClass = (active: boolean) =>
-    `rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+    `rounded-full border px-2.5 py-1 text-2xs font-semibold transition-colors ${
       active ? 'border-[#243B5A] bg-[#243B5A] text-white' : 'border-[#D7DEE8] bg-white text-[#475569] hover:bg-[#F5F6F8]'
     }`;
 
@@ -274,13 +274,13 @@ export function RemarkTransferPicker({
 
       {enabled && (
         <div className="space-y-2">
-          {loading && <p className="text-[11px] text-[#64748B]">예정 업무를 찾는 중...</p>}
+          {loading && <p className="text-2xs text-[#64748B]">예정 업무를 찾는 중...</p>}
 
           {!loading && <div>
-            <p className="mb-1 text-[11px] font-semibold text-[#1F2937]">이미 등록된 예정 업무 <span className="font-normal text-[#64748B]">(고르면 그 업무 내용에 바로 들어갑니다)</span></p>
+            <p className="mb-1 text-2xs font-semibold text-[#1F2937]">이미 등록된 예정 업무 <span className="font-normal text-[#64748B]">(고르면 그 업무 내용에 바로 들어갑니다)</span></p>
             {upcomingError
-              ? <p className="rounded-lg bg-rose-50 px-2.5 py-2 text-[11px] text-rose-700">예정 업무를 불러오지 못했습니다. 아래에서 업무명을 골라 두면 나중에 연결할 수 있습니다.</p>
-              : sameShip.length === 0 && !showAllShips && <p className="rounded-lg bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-900">{source?.category ? `${source.category} ` : '같은 구분의 '}예정 업무가 아직 없습니다. 아래에서 업무명을 골라 두면 그 업무를 등록하거나 수정할 때 알려줍니다.</p>}
+              ? <p className="rounded-lg bg-rose-50 px-2.5 py-2 text-2xs text-rose-700">예정 업무를 불러오지 못했습니다. 아래에서 업무명을 골라 두면 나중에 연결할 수 있습니다.</p>
+              : sameShip.length === 0 && !showAllShips && <p className="rounded-lg bg-amber-50 px-2.5 py-2 text-2xs leading-relaxed text-amber-900">{source?.category ? `${source.category} ` : '같은 구분의 '}예정 업무가 아직 없습니다. 아래에서 업무명을 골라 두면 그 업무를 등록하거나 수정할 때 알려줍니다.</p>}
             <div className="mt-1 flex flex-col gap-1.5">
               {visibleTasks.map(task => (
                 <button key={task.id} type="button" aria-pressed={taskIds.includes(task.id)} onClick={() => toggle(taskIds, setTaskIds, task.id)}
@@ -289,14 +289,14 @@ export function RemarkTransferPicker({
                 </button>
               ))}
             </div>
-            {shipCount > 0 && <button type="button" onClick={() => setShowAllShips(!showAllShips)} className="mt-1 min-h-9 text-[11px] font-semibold text-[#243B5A] underline">{showAllShips ? '같은 호선만 보기' : `다른 호선·구분 업무도 보기 (${shipCount}건)`}</button>}
+            {shipCount > 0 && <button type="button" onClick={() => setShowAllShips(!showAllShips)} className="mt-1 min-h-9 text-2xs font-semibold text-[#243B5A] underline">{showAllShips ? '같은 호선만 보기' : `다른 호선·구분 업무도 보기 (${shipCount}건)`}</button>}
           </div>}
 
-          {!loading && !showChips && <button type="button" onClick={() => setShowChips(true)} className="min-h-9 text-[11px] font-semibold text-[#243B5A] underline">찾는 업무가 없나요? (아직 등록되지 않은 업무로 전달)</button>}
+          {!loading && !showChips && <button type="button" onClick={() => setShowChips(true)} className="min-h-9 text-2xs font-semibold text-[#243B5A] underline">찾는 업무가 없나요? (아직 등록되지 않은 업무로 전달)</button>}
 
           {showChips && <>
           <div>
-            <p className="mb-1 text-[11px] font-semibold text-[#1F2937]">아직 등록되지 않은 업무 <span className="font-normal text-[#64748B]">(업무명을 골라 두면 등록·수정할 때 알려줍니다)</span></p>
+            <p className="mb-1 text-2xs font-semibold text-[#1F2937]">아직 등록되지 않은 업무 <span className="font-normal text-[#64748B]">(업무명을 골라 두면 등록·수정할 때 알려줍니다)</span></p>
             <div className="flex flex-wrap gap-1.5">
               {titleOptions.map(option => (
                 <button key={`t-${option}`} type="button" onClick={() => toggle(titles, setTitles, option)} className={chipClass(titles.includes(option))}>
@@ -307,7 +307,7 @@ export function RemarkTransferPicker({
           </div>
 
           <div>
-            <p className="mb-1 text-[11px] font-semibold text-[#1F2937]">화물창 <span className="font-normal text-[#64748B]">(선택 · 고르지 않으면 모든 화물창)</span></p>
+            <p className="mb-1 text-2xs font-semibold text-[#1F2937]">화물창 <span className="font-normal text-[#64748B]">(선택 · 고르지 않으면 모든 화물창)</span></p>
             <div className="flex flex-wrap gap-1.5">
               {holdOptions.map(option => (
                 <button key={`h-${option}`} type="button" onClick={() => toggle(holds, setHolds, option)} className={chipClass(holds.includes(option))}>
@@ -318,12 +318,12 @@ export function RemarkTransferPicker({
           </div>
           </>}
 
-          <p className="rounded-lg bg-white px-2.5 py-2 text-[11px] text-[#475569] border border-[#E2E5E9]">
+          <p className="rounded-lg bg-white px-2.5 py-2 text-2xs text-[#475569] border border-[#E2E5E9]">
             {pickedTasks.length > 0 && <span className="block">바로 전달: <span className="font-bold text-[#243B5A]">{pickedTasks.map(t => taskLabel(t, true)).join(', ')}</span></span>}
             {targets.length > 0 && <span className="block">등록되면 안내: <span className="font-bold text-[#243B5A]">{targets.map(t => [t.hold, t.title].filter(Boolean).join(' ')).join(', ')}</span></span>}
             {pickedTasks.length === 0 && targets.length === 0 && '업무를 고르지 않으면 전달되지 않고 비고에만 남습니다.'}
           </p>
-          {showChips && <p className="text-[10px] text-[#94A3B8]">칩 추가·수정·삭제는 관리자만 업무 등록 화면에서 할 수 있습니다.</p>}
+          {showChips && <p className="text-2xs text-[#94A3B8]">칩 추가·수정·삭제는 관리자만 업무 등록 화면에서 할 수 있습니다.</p>}
         </div>
       )}
     </div>
@@ -346,13 +346,13 @@ export function TransferIncludeDialog({
       <div role="dialog" aria-modal="true" aria-label="전달된 비고" className="w-full max-w-md max-h-[88dvh] space-y-3 overflow-y-auto rounded-2xl border border-[#E2E5E9] bg-white p-4 shadow-2xl">
         <div className="border-b border-[#E2E5E9] pb-2">
           <h3 className="text-sm font-bold text-[#243B5A]">📌 전달된 비고가 있습니다 ({items.length}건)</h3>
-          <p className="mt-1 text-[11px] text-[#64748B]">업무 내용에 포함하시겠습니까?</p>
+          <p className="mt-1 text-2xs text-[#64748B]">업무 내용에 포함하시겠습니까?</p>
         </div>
 
         <div className="space-y-2">
           {items.map(item => (
             <div key={item.id} className="rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] p-2.5">
-              <p className="mb-1 text-[10px] font-bold text-[#64748B]">
+              <p className="mb-1 text-2xs font-bold text-[#64748B]">
                 {shortDate(item.created_at)} · {item.author_name || '작성자 미상'}
                 {(item.source_cargo_hold || item.source_title) ? ` · ${[item.source_cargo_hold, item.source_title].filter(Boolean).join(' ')}` : ''}
               </p>
@@ -363,7 +363,7 @@ export function TransferIncludeDialog({
 
         <label className="flex cursor-pointer items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <input type="checkbox" checked={deleteAfter} onChange={event => setDeleteAfter(event.target.checked)} className="mt-0.5 h-4 w-4 accent-[#243B5A]" />
-          <span>포함한 전달 내용은 업무를 저장한 뒤 삭제합니다.<br /><span className="text-[10px] text-amber-800">체크를 풀면 다음 업무에서도 계속 표시됩니다.</span></span>
+          <span>포함한 전달 내용은 업무를 저장한 뒤 삭제합니다.<br /><span className="text-2xs text-amber-800">체크를 풀면 다음 업무에서도 계속 표시됩니다.</span></span>
         </label>
 
         <div className="flex gap-2 pt-1">
@@ -434,7 +434,7 @@ export function TransferPendingModal({ onClose, onForwarded }: { onClose: () => 
         <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-2">
           <div>
             <h3 className="text-sm font-bold text-[#243B5A]">전달 대기 비고</h3>
-            <p className="text-[10px] text-[#64748B]">받을 업무를 아직 찾지 못한 비고입니다. {TRANSFER_EXPIRE_DAYS}일이 지나면 자동으로 정리됩니다.</p>
+            <p className="text-2xs text-[#64748B]">받을 업무를 아직 찾지 못한 비고입니다. {TRANSFER_EXPIRE_DAYS}일이 지나면 자동으로 정리됩니다.</p>
           </div>
           <button type="button" onClick={onClose} className="h-10 w-10 rounded-lg text-lg text-[#64748B] hover:bg-[#F5F6F8]" aria-label="닫기">×</button>
         </div>
@@ -448,9 +448,9 @@ export function TransferPendingModal({ onClose, onForwarded }: { onClose: () => 
           const order = [...upcoming].sort((a, b) => Number(norm(b.category) === norm(item.category)) - Number(norm(a.category) === norm(item.category)));
           return (
             <div key={key} className="space-y-2 rounded-xl border border-[#E2E5E9] p-3">
-              <p className="text-[11px] font-bold text-[#64748B]">{shortDate(item.created_at)} · {item.author_name || '작성자 미상'} · {[item.category, item.source_cargo_hold, item.source_title].filter(Boolean).join(' ')}</p>
+              <p className="text-2xs font-bold text-[#64748B]">{shortDate(item.created_at)} · {item.author_name || '작성자 미상'} · {[item.category, item.source_cargo_hold, item.source_title].filter(Boolean).join(' ')}</p>
               <p className="whitespace-pre-wrap break-words rounded-lg bg-[#F5F6F8] p-2.5 text-xs text-[#1F2937]">{item.content}</p>
-              <p className="text-[11px] text-[#64748B]">기다리는 업무: {list.map(row => [row.target_cargo_hold, row.target_title].filter(Boolean).join(' ')).join(', ')}</p>
+              <p className="text-2xs text-[#64748B]">기다리는 업무: {list.map(row => [row.target_cargo_hold, row.target_title].filter(Boolean).join(' ')).join(', ')}</p>
               <AppSelect ariaLabel="비고를 넣을 업무" placeholder={upcoming.length ? '넣을 예정 업무 선택' : '예정 업무가 없습니다'} disabled={busy || !upcoming.length} value={picked[key] || ''} onChange={value => setPicked(prev => ({ ...prev, [key]: value }))}
                 className="min-h-10 w-full rounded-lg border border-[#E2E5E9] bg-white px-3 text-xs" options={order.map(task => ({ value: task.id, label: taskLabel(task, true) }))} />
               <div className="flex gap-2">
@@ -542,7 +542,7 @@ export function TaskTrashModal({
         <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-2">
           <div>
             <h3 className="text-sm font-bold text-[#243B5A]">휴지통</h3>
-            <p className="text-[10px] text-[#64748B]">삭제한 업무는 {TRASH_KEEP_DAYS}일 동안 보관되며, 이후 자동으로 정리됩니다.</p>
+            <p className="text-2xs text-[#64748B]">삭제한 업무는 {TRASH_KEEP_DAYS}일 동안 보관되며, 이후 자동으로 정리됩니다.</p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-lg text-[#64748B] hover:bg-[#F5F6F8]" aria-label="닫기">×</button>
         </div>
@@ -558,13 +558,13 @@ export function TaskTrashModal({
             return (
               <div key={row.id} className="rounded-xl border border-[#E2E5E9] p-3">
                 <p className="break-words text-sm font-bold text-[#1F2937]">{row.task_title || '(제목 없음)'}</p>
-                <p className="mt-0.5 text-[11px] text-[#64748B]">
+                <p className="mt-0.5 text-2xs text-[#64748B]">
                   {[row.task_date, row.category, row.cargo_hold].filter(Boolean).join(' · ')}
                 </p>
-                <p className="mt-0.5 text-[10px] text-[#94A3B8]">
+                <p className="mt-0.5 text-2xs text-[#94A3B8]">
                   {shortDate(row.deleted_at)} 삭제{row.deleted_by_name ? ` · ${row.deleted_by_name}` : ''}
                 </p>
-                {remarks && <p className="mt-1.5 line-clamp-2 whitespace-pre-wrap rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-[11px] text-[#475569]">비고: {remarks}</p>}
+                {remarks && <p className="mt-1.5 line-clamp-2 whitespace-pre-wrap rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-2xs text-[#475569]">비고: {remarks}</p>}
                 <div className="mt-2 flex gap-2">
                   <button type="button" disabled={busyId === row.id} onClick={() => void restore(row)} className="h-9 flex-[2] rounded-lg bg-[#243B5A] text-xs font-bold text-white hover:bg-[#1B2F49] disabled:opacity-50">복원</button>
                   <button type="button" disabled={busyId === row.id} onClick={() => void purge(row)} className="h-9 flex-1 rounded-lg border border-red-200 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50">완전 삭제</button>

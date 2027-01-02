@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Anchor, Compass, X } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import ShipPickList from '@/components/ShipPickList';
 import { getTankLinkedCommissioningStatus, STATUS_LIST } from '@/components/ShipInfo';
 
 type EmployeeShip = {
@@ -25,7 +26,6 @@ export default function ShipLocationEmployee() {
   const [coords, setCoords] = useState<Record<string, ShipCoord>>({});
   const [selectedShipId, setSelectedShipId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchShips = useCallback(async () => {
     setLoading(true);
@@ -61,10 +61,6 @@ export default function ShipLocationEmployee() {
     void fetchShips();
   }, [fetchShips]);
 
-  useEffect(() => () => {
-    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
-  }, []);
-
   // ShipInfo와 동일한 판정: STATUS_LIST의 모든 공정이 완료된 호선은 배치도에서 제외합니다.
   const isCommissioningComplete = (ship: EmployeeShip) => {
     const processStatuses = getTankLinkedCommissioningStatus(ship.tank_status);
@@ -73,16 +69,6 @@ export default function ShipLocationEmployee() {
 
   const visibleShips = ships.filter((ship) => !isCommissioningComplete(ship));
   const selectedShip = visibleShips.find((ship) => ship.id === selectedShipId) ?? null;
-  const startLongPress = (shipId: string) => {
-    if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
-    longPressTimerRef.current = setTimeout(() => setSelectedShipId(shipId), 3000);
-  };
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
 
   return (
     <div className="space-y-1.5">
@@ -90,12 +76,12 @@ export default function ShipLocationEmployee() {
         <div className="rounded-lg bg-[#243B5A]/10 p-2 text-[#243B5A]"><Compass className="h-5 w-5" /></div>
         <div>
           <h2 className="text-sm font-bold text-[#1F2937]">Yard 호선 배치도</h2>
-          <p className="text-[11px] text-[#64748B]">호선을 더블클릭하거나 3초간 길게 누르면 호선 정보를 확인할 수 있습니다.</p>
+          <p className="text-2xs text-[#64748B]">지도의 호선이나 아래 목록을 누르면 호선 정보를 볼 수 있습니다.</p>
         </div>
       </div>
 
       <div className="relative w-full select-none overflow-hidden rounded-2xl border-2 border-[#243B5A]/20 bg-slate-900 shadow-xl" style={{ aspectRatio: '16 / 9' }}>
-        <img src="/HDHS yard.png" alt="조선소 호선 배치도" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-fill" />
+        <img src="/HDHS yard.webp" alt="조선소 호선 배치도" draggable={false} className="pointer-events-none absolute inset-0 h-full w-full object-fill" />
         {loading && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-900/30 text-sm font-semibold text-white">호선 배치도를 불러오는 중입니다.</div>}
         {!loading && visibleShips.length === 0 && <div className="absolute inset-0 z-20 flex items-center justify-center bg-slate-900/30 text-sm font-semibold text-white">표시할 호선 정보가 없습니다.</div>}
 
@@ -108,24 +94,22 @@ export default function ShipLocationEmployee() {
               role="button"
               tabIndex={0}
               aria-label={`${ship.ship_no} 호선 정보 보기`}
-              className={`absolute cursor-pointer transition-transform ${isSelected ? 'z-30' : 'z-10'}`}
+              className={`absolute cursor-pointer px-px py-3.5 transition-transform sm:p-0 ${isSelected ? 'z-30' : 'z-10'}`}
               style={{ left: `${coord.x * 100}%`, top: `${coord.y * 100}%`, transform: `translate(-50%, -50%) rotate(${ship.rotation || 0}deg)`, touchAction: 'pan-x pan-y' }}
-              onDoubleClick={(event) => { event.stopPropagation(); setSelectedShipId(ship.id); }}
-              onTouchStart={(event) => { event.stopPropagation(); startLongPress(ship.id); }}
-              onTouchEnd={cancelLongPress}
-              onTouchMove={cancelLongPress}
-              onTouchCancel={cancelLongPress}
+              onClick={(event) => { event.stopPropagation(); setSelectedShipId(ship.id); }}
               onContextMenu={(event) => event.preventDefault()}
               onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedShipId(ship.id); } }}
             >
-              <div className={`flex items-center justify-between border shadow-md backdrop-blur-xs ${isSelected ? 'border-white bg-orange-700 text-white ring-2 ring-white/80' : 'border-orange-400 bg-orange-600 text-white'}`} style={{ clipPath: 'polygon(0% 50%, 15% 0%, 90% 0%, 100% 15%, 100% 85%, 90% 100%, 15% 100%)', width: 'clamp(42px, 6.2cqw, 78px)', height: 'clamp(15px, 2.2cqw, 26px)', paddingLeft: 'clamp(6px, 0.9cqw, 11px)', paddingRight: 'clamp(4px, 0.5cqw, 8px)', borderRadius: '3px' }}>
+              <div className={`flex items-center justify-between border shadow-md backdrop-blur-xs ${isSelected ? 'border-white bg-orange-700 text-white ring-2 ring-white/80' : 'border-orange-400 bg-orange-600 text-white'}`} style={{ clipPath: 'polygon(0% 50%, 15% 0%, 90% 0%, 100% 15%, 100% 85%, 90% 100%, 15% 100%)', width: 'clamp(48px, 6.2cqw, 78px)', height: 'clamp(17px, 2.2cqw, 26px)', paddingLeft: 'clamp(6px, 0.9cqw, 11px)', paddingRight: 'clamp(4px, 0.5cqw, 8px)', borderRadius: '3px' }}>
                 <Anchor className="shrink-0 text-orange-200" style={{ width: 'clamp(8px, 1.1cqw, 13px)', height: 'clamp(8px, 1.1cqw, 13px)' }} />
-                <span className="truncate font-mono font-bold tracking-tight text-white" style={{ fontSize: 'clamp(7px, 0.95cqw, 11px)' }}>{ship.ship_no}</span>
+                <span className="truncate font-mono font-bold tracking-tight text-white" style={{ fontSize: 'clamp(9px, 0.95cqw, 11px)' }}>{ship.ship_no}</span>
               </div>
             </div>
           );
         })}
       </div>
+
+      <ShipPickList ships={visibleShips} selectedId={selectedShipId} onSelect={setSelectedShipId} />
 
       {selectedShip && (
         <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setSelectedShipId(null)}>

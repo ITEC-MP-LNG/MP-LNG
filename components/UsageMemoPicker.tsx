@@ -205,9 +205,9 @@ export default function UsageMemoPicker({
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between">
-        <span className="text-[11px] font-bold text-[#64748B]">사용처</span>
+        <span className="text-2xs font-bold text-[#64748B]">사용처</span>
         {isAdmin && (
-          <button type="button" onClick={() => setEditing(v => !v)} className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${editing ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
+          <button type="button" onClick={() => setEditing(v => !v)} className={`rounded-md px-2 py-0.5 text-2xs font-bold ${editing ? 'bg-[#243B5A] text-white' : 'text-[#2563EB] hover:underline'}`}>
             {editing ? '편집 완료' : '칩 편집'}
           </button>
         )}
@@ -215,7 +215,7 @@ export default function UsageMemoPicker({
 
       {!editing && recent.length > 0 && (
         <div className="space-y-1">
-          <span className="text-[10px] font-semibold text-[#94A3B8]">최근</span>
+          <span className="text-2xs font-semibold text-[#94A3B8]">최근</span>
           <div className="flex flex-wrap gap-1.5">
             {recent.map(text => (
               <button key={text} type="button" onClick={() => applyRecent(text)} className="rounded-full border border-dashed border-[#94A3B8] bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#475569] active:bg-[#E8EEF6]">{text}</button>
@@ -226,7 +226,7 @@ export default function UsageMemoPicker({
 
       {GROUPS.map(group => (
         <div key={group.kind} className="space-y-1">
-          <span className="text-[10px] font-semibold text-[#94A3B8]">{group.title}</span>
+          <span className="text-2xs font-semibold text-[#94A3B8]">{group.title}</span>
           <div className="flex flex-wrap gap-1.5">
             {lists[group.kind].map(label => editing ? (
               <span key={label} className="inline-flex items-center gap-1 rounded-full border border-[#E2E5E9] bg-white py-1 pl-3 pr-1.5 text-xs font-semibold text-[#475569]">
@@ -237,7 +237,7 @@ export default function UsageMemoPicker({
               <button key={label} type="button" onClick={() => pick(group.kind, label)} className={`${chipClass(selected[group.kind] === label)} ${sizeClass}`}>{label}</button>
             ))}
             {lists[group.kind].length === 0 && (
-              <span className="px-1 text-[11px] text-[#94A3B8]">{isAdmin ? '칩 편집에서 추가하세요.' : '아래 입력칸에 직접 적어주세요.'}</span>
+              <span className="px-1 text-2xs text-[#94A3B8]">{isAdmin ? '칩 편집에서 추가하세요.' : '아래 입력칸에 직접 적어주세요.'}</span>
             )}
           </div>
           {editing && (
@@ -257,7 +257,7 @@ export default function UsageMemoPicker({
       ))}
 
       {editing && !tableOk && (
-        <p className="rounded-md bg-red-50 px-2.5 py-2 text-[11px] text-red-700">칩을 저장하지 못했습니다. task_chip_options 테이블 권한을 확인해 주세요.{tableError ? ` (${tableError})` : ''}</p>
+        <p className="rounded-md bg-red-50 px-2.5 py-2 text-2xs text-red-700">칩을 저장하지 못했습니다. task_chip_options 테이블 권한을 확인해 주세요.{tableError ? ` (${tableError})` : ''}</p>
       )}
 
       {!editing && (
@@ -271,7 +271,7 @@ export default function UsageMemoPicker({
       )}
 
       {!editing && value.trim() !== '' && (
-        <p className="rounded-md bg-[#F1F5F9] px-2.5 py-1.5 text-[11px] text-[#475569]">기록될 메모: <strong className="text-[#1F2937]">{value}</strong></p>
+        <p className="rounded-md bg-[#F1F5F9] px-2.5 py-1.5 text-2xs text-[#475569]">기록될 메모: <strong className="text-[#1F2937]">{value}</strong></p>
       )}
     </div>
   );

@@ -1,11 +1,11 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { SHIP_MONITOR_ENABLED } from '@/lib/shipMonitor';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { LogIn, User, Lock, Eye, EyeOff, X, RefreshCw, Clock3 } from 'lucide-react';
+import { LogIn, User, Lock, Eye, EyeOff } from 'lucide-react';
 import clsx from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { supabase } from '@/lib/supabase';
 import { DialogCard } from '@/components/TopLayer';
 
 function cn(...inputs: (string | undefined | null | false)[]) {
@@ -22,37 +22,7 @@ export default function LoginPage() {
   const [changePasswordLoading, setChangePasswordLoading] = useState(false);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [showLoginStats, setShowLoginStats] = useState(false);
-  const [loginStats, setLoginStats] = useState<Array<{ id: string; name: string; department: string | null; last_login_at: string | null }>>([]);
-  const [statsLoading, setStatsLoading] = useState(false);
-  const [statsError, setStatsError] = useState<string | null>(null);
   const router = useRouter();
-
-  // ✅ 비밀 제스처(3연타 감지) 전용 변수
-  const clickCountRef = useRef(0);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-
-  // ✅ 아이콘 3연타 터치/클릭 처리 함수
-  const handleSecretTripleClick = () => {
-    clickCountRef.current += 1;
-
-    // 1초 이내에 연속으로 3번 클릭했는지 확인
-    if (clickCountRef.current === 3) {
-      if (timerRef.current) clearTimeout(timerRef.current);
-      clickCountRef.current = 0;
-      // 숨겨진 마지막 로그인 현황 모달 열기
-      setShowLoginStats(true);
-      void fetchLoginStats();
-      return;
-    }
-
-    // 1초 동안 추가 클릭이 없으면 클릭 카운트 초기화
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      clickCountRef.current = 0;
-    }, 1000);
-  };
-
 
   // 비밀번호 칸에서 Caps Lock 상태를 확인합니다. (물리 키보드 기준, 키를 누르거나 칸을 클릭할 때 판별)
   const [capsLockOn, setCapsLockOn] = useState(false);
@@ -62,42 +32,6 @@ export default function LoginPage() {
     setCapsLockOn(e.nativeEvent.getModifierState('CapsLock'));
   };
 
-  // 숨겨진 로그인 현황: 모달을 열 때만 직원 목록을 1회 조회
-  const fetchLoginStats = async () => {
-    setStatsLoading(true);
-    setStatsError(null);
-
-    const { data, error } = await supabase
-      .from('app_users')
-      .select('id, name, department, last_login_at')
-      .order('last_login_at', { ascending: false, nullsFirst: false });
-
-    if (error) {
-      setStatsError('로그인 현황을 불러오지 못했습니다: ' + error.message);
-      setLoginStats([]);
-    } else {
-      setLoginStats(data || []);
-    }
-
-    setStatsLoading(false);
-  };
-
-  const formatKoreaDateTime = (value: string | null) => {
-    if (!value) return '로그인 기록 없음';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '날짜 확인 불가';
-    return new Intl.DateTimeFormat('ko-KR', {
-      timeZone: 'Asia/Seoul',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }).format(date);
-  };
-
- 
 const handleLogin = async (e: React.FormEvent) => {
   e.preventDefault();
 
@@ -226,11 +160,8 @@ const handleLogin = async (e: React.FormEvent) => {
         
         {/* Header Section */}
         <div className="text-center space-y-3">
-          {/* ✅ 아이콘을 빠르게 3번 터치하면 관리자 페이지로 이동합니다. */}
           <div 
-            onClick={handleSecretTripleClick}
-            className="mx-auto h-12 w-12 bg-[#243B5A]/10 rounded-xl flex items-center justify-center border border-[#243B5A]/20 cursor-pointer active:scale-95 transition-transform select-none"
-            title="통합현장관리"
+            className="mx-auto h-12 w-12 bg-[#243B5A]/10 rounded-xl flex items-center justify-center border border-[#243B5A]/20"
           >
             <LogIn className="h-6 w-6 text-[#243B5A]" />
           </div>
@@ -286,7 +217,7 @@ const handleLogin = async (e: React.FormEvent) => {
                 placeholder="새 비밀번호를 다시 입력하세요"
               />
               {capsLockOn && (
-                <p role="status" className="mt-1.5 text-[11px] font-semibold text-amber-700">
+                <p role="status" className="mt-1.5 text-2xs font-semibold text-amber-700">
                   Caps Lock이 켜져 있습니다. 비밀번호가 대문자로 입력될 수 있습니다.
                 </p>
               )}
@@ -362,7 +293,7 @@ const handleLogin = async (e: React.FormEvent) => {
                 </button>
               </div>
               {capsLockOn && (
-                <p role="status" className="mt-1.5 text-[11px] font-semibold text-amber-700">
+                <p role="status" className="mt-1.5 text-2xs font-semibold text-amber-700">
                   Caps Lock이 켜져 있습니다. 비밀번호가 대문자로 입력될 수 있습니다.
                 </p>
               )}
@@ -395,80 +326,6 @@ const handleLogin = async (e: React.FormEvent) => {
         </div>
       </div>
 
-      {/* Hidden Login Statistics Modal */}
-      {showLoginStats && (
-        <div className="fixed inset-0 z-[99998] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-3 sm:p-5">
-          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-[#E2E5E9] bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E2E5E9] bg-[#F8FAFC] px-4 py-3 sm:px-5">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#243B5A]/10 text-[#243B5A]">
-                  <Clock3 className="h-5 w-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-[#1F2937]">직원 마지막 로그인 현황</h3>
-                  <p className="text-[11px] text-[#64748B]">대한민국 표준시(KST) 기준</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => void fetchLoginStats()}
-                  disabled={statsLoading}
-                  className="flex h-8 items-center gap-1.5 rounded-lg border border-[#D7DDE5] bg-white px-2.5 text-xs font-semibold text-[#334155] hover:bg-[#F1F5F9] disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${statsLoading ? 'animate-spin' : ''}`} />
-                  새로고침
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowLoginStats(false)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#E9EEF5] hover:text-[#1F2937]"
-                  aria-label="닫기"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-auto">
-              {statsLoading && loginStats.length === 0 ? (
-                <div className="p-10 text-center text-xs font-medium text-[#64748B]">로그인 현황을 불러오는 중입니다...</div>
-              ) : statsError ? (
-                <div className="p-6 text-center text-xs font-semibold text-[#DC2626]">{statsError}</div>
-              ) : loginStats.length === 0 ? (
-                <div className="p-10 text-center text-xs text-[#64748B]">표시할 직원 정보가 없습니다.</div>
-              ) : (
-                <table className="w-full min-w-[520px] border-collapse text-left text-xs">
-                  <thead className="sticky top-0 bg-[#F1F5F9] text-[#475569]">
-                    <tr>
-                      <th className="border-b border-[#E2E5E9] px-4 py-3 font-bold">사번</th>
-                      <th className="border-b border-[#E2E5E9] px-4 py-3 font-bold">이름</th>
-                      <th className="border-b border-[#E2E5E9] px-4 py-3 font-bold">부서</th>
-                      <th className="border-b border-[#E2E5E9] px-4 py-3 font-bold">마지막 로그인 (KST)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {loginStats.map((employee) => (
-                      <tr key={employee.id} className="border-b border-[#EEF1F5] last:border-0 hover:bg-[#F8FAFC]">
-                        <td className="whitespace-nowrap px-4 py-3 font-medium text-[#475569]">{employee.id}</td>
-                        <td className="whitespace-nowrap px-4 py-3 font-semibold text-[#1F2937]">{employee.name || '-'}</td>
-                        <td className="whitespace-nowrap px-4 py-3 text-[#64748B]">{employee.department || '-'}</td>
-                        <td className={`whitespace-nowrap px-4 py-3 ${employee.last_login_at ? 'font-semibold text-[#243B5A]' : 'text-[#94A3B8]'}`}>
-                          {formatKoreaDateTime(employee.last_login_at)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-            <div className="border-t border-[#E2E5E9] bg-[#F8FAFC] px-4 py-2.5 text-[10px] text-[#64748B]">
-              직원 {loginStats.length.toLocaleString('ko-KR')}명 · 모달을 열거나 새로고침할 때만 조회합니다.
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Corporate Alert Modal */}
       <DialogCard
         open={!!alertMessage}
@@ -482,7 +339,10 @@ const handleLogin = async (e: React.FormEvent) => {
           const isPasswordChanged = text.includes('비밀번호가 안전하게 변경되었습니다');
           setAlertMessage(null);
           if (isPasswordChanged || (isLoginSuccess && !mustChangePassword)) {
-            router.replace('/main');
+            // 알람을 눌러 들어왔다가 로그인한 경우 배 화면으로 돌아갑니다.
+            const next = sessionStorage.getItem('afterLogin') || '';
+            sessionStorage.removeItem('afterLogin');
+            router.replace(SHIP_MONITOR_ENABLED && next.startsWith('/ship-monitor') ? next : '/main');
           }
         }}
       />

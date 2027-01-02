@@ -14,7 +14,7 @@ export function isInTopLayer(target: EventTarget | null): boolean {
 }
 
 /** 알림·확인 팝업 전용 z-index (다른 모달·선택 메뉴보다 항상 위) */
-export const TOP_LAYER_CLASS = 'z-[2147483000]';
+const TOP_LAYER_CLASS = 'z-[2147483000]';
 
 const noopSubscribe = () => () => {};
 
@@ -145,7 +145,7 @@ export function DialogCard({
 }
 
 /** 문구로 알림 색을 고릅니다 (실패·오류 = 빨강, 안내·제한 = 주황, 완료 = 초록) */
-export function guessTone(message: unknown): Tone {
+function guessTone(message: unknown): Tone {
   const text = typeof message === 'string' ? message : '';
   if (/실패|오류|에러|error/i.test(text)) return 'danger';
   if (/없습니다|없어|없음|필요|입력해|선택해|확인해|이상이어야|만\s.*수 있습니다|권한/.test(text)) return 'warning';
@@ -175,7 +175,7 @@ export function TopNotice({
       <div className={`pointer-events-none fixed inset-x-3 top-3 ${TOP_LAYER_CLASS} flex justify-center pt-[env(safe-area-inset-top)] sm:inset-x-auto sm:right-5 sm:top-5`}>
         <div role="status" aria-live="polite" className={`pointer-events-auto w-full overflow-hidden rounded-xl border bg-white shadow-[0_12px_32px_rgba(15,23,42,0.16)] sm:w-[min(92vw,420px)] ${border}`}>
           <div className="flex items-center justify-between bg-[#243B5A] px-3.5 py-2">
-            <span className="text-[11px] font-bold tracking-wide text-white">현장관리 알림</span>
+            <span className="text-2xs font-bold tracking-wide text-white">현장관리 알림</span>
             {onClose && (
               <button type="button" onClick={onClose} aria-label="알림 닫기" className="rounded-md px-1.5 text-lg leading-none text-white/80 hover:bg-white/10 hover:text-white">
                 ×
@@ -183,7 +183,7 @@ export function TopNotice({
             )}
           </div>
           <div className="flex items-start gap-3 px-4 py-3">
-            <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold text-white ${dot}`}>{mark}</div>
+            <div className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-2xs font-extrabold text-white ${dot}`}>{mark}</div>
             <div className="min-w-0 flex-1 whitespace-pre-line break-words pt-0.5 text-sm font-medium leading-5 text-[#1F2937]">{message}</div>
           </div>
         </div>

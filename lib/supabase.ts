@@ -22,16 +22,3 @@ export const supabase = (() => {
   });
 })();
 
-export function getRoleLabel(role: string): string {
-  switch (role) {
-    case 'TOP_ADMIN':
-      return '최고 관리자';
-    case 'SUPER_ADMIN':
-      return '총 관리자';
-    case 'WORK_ADMIN':
-      return '업무 관리자';
-    case 'USER':
-    default:
-      return '일반 직원';
-  }
-}
