@@ -1,64 +1,15 @@
 
+import { AUTH_COOKIE_NAME, verifySessionToken } from '@/lib/authSecurity';
 import { NextRequest, NextResponse } from 'next/server';
-import { createHmac, timingSafeEqual } from 'crypto';
 import webpush from 'web-push';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 
 export const runtime = 'nodejs';
 
-const COOKIE_NAME = 'mp_lng_session';
-
-interface SessionPayload {
-  sub: string;
-  exp: number;
-}
-
-function verifySessionToken(token: string): SessionPayload | null {
-  try {
-    const secret = process.env.AUTH_SECRET;
-    if (!secret) return null;
-
-    const parts = token.split('.');
-    if (parts.length !== 2) return null;
-
-    const [encodedPayload, receivedSignature] = parts;
-
-    const expectedSignature = createHmac('sha256', secret)
-      .update(encodedPayload)
-      .digest('base64url');
-
-    const receivedBuffer = Buffer.from(receivedSignature);
-    const expectedBuffer = Buffer.from(expectedSignature);
-
-    if (
-      receivedBuffer.length !== expectedBuffer.length ||
-      !timingSafeEqual(receivedBuffer, expectedBuffer)
-    ) {
-      return null;
-    }
-
-    const payload = JSON.parse(
-      Buffer.from(encodedPayload, 'base64url').toString('utf8')
-    ) as SessionPayload;
-
-    if (
-      !payload.sub ||
-      !payload.exp ||
-      payload.exp <= Math.floor(Date.now() / 1000)
-    ) {
-      return null;
-    }
-
-    return payload;
-  } catch {
-    return null;
-  }
-}
-
 export async function POST(request: NextRequest) {
   try {
     // 1. 로그인 세션 확인
-    const token = request.cookies.get(COOKIE_NAME)?.value;
+    const token = request.cookies.get(AUTH_COOKIE_NAME)?.value;
 
     if (!token) {
       return NextResponse.json(

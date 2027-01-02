@@ -1,10 +1,11 @@
 'use client';
 
+import CalendarDatePicker from '@/components/CalendarDatePicker';
+import AppStyledSelect from '@/components/AppStyledSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppSelect, YEAR_OPTIONS, MONTH_OPTIONS } from '@/components/AppSelect';
-import { TopLayer, isInTopLayer } from '@/components/TopLayer';
+import { TopLayer } from '@/components/TopLayer';
 import { supabase } from '@/lib/supabase';
-import { ChevronDown, ChevronRight, ChevronLeft, CalendarDays, Plus, Edit3, Trash2, X, Download, Award, AlertTriangle, Search, RefreshCw } from 'lucide-react';
+import { ChevronDown, ChevronRight, Plus, Edit3, Trash2, X, Download, Award, AlertTriangle, Search, RefreshCw } from 'lucide-react';
 import * as XLSX from 'xlsx-js-style';
 import { useAppDialog } from '@/components/AppDialog';
 
@@ -58,7 +59,6 @@ type FormData = {
   issuer: string;
 };
 
-const C = { navy: '#243B5A', pale: '#F5F6F8', border: '#E2E5E9', text: '#1F2937', muted: '#64748B' };
 const inputClass = 'w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 py-2 text-xs text-[#1F2937] outline-none focus:border-[#243B5A] focus:bg-white';
 const categories: Array<{ key: Category; label: string }> = [
   { key: 'YARD', label: 'YARD 자격' },
@@ -84,230 +84,6 @@ const emptyForm = (category: Category, userId = ''): FormData => ({
   training_date_3: '', training_date_4: '', issuer: '사내',
 });
 const normalizeArray = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : [];
-
-/** 앱 공통 디자인을 사용하는 사용자 정의 날짜 선택 달력 */
-function CalendarDatePicker({
-  value,
-  onChange,
-  className = "w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:bg-white focus:border-[#243B5A] outline-none",
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  className?: string;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const initialDate = value && /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)))
-    : new Date();
-  const [viewYear, setViewYear] = useState(initialDate.getFullYear());
-  const [viewMonth, setViewMonth] = useState(initialDate.getMonth());
-  const [inputText, setInputText] = useState(value || '');
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setInputText(value || '');
-  }, [value]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleOutside = (event: MouseEvent | TouchEvent) => {
-      if (isInTopLayer(event.target)) return; // 알림·선택 메뉴(맨 앞 레이어) 안의 클릭은 바깥으로 보지 않음
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setIsOpen(false);
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('touchstart', handleOutside);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('touchstart', handleOutside);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [isOpen]);
-
-  const moveMonth = (amount: number) => {
-    const next = new Date(viewYear, viewMonth + amount, 1);
-    setViewYear(next.getFullYear());
-    setViewMonth(next.getMonth());
-  };
-  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
-  const firstDay = new Date(viewYear, viewMonth, 1).getDay();
-  const selected = value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : '';
-  const today = (() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  })();
-  const commitTypedDate = () => {
-    const trimmed = inputText.trim();
-    if (!trimmed) {
-      onChange('');
-      setInputText('');
-      return;
-    }
-    // YYYYMMDD 또는 YYYY-MM-DD 형식을 모두 허용합니다.
-    const normalizedInput = /^\d{8}$/.test(trimmed)
-      ? `${trimmed.slice(0, 4)}-${trimmed.slice(4, 6)}-${trimmed.slice(6, 8)}`
-      : trimmed;
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalizedInput);
-    if (match) {
-      const year = Number(match[1]);
-      const month = Number(match[2]);
-      const day = Number(match[3]);
-      const candidate = new Date(year, month - 1, day);
-      if (candidate.getFullYear() === year && candidate.getMonth() === month - 1 && candidate.getDate() === day) {
-        const normalized = `${match[1]}-${match[2]}-${match[3]}`;
-        onChange(normalized);
-        setInputText(normalized);
-        return;
-      }
-    }
-    // 입력 중인 값이 유효한 YYYY-MM-DD 형식이 아니면 기존 저장값으로 되돌립니다.
-    setInputText(value || '');
-  };
-  const chooseDate = (day: number) => {
-    const nextValue = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    onChange(nextValue);
-    setInputText(nextValue);
-    setIsOpen(false);
-  };
-
-  return (
-    <div ref={rootRef} className="relative w-full min-w-0">
-      <div className="flex min-w-0 items-center gap-1">
-        <input
-          type="text"
-          inputMode="numeric"
-          value={inputText}
-          onChange={(event) => setInputText(event.target.value)}
-          onBlur={commitTypedDate}
-          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitTypedDate(); } }}
-          placeholder="YYYY-MM-DD 직접 입력"
-          aria-label="날짜 직접 입력 (YYYY-MM-DD)"
-          className={`${className} min-w-0 flex-1`}
-        />
-        <button
-          type="button"
-          onClick={() => {
-            if (!isOpen) {
-              const current = selected ? new Date(Number(selected.slice(0, 4)), Number(selected.slice(5, 7)) - 1, Number(selected.slice(8, 10))) : new Date();
-              setViewYear(current.getFullYear());
-              setViewMonth(current.getMonth());
-            }
-            setIsOpen(open => !open);
-          }}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] text-[#64748B] hover:bg-[#EEF2F7]"
-          aria-label="달력 열기"
-          aria-haspopup="dialog"
-          aria-expanded={isOpen}
-        >
-          <CalendarDays size={16} />
-        </button>
-      </div>
-      {isOpen && (
-        <div
-          className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/10 p-4"
-          onClick={() => setIsOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="날짜 선택"
-            onClick={(event) => event.stopPropagation()}
-            className="relative w-[min(320px,calc(100vw-32px))] max-h-[calc(100dvh-32px)] overflow-y-auto rounded-2xl border border-[#E2E5E9] bg-white p-3 shadow-[0_12px_32px_rgba(15,23,42,0.18)] text-[#1F2937]"
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <button type="button" onClick={() => moveMonth(-1)} aria-label="이전 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronLeft size={16} /></button>
-              <div className="flex min-w-0 items-center gap-1">
-                <AppSelect ariaLabel="연도 선택" value={viewYear} onChange={(v) => setViewYear(Number(v))} options={YEAR_OPTIONS} className="max-w-[112px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
-                <AppSelect ariaLabel="월 선택" value={viewMonth} onChange={(v) => setViewMonth(Number(v))} options={MONTH_OPTIONS} className="rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5 text-sm font-bold text-[#243B5A] outline-none focus:border-[#243B5A]" />
-              </div>
-              <button type="button" onClick={() => moveMonth(1)} aria-label="다음 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronRight size={16} /></button>
-            </div>
-            <div className="grid grid-cols-7 gap-1 text-center">
-              {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => <div key={day} className={`py-1 text-[11px] font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{day}</div>)}
-              {Array.from({ length: firstDay }, (_, index) => <div key={`empty-${index}`} />)}
-              {Array.from({ length: daysInMonth }, (_, index) => {
-                const day = index + 1;
-                const dateKey = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                const isSelected = dateKey === selected;
-                const isToday = dateKey === today;
-                const weekday = new Date(viewYear, viewMonth, day).getDay();
-                return <button key={dateKey} type="button" onClick={() => chooseDate(day)} aria-pressed={isSelected} className={`h-9 rounded-lg text-xs transition-colors ${isSelected ? 'bg-[#243B5A] font-bold text-white shadow-sm' : isToday ? 'border border-[#243B5A] font-bold text-[#243B5A]' : `hover:bg-[#EEF2F7] ${weekday === 0 ? 'text-[#DC2626]' : weekday === 6 ? 'text-[#2563EB]' : 'text-[#1F2937]'}`}`}>{day}</button>;
-              })}
-            </div>
-            <div className="mt-3 flex items-center justify-between border-t border-[#E2E5E9] pt-2">
-              <button type="button" onClick={() => { const now = new Date(); const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; setViewYear(now.getFullYear()); setViewMonth(now.getMonth()); onChange(date); setInputText(date); setIsOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8]">오늘</button>
-              <div className="flex items-center gap-1">
-                {selected && <button type="button" onClick={() => { onChange(''); setInputText(''); setIsOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8]">날짜 지우기</button>}
-                <button type="button" onClick={() => setIsOpen(false)} className="rounded-lg bg-[#243B5A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1B2F49]">닫기</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-type StyledSelectOption = { value: string; label: string };
-function AppStyledSelect({
-  value,
-  options,
-  onChange,
-  className = inputClass,
-  placeholder = '선택해주세요',
-  disabled = false,
-  ariaLabel = '항목 선택',
-}: {
-  value: string;
-  options: StyledSelectOption[];
-  onChange: (value: string) => void;
-  className?: string;
-  placeholder?: string;
-  disabled?: boolean;
-  ariaLabel?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-    document.addEventListener('keydown', closeOnEscape);
-    return () => document.removeEventListener('keydown', closeOnEscape);
-  }, [open]);
-  const selected = options.find(option => option.value === value);
-  return <>
-    <button
-      type="button"
-      className={`${className} flex items-center justify-between gap-2 text-left ${disabled ? 'cursor-not-allowed opacity-60' : 'hover:border-[#243B5A]'}`}
-      onClick={() => { if (!disabled) setOpen(true); }}
-      aria-label={ariaLabel}
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      disabled={disabled}
-    >
-      <span className={`min-w-0 flex-1 truncate ${selected ? 'text-[#1F2937]' : 'text-[#94A3B8]'}`}>{selected?.label || placeholder}</span>
-      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#64748B]" />
-    </button>
-    {open && <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/25 p-4" onClick={() => setOpen(false)}>
-      <div role="dialog" aria-modal="true" aria-label={ariaLabel} onClick={event => event.stopPropagation()} className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#E2E5E9] bg-white shadow-[0_12px_32px_rgba(15,23,42,0.18)]">
-        <div className="flex items-center justify-between gap-3 border-b border-[#E2E5E9] bg-[#F8FAFC] px-4 py-3">
-          <span className="text-sm font-bold text-[#243B5A]">{ariaLabel}</span>
-          <button type="button" onClick={() => setOpen(false)} className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#E2E8F0]" aria-label="선택 메뉴 닫기"><X className="h-4 w-4" /></button>
-        </div>
-        <div className="max-h-[60dvh] overflow-y-auto p-2">
-          {options.map(option => <button key={option.value} type="button" onClick={() => { onChange(option.value); setOpen(false); }} className={`mb-1 flex w-full items-center justify-between gap-3 rounded-lg px-3 py-3 text-left text-sm transition-colors last:mb-0 ${option.value === value ? 'bg-[#243B5A] font-bold text-white' : 'text-[#1F2937] hover:bg-[#F5F6F8]'}`}>
-            <span className="min-w-0 break-words">{option.label}</span>
-            {option.value === value && <span aria-hidden="true" className="shrink-0">✓</span>}
-          </button>)}
-          {options.length === 0 && <p className="px-3 py-4 text-center text-xs text-[#64748B]">선택 가능한 항목이 없습니다.</p>}
-        </div>
-      </div>
-    </div>}
-  </>;
-}
 
 type RenewalEntry = { record: CertRecord; expiry: string; remaining: number };
 type RenewalGroup = { user_id: string; category: 'YARD' | 'NDT'; entries: RenewalEntry[]; earliestExpiry: string };
@@ -840,14 +616,14 @@ useEffect(() => {
     {notice && <div className={`flex items-start justify-between gap-3 rounded-lg border px-3 py-2 text-xs ${notice.type === 'error' ? 'border-red-200 bg-red-50 text-red-700' : notice.type === 'warning' ? 'border-amber-200 bg-amber-50 text-amber-800' : 'border-emerald-200 bg-emerald-50 text-emerald-700'}`} role="status"><span>{notice.message}</span><button type="button" onClick={() => setNotice(null)} aria-label="알림 닫기"><X className="h-3.5 w-3.5" /></button></div>}
     <div className="rounded-xl border border-[#E2E5E9] bg-white p-2.5 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2"><Award className="h-5 w-5 text-[#243B5A]"/><div><h2 className="text-sm font-bold text-[#243B5A]">자격현황 관리</h2><p className="mt-0.5 text-[10px] text-[#64748B]">HRManagement에서 자격을 가져옵니다. Cert에서 변경한 내용은 HRManagement 원본에 반영되지 않습니다.</p></div></div>
+        <div className="flex items-center gap-2"><Award className="h-5 w-5 text-[#243B5A]"/><div><h2 className="text-sm font-bold text-[#243B5A]">자격현황 관리</h2><p className="mt-0.5 text-2xs text-[#64748B]">HRManagement에서 자격을 가져옵니다. Cert에서 변경한 내용은 HRManagement 원본에 반영되지 않습니다.</p></div></div>
       </div>
       <div className="overflow-hidden rounded-lg border border-red-200 bg-white">
         <button type="button" onClick={() => setRenewalSummaryOpen(value => !value)} aria-expanded={renewalSummaryOpen} className="flex w-full items-center gap-2 bg-red-50 px-3 py-2 text-left hover:bg-red-100">
           {renewalSummaryOpen ? <ChevronDown className="h-4 w-4 shrink-0 text-red-600"/> : <ChevronRight className="h-4 w-4 shrink-0 text-red-600"/>}
           <span className="text-xs font-bold text-red-700">자격갱신 대상</span>
-          <span className="text-[10px] text-red-700">인원 {renewalSummaryPeopleCount}명 · 갱신 항목 {renewalSummaryRecords.length}건</span>
-          <span className="ml-auto text-[10px] text-red-600">{renewalSummaryOpen ? '접기' : '펼쳐보기'}</span>
+          <span className="text-2xs text-red-700">인원 {renewalSummaryPeopleCount}명 · 갱신 항목 {renewalSummaryRecords.length}건</span>
+          <span className="ml-auto text-2xs text-red-600">{renewalSummaryOpen ? '접기' : '펼쳐보기'}</span>
         </button>
         {renewalSummaryOpen && <div className="max-h-72 space-y-2 overflow-y-auto p-3">
           {renewalSummaryGroups.length === 0 ? <p className="text-xs text-[#64748B]">현재 갱신 대상 자격이 없습니다.</p> : renewalSummaryGroups.map(group => {
@@ -856,12 +632,12 @@ useEffect(() => {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-bold text-[#243B5A]">{person?.name || group.user_id}</span>
                 <span className="text-[#64748B]">({group.user_id})</span>
-                <span className={`ml-auto rounded-md px-2 py-1 text-[10px] font-bold ${group.category === 'YARD' ? 'bg-blue-50 text-blue-700' : 'bg-violet-50 text-violet-700'}`}>{group.category === 'YARD' ? 'YARD 자격' : 'NDT Level'}</span>
+                <span className={`ml-auto rounded-md px-2 py-1 text-2xs font-bold ${group.category === 'YARD' ? 'bg-blue-50 text-blue-700' : 'bg-violet-50 text-violet-700'}`}>{group.category === 'YARD' ? 'YARD 자격' : 'NDT Level'}</span>
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {group.entries.map(({ record, expiry, remaining }) => <div key={record.id} className="max-w-full rounded-md border border-red-100 bg-white px-2 py-1.5">
                   <div className="break-words font-semibold text-[#1F2937]">{record.title}{record.category === 'NDT' && record.level ? ` · ${record.level}` : ''}</div>
-                  <div className="mt-0.5 text-[10px] text-[#64748B]">유효기간 {expiry} · {remaining < 0 ? `${Math.abs(remaining)}일 경과` : remaining === 0 ? '오늘 만료' : `${remaining}일 남음`}</div>
+                  <div className="mt-0.5 text-2xs text-[#64748B]">유효기간 {expiry} · {remaining < 0 ? `${Math.abs(remaining)}일 경과` : remaining === 0 ? '오늘 만료' : `${remaining}일 남음`}</div>
                 </div>)}
               </div>
             </div>;
@@ -886,16 +662,16 @@ useEffect(() => {
 
     <div className="rounded-xl border border-[#E2E5E9] bg-white p-2.5 space-y-2">
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(180px,1fr)_minmax(180px,2fr)]">
-        <label className="block text-[10px] font-bold text-[#64748B]">교육명 / 종목 서브탭<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="교육명 / 종목 선택" value={subTab} onChange={setSubTab} options={[{ value: 'ALL', label: '전체 자격' }, ...subTabs.map(name => ({ value: name, label: name }))]} /><span className="mt-1 block text-[11px] font-bold text-[#243B5A]">{subTab === 'ALL' ? '전체' : subTab} 인원: {selectedSubtabPeopleCount}명</span></label>
-        <label className="text-[10px] font-bold text-[#64748B]">이름 · 사번 · 자격명 검색<div className="relative mt-1"><Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]"/><input className={`${inputClass} pl-8`} value={search} onChange={e => setSearch(e.target.value)} placeholder="이름, 로그인 아이디(사번), 교육명 또는 종목" /></div></label>
+        <label className="block text-2xs font-bold text-[#64748B]">교육명 / 종목 서브탭<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="교육명 / 종목 선택" value={subTab} onChange={setSubTab} options={[{ value: 'ALL', label: '전체 자격' }, ...subTabs.map(name => ({ value: name, label: name }))]} /><span className="mt-1 block text-2xs font-bold text-[#243B5A]">{subTab === 'ALL' ? '전체' : subTab} 인원: {selectedSubtabPeopleCount}명</span></label>
+        <label className="text-2xs font-bold text-[#64748B]">이름 · 사번 · 자격명 검색<div className="relative mt-1"><Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#64748B]"/><input className={`${inputClass} pl-8`} value={search} onChange={e => setSearch(e.target.value)} placeholder="이름, 로그인 아이디(사번), 교육명 또는 종목" /></div></label>
       </div>
       {loadError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700"><b>불러오기 실패</b><p className="mt-1 break-words">{loadError}</p><p className="mt-1">먼저 제공된 Supabase SQL을 실행했는지 확인해주세요.</p></div>}
       {loading ? <div className="py-12 text-center text-xs text-[#64748B]">자격정보를 불러오는 중...</div> : visibleGroups.length === 0 ? <div className="rounded-lg border border-dashed border-[#E2E5E9] bg-[#F5F6F8] p-8 text-center text-xs text-[#64748B]">표시할 자격이 없습니다. HRManagement에 등록된 자격이 있으면 새로고침을 눌러 가져올 수 있습니다.</div> : <div className="overflow-hidden rounded-lg border border-[#E2E5E9] bg-white">
         <button type="button" disabled={subTab !== 'ALL'} onClick={() => setAllQualificationListOpen(value => !value)} aria-expanded={subTab !== 'ALL' || allQualificationListOpen} className={`flex w-full items-center gap-2 px-3 py-2 text-left ${subTab === 'ALL' ? 'bg-[#F5F6F8] hover:bg-[#EDF1F5]' : 'cursor-default bg-[#F8FAFC]'}`}>
           {(subTab !== 'ALL' || allQualificationListOpen) ? <ChevronDown className="h-4 w-4 shrink-0 text-[#64748B]"/> : <ChevronRight className="h-4 w-4 shrink-0 text-[#64748B]"/>}
           <span className="text-xs font-bold text-[#243B5A]">자격 목록</span>
-          <span className="text-[10px] text-[#64748B]">{subTab === 'ALL' ? '전체 자격' : subTab} · {visibleGroups.length}명</span>
-          <span className="ml-auto text-[10px] text-[#64748B]">{subTab !== 'ALL' ? '선택한 항목 펼침' : allQualificationListOpen ? '접기' : '펼쳐보기'}</span>
+          <span className="text-2xs text-[#64748B]">{subTab === 'ALL' ? '전체 자격' : subTab} · {visibleGroups.length}명</span>
+          <span className="ml-auto text-2xs text-[#64748B]">{subTab !== 'ALL' ? '선택한 항목 펼침' : allQualificationListOpen ? '접기' : '펼쳐보기'}</span>
         </button>
         {(subTab !== 'ALL' || allQualificationListOpen) && <div className="space-y-2 border-t border-[#E2E5E9] bg-white p-2">
         {visibleGroups.map(group => {
@@ -910,8 +686,8 @@ useEffect(() => {
           const personOpen = !!expandedPeople[group.user_id];
           return <div key={group.user_id} className="overflow-hidden rounded-lg border border-[#E2E5E9] bg-white">
             <button type="button" onClick={() => setExpandedPeople(current => ({ ...current, [group.user_id]: !current[group.user_id] }))} aria-expanded={personOpen} className="flex w-full items-start justify-between gap-3 px-3 py-3 text-left hover:bg-[#F8FAFC]">
-              <span className="flex min-w-0 flex-1 items-start gap-2"><span className="mt-0.5 shrink-0 text-[#64748B]">{personOpen ? <ChevronDown className="h-4 w-4"/> : <ChevronRight className="h-4 w-4"/>}</span><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#243B5A]">{group.person?.name || group.user_id} <span className="font-normal text-[#64748B]">({group.user_id})</span></span><span className="mt-1 flex flex-wrap gap-1.5">{refreshRecords.map(record => <span key={record.id} className="rounded-md border border-[#E2E5E9] bg-[#F5F6F8] px-2 py-1 text-[10px] text-[#1F2937]">{category === 'NDT' ? `${record.title}${record.level ? ` · ${record.level}` : ''}` : category === 'NATIONAL' ? `${record.title}${record.method ? ` · ${record.method}` : ''}` : record.title}</span>)}</span></span></span>
-              <span className="flex shrink-0 flex-col items-end gap-1 text-right">{renewalRecords.length > 0 && <span className="rounded-md bg-red-50 px-2 py-1 text-[10px] font-bold text-red-600">자격갱신</span>}<span className="text-[10px] text-[#64748B]">자격 {refreshRecords.length}건</span></span>
+              <span className="flex min-w-0 flex-1 items-start gap-2"><span className="mt-0.5 shrink-0 text-[#64748B]">{personOpen ? <ChevronDown className="h-4 w-4"/> : <ChevronRight className="h-4 w-4"/>}</span><span className="min-w-0 flex-1"><span className="block text-xs font-bold text-[#243B5A]">{group.person?.name || group.user_id} <span className="font-normal text-[#64748B]">({group.user_id})</span></span><span className="mt-1 flex flex-wrap gap-1.5">{refreshRecords.map(record => <span key={record.id} className="rounded-md border border-[#E2E5E9] bg-[#F5F6F8] px-2 py-1 text-2xs text-[#1F2937]">{category === 'NDT' ? `${record.title}${record.level ? ` · ${record.level}` : ''}` : category === 'NATIONAL' ? `${record.title}${record.method ? ` · ${record.method}` : ''}` : record.title}</span>)}</span></span></span>
+              <span className="flex shrink-0 flex-col items-end gap-1 text-right">{renewalRecords.length > 0 && <span className="rounded-md bg-red-50 px-2 py-1 text-2xs font-bold text-red-600">자격갱신</span>}<span className="text-2xs text-[#64748B]">자격 {refreshRecords.length}건</span></span>
             </button>
             {personOpen && <div className="space-y-2 border-t border-[#E2E5E9] bg-[#F8FAFC] p-3">
               {refreshRecords.map(record => {
@@ -920,13 +696,13 @@ useEffect(() => {
                 const remaining = expiry ? daysUntil(expiry) : null;
                 const needsRenewal = record.category !== 'NATIONAL' && remaining !== null && remaining <= 40;
                 return <div key={record.id} className="rounded-lg border border-[#E2E5E9] bg-white p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-xs font-bold text-[#243B5A]">{category === 'NDT' ? `${record.title}${record.level ? ` · ${record.level}` : ''}` : category === 'NATIONAL' ? `${record.title}${record.method ? ` · ${record.method}` : ''}` : record.title}</div><div className="mt-1 text-[10px] text-[#64748B]">{category === 'YARD' ? `교육일 ${record.education_completed || record.obtained_date || '미입력'} · 유효기간 ${expiry || '미입력'}` : category === 'NATIONAL' ? `취득일 ${record.obtained_date || '미입력'}` : `취득일 ${record.obtained_date || '미입력'} · 유효일 ${expiry || '미입력'}`}</div></div>{needsRenewal && <span className="rounded-md bg-red-50 px-2 py-1 text-[10px] font-bold text-red-600">자격갱신{remaining !== null ? (remaining < 0 ? ` · ${Math.abs(remaining)}일 경과` : remaining === 0 ? ' · 오늘 만료' : ` · ${remaining}일 남음`) : ''}</span>}</div>
-                  <div className="mt-3 grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2"><div><div className="text-xs font-bold text-[#243B5A]">{category === 'NDT' ? `${record.title}${record.level ? ` · ${record.level}` : ''}` : category === 'NATIONAL' ? `${record.title}${record.method ? ` · ${record.method}` : ''}` : record.title}</div><div className="mt-1 text-2xs text-[#64748B]">{category === 'YARD' ? `교육일 ${record.education_completed || record.obtained_date || '미입력'} · 유효기간 ${expiry || '미입력'}` : category === 'NATIONAL' ? `취득일 ${record.obtained_date || '미입력'}` : `취득일 ${record.obtained_date || '미입력'} · 유효일 ${expiry || '미입력'}`}</div></div>{needsRenewal && <span className="rounded-md bg-red-50 px-2 py-1 text-2xs font-bold text-red-600">자격갱신{remaining !== null ? (remaining < 0 ? ` · ${Math.abs(remaining)}일 경과` : remaining === 0 ? ' · 오늘 만료' : ` · ${remaining}일 남음`) : ''}</span>}</div>
+                  <div className="mt-3 grid grid-cols-1 gap-2 text-2xs sm:grid-cols-2 lg:grid-cols-3">
                     {category === 'YARD' && <><div><span className="font-bold text-[#64748B]">스티커 번호</span><p className="mt-1">{record.sticker_no || '-'}</p></div>{[1,2,3,4].map(n => <div key={n}><span className="font-bold text-[#64748B]">보수교육 {n}</span><p className="mt-1">{(record as any)[`training_date_${n}`] || '-'}</p></div>)} </>}
                     {category === 'NATIONAL' && <><div><span className="font-bold text-[#64748B]">자격종류</span><p className="mt-1">{record.title || '-'}</p></div><div><span className="font-bold text-[#64748B]">종목</span><p className="mt-1">{record.method || '-'}</p></div></>}
                     {category === 'NDT' && <><div><span className="font-bold text-[#64748B]">경력</span><p className="mt-1">{person?.experience || '-'}</p></div><div><span className="font-bold text-[#64748B]">발급형태</span><p className="mt-1">{record.detail?.issuer || record.method || '-'}</p></div><div><span className="font-bold text-[#64748B]">Cert No.</span><p className="mt-1">{record.cert_no || text(record.detail?.cert_no) || '-'}</p></div></>}
                   </div>
-                  <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-[#E2E5E9] pt-3">{canEdit(record) && <button type="button" onClick={() => openEdit(record)} className="flex items-center gap-1 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] font-bold text-[#243B5A]"><Edit3 className="h-3.5 w-3.5"/> 수정</button>}{admin && <button type="button" onClick={() => void removeRecord(record)} className="flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-2 text-[11px] font-bold text-red-600"><Trash2 className="h-3.5 w-3.5"/> 삭제</button>}</div>
+                  <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-[#E2E5E9] pt-3">{canEdit(record) && <button type="button" onClick={() => openEdit(record)} className="flex items-center gap-1 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-2xs font-bold text-[#243B5A]"><Edit3 className="h-3.5 w-3.5"/> 수정</button>}{admin && <button type="button" onClick={() => void removeRecord(record)} className="flex items-center gap-1 rounded-lg border border-red-200 bg-white px-3 py-2 text-2xs font-bold text-red-600"><Trash2 className="h-3.5 w-3.5"/> 삭제</button>}</div>
                 </div>;
               })}
             </div>}
@@ -938,13 +714,13 @@ useEffect(() => {
 
     {activeAlert && !alertHidden && activeAlert.length > 0 && <TopLayer><div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-900/40 p-3">
       <div className="w-full max-w-xl space-y-3 rounded-xl border border-[#E2E5E9] bg-white p-4 shadow-2xl">
-        <div className="flex items-center gap-2 border-b border-[#E2E5E9] pb-2"><AlertTriangle className="h-5 w-5 text-red-600"/><h3 className="text-sm font-bold text-[#243B5A]">자격갱신 알림</h3><span className="ml-auto rounded-full bg-red-50 px-2 py-1 text-[10px] font-bold text-red-600">{activeAlert.length}건</span></div>
+        <div className="flex items-center gap-2 border-b border-[#E2E5E9] pb-2"><AlertTriangle className="h-5 w-5 text-red-600"/><h3 className="text-sm font-bold text-[#243B5A]">자격갱신 알림</h3><span className="ml-auto rounded-full bg-red-50 px-2 py-1 text-2xs font-bold text-red-600">{activeAlert.length}건</span></div>
         <p className="text-xs text-[#64748B]">YARD 및 사내자격(NDT Level)의 유효기간이 40일 이내이거나 이미 지난 자격입니다. 알림은 5일 간격으로 표시됩니다.</p>
         <div className="max-h-[55vh] space-y-2 overflow-y-auto rounded-lg bg-[#F5F6F8] p-2">{activeAlertGroups.map(group => {
           const person = personById.get(String(group.user_id));
           return <div key={`${group.user_id}-${group.category}`} className="rounded-lg border border-[#E2E5E9] bg-white p-3 text-xs">
             <div className="flex flex-wrap items-center gap-2"><div><b className="text-[#243B5A]">{person?.name || group.user_id}</b><span className="ml-1 text-[#64748B]">({group.user_id})</span></div><span className={`rounded-md px-2 py-1 font-bold ${group.category === 'YARD' ? 'bg-blue-50 text-blue-700' : 'bg-violet-50 text-violet-700'}`}>{group.category === 'YARD' ? 'YARD 자격' : 'NDT Level'}</span><span className="ml-auto rounded-md bg-red-50 px-2 py-1 font-bold text-red-600">자격갱신</span></div>
-            <div className="mt-2 flex flex-wrap gap-1.5">{group.entries.map(({ record, expiry, remaining }) => <div key={record.id} className="rounded-md border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5"><div className="font-semibold text-[#1F2937]">{record.title}{record.category === 'NDT' && record.level ? ` · ${record.level}` : ''}</div><div className="mt-0.5 text-[10px] text-[#64748B]">유효기간 {expiry} · {remaining < 0 ? `${Math.abs(remaining)}일 경과` : remaining === 0 ? '오늘 만료' : `${remaining}일 남음`}</div></div>)}</div>
+            <div className="mt-2 flex flex-wrap gap-1.5">{group.entries.map(({ record, expiry, remaining }) => <div key={record.id} className="rounded-md border border-[#E2E5E9] bg-[#F8FAFC] px-2 py-1.5"><div className="font-semibold text-[#1F2937]">{record.title}{record.category === 'NDT' && record.level ? ` · ${record.level}` : ''}</div><div className="mt-0.5 text-2xs text-[#64748B]">유효기간 {expiry} · {remaining < 0 ? `${Math.abs(remaining)}일 경과` : remaining === 0 ? '오늘 만료' : `${remaining}일 남음`}</div></div>)}</div>
           </div>;
         })}</div>
         <div className="flex justify-end gap-2"><button type="button" onClick={hideAlertForFiveDays} className="rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs font-bold text-[#64748B]">5일간 보지 않기</button><button type="button" onClick={() => { setAlertHidden(true); setActiveAlert(null); }} className="rounded-lg bg-[#243B5A] px-4 py-2 text-xs font-bold text-white">닫기</button></div>
@@ -954,11 +730,11 @@ useEffect(() => {
     {modalOpen && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-900/40 p-3">
       <form onSubmit={save} className="max-h-[92vh] w-full max-w-2xl space-y-3 overflow-y-auto rounded-xl border border-[#E2E5E9] bg-white p-4 shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#E2E5E9] pb-2"><h3 className="text-sm font-bold text-[#243B5A]">{editing ? '자격정보 수정' : `${categories.find(c => c.key === category)?.label} 등록`}</h3><button type="button" onClick={() => setModalOpen(false)} aria-label="닫기"><X className="h-4 w-4"/></button></div>
-        {!editing && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="block text-[11px] font-bold text-[#64748B]">자격 구분<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="자격 구분 선택" value={form.category} onChange={value => { const next = value as Category; setForm(emptyForm(next, admin ? form.user_id : String(selfPerson?.id || ''))); setCategory(next); setSubTab('ALL'); }} options={[{ value: 'YARD', label: 'YARD 자격' }, { value: 'NATIONAL', label: '국가 자격' }, { value: 'NDT', label: '사내자격 (NDT Level)' }]} /></label><label className="block text-[11px] font-bold text-[#64748B]">성명 / 사번<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="구성원 선택" value={form.user_id} onChange={value => setField('user_id', value)} placeholder="구성원 선택" disabled={!admin} options={[{ value: '', label: '구성원 선택' }, ...selectedPeople.map(p => ({ value: String(p.id), label: `${p.name} (${p.id})` }))]} /></label></div>}
-        {editing && <div className="rounded-lg bg-[#F5F6F8] p-2 text-[11px] text-[#64748B]">대상: {personById.get(String(form.user_id))?.name || form.user_id} ({form.user_id}) · {form.category}</div>}
-        {form.category === 'YARD' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="text-[11px] font-bold text-[#64748B]">교육명 *<input className={`${inputClass} mt-1`} value={form.title} onChange={e => setField('title', e.target.value)} required /></label><label className="text-[11px] font-bold text-[#64748B]">교육일<CalendarDatePicker className={`${inputClass} mt-1`} value={form.education_completed || form.obtained_date || ''} onChange={date => { setField('education_completed', date); }} /></label><label className="text-[11px] font-bold text-[#64748B]">스티커 번호<input className={`${inputClass} mt-1`} value={form.sticker_no} onChange={e => setField('sticker_no', e.target.value)} /></label>{[1,2,3,4].map(n => <label key={n} className="text-[11px] font-bold text-[#64748B]">보수교육 {n}<CalendarDatePicker className={`${inputClass} mt-1`} value={(form as any)[`training_date_${n}`] || ''} onChange={date => setField((`training_date_${n}`) as keyof FormData, date)} /></label>)}<label className="text-[11px] font-bold text-[#64748B]">유효기간<CalendarDatePicker className={`${inputClass} mt-1`} value={form.expiry_date || addYears(form.training_date_4 || form.training_date_3 || form.training_date_2 || form.training_date_1 || form.education_completed, 2)} onChange={date => setField('expiry_date', date)} /></label></div>}
-        {form.category === 'NATIONAL' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="block text-[11px] font-bold text-[#64748B]">자격종류 *<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="국가자격 종류 선택" value={form.title} onChange={value => setField('title', value)} placeholder="선택" options={[{ value: '', label: '선택' }, ...['기사','산업기사','기능사','기술사','RI','SRI'].map(v => ({ value: v, label: v }))]} /></label><label className="text-[11px] font-bold text-[#64748B]">종목<input className={`${inputClass} mt-1`} value={form.method} onChange={e => setField('method', e.target.value)} placeholder="예: UT 기능사, 지게차 등" /></label><label className="text-[11px] font-bold text-[#64748B]">취득일<CalendarDatePicker className={`${inputClass} mt-1`} value={form.obtained_date || ''} onChange={date => setField('obtained_date', date)} /></label></div>}
-        {form.category === 'NDT' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="block text-[11px] font-bold text-[#64748B]">발급형태<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="발급형태 선택" value={form.issuer} onChange={value => setField('issuer', value)} options={[{ value: '사내', label: '사내' }, { value: 'ASNT/ISO', label: 'ASNT/ISO' }]} /></label><label className="text-[11px] font-bold text-[#64748B]">종목 *<input className={`${inputClass} mt-1`} value={form.title} onChange={e => setField('title', e.target.value)} placeholder="예: LT(BUBBLE), PT" required /></label><label className="block text-[11px] font-bold text-[#64748B]">자격종류(Level)<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="NDT Level 선택" value={form.level} onChange={value => setField('level', value)} placeholder="선택" options={[{ value: '', label: '선택' }, { value: 'Level I', label: 'Level I' }, { value: 'Level II', label: 'Level II' }, { value: 'Level III', label: 'Level III' }]} /></label><label className="text-[11px] font-bold text-[#64748B]">취득일<CalendarDatePicker className={`${inputClass} mt-1`} value={form.obtained_date || ''} onChange={date => setField('obtained_date', date)} /></label><label className="text-[11px] font-bold text-[#64748B]">유효일<CalendarDatePicker className={`${inputClass} mt-1`} value={form.expiry_date || addYears(form.obtained_date, 5)} onChange={date => setField('expiry_date', date)} /></label><label className="text-[11px] font-bold text-[#64748B]">Cert No.<input className={`${inputClass} mt-1`} value={form.cert_no} onChange={e => setField('cert_no', e.target.value)} /></label></div>}
+        {!editing && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="block text-2xs font-bold text-[#64748B]">자격 구분<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="자격 구분 선택" value={form.category} onChange={value => { const next = value as Category; setForm(emptyForm(next, admin ? form.user_id : String(selfPerson?.id || ''))); setCategory(next); setSubTab('ALL'); }} options={[{ value: 'YARD', label: 'YARD 자격' }, { value: 'NATIONAL', label: '국가 자격' }, { value: 'NDT', label: '사내자격 (NDT Level)' }]} /></label><label className="block text-2xs font-bold text-[#64748B]">성명 / 사번<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="구성원 선택" value={form.user_id} onChange={value => setField('user_id', value)} placeholder="구성원 선택" disabled={!admin} options={[{ value: '', label: '구성원 선택' }, ...selectedPeople.map(p => ({ value: String(p.id), label: `${p.name} (${p.id})` }))]} /></label></div>}
+        {editing && <div className="rounded-lg bg-[#F5F6F8] p-2 text-2xs text-[#64748B]">대상: {personById.get(String(form.user_id))?.name || form.user_id} ({form.user_id}) · {form.category}</div>}
+        {form.category === 'YARD' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="text-2xs font-bold text-[#64748B]">교육명 *<input className={`${inputClass} mt-1`} value={form.title} onChange={e => setField('title', e.target.value)} required /></label><label className="text-2xs font-bold text-[#64748B]">교육일<CalendarDatePicker soft className={`${inputClass} mt-1`} value={form.education_completed || form.obtained_date || ''} onChange={date => { setField('education_completed', date); }} /></label><label className="text-2xs font-bold text-[#64748B]">스티커 번호<input className={`${inputClass} mt-1`} value={form.sticker_no} onChange={e => setField('sticker_no', e.target.value)} /></label>{[1,2,3,4].map(n => <label key={n} className="text-2xs font-bold text-[#64748B]">보수교육 {n}<CalendarDatePicker soft className={`${inputClass} mt-1`} value={(form as any)[`training_date_${n}`] || ''} onChange={date => setField((`training_date_${n}`) as keyof FormData, date)} /></label>)}<label className="text-2xs font-bold text-[#64748B]">유효기간<CalendarDatePicker soft className={`${inputClass} mt-1`} value={form.expiry_date || addYears(form.training_date_4 || form.training_date_3 || form.training_date_2 || form.training_date_1 || form.education_completed, 2)} onChange={date => setField('expiry_date', date)} /></label></div>}
+        {form.category === 'NATIONAL' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="block text-2xs font-bold text-[#64748B]">자격종류 *<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="국가자격 종류 선택" value={form.title} onChange={value => setField('title', value)} placeholder="선택" options={[{ value: '', label: '선택' }, ...['기사','산업기사','기능사','기술사','RI','SRI'].map(v => ({ value: v, label: v }))]} /></label><label className="text-2xs font-bold text-[#64748B]">종목<input className={`${inputClass} mt-1`} value={form.method} onChange={e => setField('method', e.target.value)} placeholder="예: UT 기능사, 지게차 등" /></label><label className="text-2xs font-bold text-[#64748B]">취득일<CalendarDatePicker soft className={`${inputClass} mt-1`} value={form.obtained_date || ''} onChange={date => setField('obtained_date', date)} /></label></div>}
+        {form.category === 'NDT' && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><label className="block text-2xs font-bold text-[#64748B]">발급형태<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="발급형태 선택" value={form.issuer} onChange={value => setField('issuer', value)} options={[{ value: '사내', label: '사내' }, { value: 'ASNT/ISO', label: 'ASNT/ISO' }]} /></label><label className="text-2xs font-bold text-[#64748B]">종목 *<input className={`${inputClass} mt-1`} value={form.title} onChange={e => setField('title', e.target.value)} placeholder="예: LT(BUBBLE), PT" required /></label><label className="block text-2xs font-bold text-[#64748B]">자격종류(Level)<AppStyledSelect className={`${inputClass} mt-1`} ariaLabel="NDT Level 선택" value={form.level} onChange={value => setField('level', value)} placeholder="선택" options={[{ value: '', label: '선택' }, { value: 'Level I', label: 'Level I' }, { value: 'Level II', label: 'Level II' }, { value: 'Level III', label: 'Level III' }]} /></label><label className="text-2xs font-bold text-[#64748B]">취득일<CalendarDatePicker soft className={`${inputClass} mt-1`} value={form.obtained_date || ''} onChange={date => setField('obtained_date', date)} /></label><label className="text-2xs font-bold text-[#64748B]">유효일<CalendarDatePicker soft className={`${inputClass} mt-1`} value={form.expiry_date || addYears(form.obtained_date, 5)} onChange={date => setField('expiry_date', date)} /></label><label className="text-2xs font-bold text-[#64748B]">Cert No.<input className={`${inputClass} mt-1`} value={form.cert_no} onChange={e => setField('cert_no', e.target.value)} /></label></div>}
         <div className="flex justify-end gap-2 border-t border-[#E2E5E9] pt-3"><button type="button" onClick={() => setModalOpen(false)} className="rounded-lg border border-[#E2E5E9] px-3 py-2 text-xs font-bold text-[#64748B]">취소</button><button type="submit" disabled={saving} className="rounded-lg bg-[#243B5A] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">{saving ? '저장 중...' : '저장'}</button></div>
       </form>
     </div>}
