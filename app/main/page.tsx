@@ -48,6 +48,7 @@ import MaterialManagement from '@/components/MaterialManagement';
 import MaterialEmployee from '@/components/materialemployee';
 import EducationManagement from '@/components/EducationManagement';
 import HRManagement from '@/components/HRManagement';
+import ScheduleManager from '@/components/schedule/ScheduleManager';
 import ShipInfo from '@/components/ShipInfo';
 import ShipLocationEmployee from '@/components/ShipLocationEmployee';
 import NoticeBoard from '@/components/NoticeBoard';
@@ -80,7 +81,7 @@ export default function MainPage() {
     if (!currentUser) return undefined;
     return { id: currentUser.id, name: currentUser.name, email: currentUser.email };
   }, [currentUser?.id, currentUser?.name, currentUser?.email]);
-   const [mainTab, setMainTab] = useState<'NOTICE' | 'TASKS' | 'INVENTORY' | 'SHIP' | 'EDUCATION' | 'HR' | 'SHIP_LOCATION' | 'VEHICLE'>('NOTICE');
+   const [mainTab, setMainTab] = useState<'NOTICE' | 'TASKS' | 'INVENTORY' | 'SHIP' | 'EDUCATION' | 'HR' | 'SHIP_LOCATION' | 'VEHICLE' | 'SCHEDULE'>('NOTICE');
   const mainTabRef = useRef(mainTab);
   mainTabRef.current = mainTab;
 
@@ -909,11 +910,12 @@ if (!targetUser) {
   const companyCareer = calculateCareerDetails(currentUser.join_date);
   const totalCareer = calculateCareerDetails(currentUser.career_start_date);
 
-  // 관리자: 자주 쓰는 3개는 하단에 바로, 나머지는 '더보기'
+  // 관리자: 자주 쓰는 메뉴는 하단에 바로, 나머지는 '더보기'
   const adminMainItems = [
     { id: 'TASKS', label: '업무', icon: ListTodo },
     { id: 'INVENTORY', label: '자재', icon: Package },
     { id: 'VEHICLE', label: '차량', icon: CarFront },
+    ...(SCHEDULE_MENU_ENABLED ? [{ id: 'SCHEDULE', label: '근무표', icon: CalendarDays }] : []),
   ];
   // 교육·이벤트는 상단 학사모 아이콘으로 들어갑니다. (직원 메뉴도 동일)
   const adminMoreItems = [
@@ -1246,10 +1248,11 @@ const bottomMenuItems = isAdmin
             />
           )}
 
+          {mainTab === 'SCHEDULE' && SCHEDULE_MENU_ENABLED && isAdmin && <ScheduleManager />}
+
           {mainTab === 'HR' && (
             <HRManagement 
               isAdmin={isAdmin} 
-              isScheduleManager={!!mySchedule?.manager}
               currentUserRole={currentUser.role}
               currentUser={currentUser}
               initialAction={hrLaunchAction}

@@ -1,6 +1,6 @@
 'use client';
 
-// 인사관리 > 근무표: 보기와 내려받기는 관리자 전체, 업로드·수정·대휴 승인·휴가 내역은 권한자만
+// 메인 메뉴 > 근무표 (관리자): 보기와 내려받기는 관리자 전체, 업로드·수정·대휴 승인·휴가 내역은 권한자만
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Download, RefreshCw, Search, ShieldCheck, Upload, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
@@ -8,6 +8,7 @@ import { useAppDialog } from '@/components/AppDialog';
 import ShipCrew from '@/components/schedule/ShipCrew';
 import MonthGrid, { NoteList, type DayCell } from '@/components/schedule/MonthGrid';
 import { TopLayer, TopNotice } from '@/components/TopLayer';
+import { supabase } from '@/lib/supabase';
 import {
   cabinOf, callScheduleApi, clearMyScheduleCache, codeStyle, dateKey, daysInMonth, displayCode, isRestDay, leaveMark, matchPeople, monthLabel, normalizeCode, parseScheduleFile, THREE_SHIFTS, TWO_SHIFTS, resolveDay, spacedCode, todayKey,
   WEEKDAYS, weekdayOf, type AppPerson, type ManageMonth, type ManageRow, type MatchRow, type ParsedSheet,
@@ -333,7 +334,31 @@ function LeaveHistory({ items, busy, onDelete }: { items: NonNullable<ManageMont
   );
 }
 
-export default function ScheduleManager({ people: everyone }: { people: AppPerson[] }) {
+// 근무표를 열 때 구성원 이름만 한 번 조회합니다.
+export default function ScheduleManager() {
+  const [people, setPeople] = useState<AppPerson[] | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    setError('');
+    const { data, error: loadError } = await supabase.from('app_users').select('id, name, department, role, is_suspended').order('name', { ascending: true });
+    if (loadError) { setError('구성원 목록을 불러오지 못했습니다.'); return; }
+    setPeople((data || []).filter((u) => !u.is_suspended || u.department === '퇴사자').map((u) => ({
+      id: String(u.id), name: u.name, retired: u.department === '퇴사자',
+      admin: ['ADMIN', 'SUPER_ADMIN'].includes(String(u.role || '').trim().toUpperCase()),
+    })));
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  return (
+    <div className="w-full min-h-screen space-y-1.5 px-1 py-1.5 text-[#1F2937] sm:p-2">
+      {people ? <ScheduleBoard people={people} />
+        : error ? <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-center text-xs text-rose-700">{error} <button type="button" onClick={() => void load()} className="min-h-11 px-2 font-bold underline">다시 시도</button></div>
+          : <p className="py-10 text-center text-xs text-[#64748B]">근무표를 불러오는 중...</p>}
+    </div>
+  );
+}
+
+function ScheduleBoard({ people: everyone }: { people: AppPerson[] }) {
   const people = everyone.filter((p) => !p.retired);
   const retiredNames = new Set(everyone.filter((p) => p.retired).map((p) => p.name.replace(/\s+/g, '')));
   const dialog = useAppDialog();
