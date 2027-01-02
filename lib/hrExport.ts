@@ -26,6 +26,10 @@ export interface HRExportUser {
 
 const DEPT_ORDER = ['운영', '관리', '1팀', '2팀', '3팀', '4팀'];
 
+// 구성원 정보에서 고르는 직급 (낮은 순). 직급별 정렬은 높은 순입니다.
+export const POSITIONS = ['매니저', '프로', '책임', '이사', '상무', '전무', '부사장', '사장', '대표이사'];
+export const RANK_ORDER: Record<string, number> = Object.fromEntries([...POSITIONS].reverse().concat('사원').map((rank, index) => [rank, index + 1]));
+
 function activeUsers(users: HRExportUser[]) {
   return users.filter(u => !(u as any).is_retired && !(u as any).is_suspended && (u.department || '') !== '퇴사자');
 }
@@ -46,13 +50,12 @@ function careerYears(user: HRExportUser) {
 }
 
 function sortTeamMembers(users: HRExportUser[]) {
-  const rankOrder: Record<string, number> = { 책임: 1, 프로: 2, 매니저: 3, 사원: 4 };
   return [...users].sort((a, b) => {
     const leaderA = (a.job_title || '').trim() === '팀장' ? 0 : 1;
     const leaderB = (b.job_title || '').trim() === '팀장' ? 0 : 1;
     if (leaderA !== leaderB) return leaderA - leaderB;
-    const rankA = rankOrder[(a.position || '').trim()] ?? 99;
-    const rankB = rankOrder[(b.position || '').trim()] ?? 99;
+    const rankA = RANK_ORDER[(a.position || '').trim()] ?? 99;
+    const rankB = RANK_ORDER[(b.position || '').trim()] ?? 99;
     if (rankA !== rankB) return rankA - rankB;
     const careerDiff = careerYears(b) - careerYears(a);
     if (careerDiff) return careerDiff;

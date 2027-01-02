@@ -32,7 +32,7 @@ import { supabase } from '@/lib/supabase';
 import { uploadProfilePhotoFile } from '@/lib/photosApi';
 import { callHrUsersApi } from '@/lib/hrUsersApi';
 import { DialogCard, TopNotice, TopLayer, isInTopLayer } from '@/components/TopLayer';
-import { exportHRToExcel, exportHRToPptx } from '@/lib/hrExport';
+import { exportHRToExcel, exportHRToPptx, POSITIONS, RANK_ORDER } from '@/lib/hrExport';
 import CertManagement from './cert';
 import { useAppDialog } from '@/components/AppDialog';
 
@@ -469,12 +469,16 @@ function isFormerEmployee(user: HRUser): boolean {
   return values.some(value => /퇴사|퇴직|퇴사자|퇴직자/.test(value));
 }
 
-const RANK_ORDER: Record<string, number> = {
-  '책임': 1,
-  '프로': 2,
-  '매니저': 3,
-  '사원': 4
-};
+// 목록 뷰: 정지된 계정은 '계정 정지' 파트로 모아 보여줍니다. 원래 파트는 DB에 남겨 정지를 풀면 그대로 돌아옵니다. (퇴사자는 퇴사자로 유지)
+const SUSPENDED_PART = '계정 정지';
+const listPart = (user: HRUser) => user.is_suspended && !isFormerEmployee(user) ? SUSPENDED_PART : user.department;
+const LIST_GROUPS = ['', SUSPENDED_PART, '퇴사자'];
+const listGroup = (user: HRUser) => isFormerEmployee(user) ? 2 : user.is_suspended ? 1 : 0;
+
+function StatusBadge({ user }: { user: HRUser }) {
+  const [label, tone] = user.is_suspended ? ['정지', 'bg-rose-100 text-rose-700'] : user.work_status === '휴무' ? ['휴무', 'bg-blue-100 text-blue-700'] : ['근무중', 'bg-emerald-100 text-emerald-700'];
+  return <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${tone}`}>{label}</span>;
+}
 
 const JOB_TITLE_ORDER_IN_RANK: Record<string, number> = {
   '본부장': 1,
@@ -1709,9 +1713,11 @@ export default function HRManagement({
         career_start_date: formData.career_start_date || null,
       };
 
-      // 계정 정지/해제는 관리자만 변경할 수 있습니다.
+      // 계정 정지/해제와 파트·직급·직책·분야는 관리자만 변경할 수 있습니다. (서버에서도 막습니다)
       if (isAdmin) {
         payload.is_suspended = Boolean(formData.is_suspended);
+      } else {
+        for (const key of ['department', 'position', 'job_title', 'field']) delete payload[key];
       }
 
       // 생년월일은 인사정보 전용 birth_date 컬럼에 저장합니다.
@@ -1871,7 +1877,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
     return (
       (u.name || '').toLowerCase().includes(term) ||
       (u.id || '').toLowerCase().includes(term) ||
-      (u.department || '').toLowerCase().includes(term) ||
+      (listPart(u) || '').toLowerCase().includes(term) ||
       (u.position || '').toLowerCase().includes(term) ||
       (u.job_title || '').toLowerCase().includes(term) ||
       (u.field || '').toLowerCase().includes(term) ||
@@ -1883,8 +1889,8 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
   });
 
   const listViewUsers = [...filteredUsers].sort((a, b) => {
-    const formerDifference = Number(isFormerEmployee(a)) - Number(isFormerEmployee(b));
-    if (formerDifference !== 0) return formerDifference;
+    const groupDifference = listGroup(a) - listGroup(b);
+    if (groupDifference !== 0) return groupDifference;
     return (a.name || '').localeCompare(b.name || '', 'ko');
   });
 
@@ -1989,6 +1995,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
             </button>
           )}
 
+          {isAdmin && <>
           <button
             type="button"
             onClick={() => exportHRToExcel(users)}
@@ -2004,6 +2011,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
           >
             PPT 출력
           </button>
+          </>}
           </>}
         </div>
       </div>
@@ -2552,15 +2560,17 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
               const totalCareer = calculateCareerDetails(u.career_start_date);
               const age = calculateAge(u.birth_date) ?? u.age;
 
-              const isFirstFormer = isFormerEmployee(u) && (index === 0 || !isFormerEmployee(listViewUsers[index - 1]));
+              const group = listGroup(u);
+              const isGroupStart = group > 0 && (index === 0 || listGroup(listViewUsers[index - 1]) !== group);
               return (
                 <Fragment key={u.id}>
-                {isFirstFormer && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">퇴사자</div>}
+                {isGroupStart && <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800">{LIST_GROUPS[group]}</div>}
                 <div className={`bg-white p-2.5 border rounded-xl shadow-xs space-y-1.5 ${isFormerEmployee(u) ? 'border-amber-200' : 'border-[#E2E5E9]'}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-xs text-[#1F2937]">{u.name}</span>
+                        <StatusBadge user={u} />
                         {age && <span className="text-[10px] text-[#243B5A] font-bold">({age}세)</span>}
                         {u.id && <span className="text-[10px] text-[#64748B] font-mono">({u.id})</span>}
                         {isSelf(u) && (
@@ -2571,7 +2581,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                       </div>
                       <div className="text-[10px] text-[#64748B] flex items-center gap-1 flex-wrap">
                         <span className="px-1.5 py-0.5 bg-[#F5F6F8] font-medium rounded border border-[#E2E5E9]">
-                          {u.department || '미지정'} · {u.position || '사원'} {u.job_title && u.job_title !== '없음' ? `(${u.job_title}${u.field ? `/${u.field}` : ''})` : ''}
+                          {listPart(u) || '미지정'} · {u.position || '사원'} {u.job_title && u.job_title !== '없음' ? `(${u.job_title}${u.field ? `/${u.field}` : ''})` : ''}
                         </span>
                       </div>
                     </div>
@@ -2655,15 +2665,16 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 {listViewUsers.map((u, index) => {
                   const canEdit = canEditUser(u);
                   const age = calculateAge(u.birth_date) ?? u.age;
-                  const isFirstFormer = isFormerEmployee(u) && (index === 0 || !isFormerEmployee(listViewUsers[index - 1]));
+                  const group = listGroup(u);
+                  const isGroupStart = group > 0 && (index === 0 || listGroup(listViewUsers[index - 1]) !== group);
                   return (
                     <Fragment key={u.id}>
-                    {isFirstFormer && <tr><td colSpan={10} className="border-y border-amber-200 bg-amber-50 px-3 py-2 font-bold text-amber-800">퇴사자</td></tr>}
+                    {isGroupStart && <tr><td colSpan={10} className="border-y border-amber-200 bg-amber-50 px-3 py-2 font-bold text-amber-800">{LIST_GROUPS[group]}</td></tr>}
                     <tr className={`transition ${isFormerEmployee(u) ? 'bg-amber-50/30 hover:bg-amber-50/60' : 'hover:bg-[#F5F6F8]/60'}`}>
                       <td className="p-3 font-bold text-[#1F2937]">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span>{u.name}</span>
-                          <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${u.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{u.work_status === '휴무' ? '휴무' : '근무중'}</span>
+                          <StatusBadge user={u} />
                           {age && <span className="text-xs text-[#243B5A] font-bold">({age}세)</span>}
                           {u.id && <span className="text-[10px] text-[#64748B] font-mono font-normal">({u.id})</span>}
                           {isSelf(u) && (
@@ -2674,7 +2685,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                         </div>
                       </td>
                       <td className="p-3 text-[#1F2937]">
-                        {u.department} / {u.position} {u.job_title && u.job_title !== '없음' ? `(${u.job_title}${u.field ? `/${u.field}` : ''})` : ''}
+                        {listPart(u)} / {u.position} {u.job_title && u.job_title !== '없음' ? `(${u.job_title}${u.field ? `/${u.field}` : ''})` : ''}
                       </td>
                       <td className="p-3 font-medium">
                         <div>
@@ -3105,10 +3116,12 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 </div>
               </div>
 
+              {!isAdmin && <p className="text-[9px] text-[#64748B]">파트·직급·직책·분야는 관리자만 수정할 수 있습니다.</p>}
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block font-bold text-[#64748B] mb-1">파트 (부서)</label>
                   <StyledDropdown
+                    disabled={!isAdmin}
                     value={formData.department}
                     onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                     className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:bg-white focus:border-[#243B5A] outline-none cursor-pointer"
@@ -3118,13 +3131,14 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 </div>
                 <div>
                   <label className="block font-bold text-[#64748B] mb-1">직급</label>
-                  <input
-                    type="text"
-                    placeholder="예: 책임, 프로 등"
+                  <StyledDropdown
+                    disabled={!isAdmin}
                     value={formData.position}
                     onChange={(e) => setFormData({ ...formData, position: e.target.value })}
-                    className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:bg-white focus:border-[#243B5A] outline-none"
-                  />
+                    className="w-full"
+                  >
+                    {Array.from(new Set([...POSITIONS, formData.position].filter(Boolean))).map(rank => <option key={rank} value={rank}>{rank}</option>)}
+                  </StyledDropdown>
                 </div>
               </div>
 
@@ -3132,6 +3146,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 <div>
                   <label className="block font-bold text-[#64748B] mb-1">직책</label>
                   <StyledDropdown
+                    disabled={!isAdmin}
                     value={formData.job_title}
                     onChange={(e) => setFormData({ ...formData, job_title: e.target.value })}
                     className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:bg-white focus:border-[#243B5A] outline-none cursor-pointer"
@@ -3146,6 +3161,7 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 <div>
                   <label className="block font-bold text-[#64748B] mb-1">분야</label>
                   <StyledDropdown
+                    disabled={!isAdmin}
                     value={formData.field}
                     onChange={(e) => setFormData({ ...formData, field: e.target.value })}
                     className="w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:bg-white focus:border-[#243B5A] outline-none cursor-pointer"

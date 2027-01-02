@@ -11,13 +11,13 @@ import {
 export const runtime = 'nodejs';
 
 // 직원 정보(app_users) 등록·수정·삭제는 모두 이 API에서 로그인 세션을 확인한 뒤 처리합니다.
-// 본인이 바꿀 수 있는 항목. 권한(role)·계정 정지·사번·비밀번호 관련 항목은 넣지 마세요.
+// 본인이 바꿀 수 있는 항목. 파트·직급·직책·분야·권한(role)·계정 정지·사번·비밀번호 관련 항목은 넣지 마세요.
 const SELF_FIELDS = new Set([
-  'name', 'email', 'department', 'position', 'job_title', 'work_status', 'field', 'phone', 'address',
+  'name', 'email', 'work_status', 'phone', 'address',
   'experience', 'internal_certificates', 'national_certificates', 'national_cert_details',
   'yard_cert_details', 'ndt_certificates', 'join_date', 'career_start_date', 'birth_date', 'photo_url',
 ]);
-const ADMIN_ONLY_FIELDS = new Set(['id', 'role', 'is_suspended']);
+const ADMIN_ONLY_FIELDS = new Set(['id', 'role', 'is_suspended', 'department', 'position', 'job_title', 'field']);
 const ROLES = new Set(['USER', 'TEAM_LEADER', 'ADMIN', 'SUPER_ADMIN', 'WORK_ADMIN']);
 
 const fail = (error: string, status: number) => NextResponse.json({ success: false, error }, { status });
