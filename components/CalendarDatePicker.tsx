@@ -1,21 +1,24 @@
 'use client';
 
-// 공용 날짜 선택: 직접 입력(YYYY-MM-DD 또는 8자리) + 달력 팝업. 자재 화면과 소모품 사용량 화면이 같이 씁니다.
+// 공용 날짜 선택: 직접 입력(YYYY-MM-DD 또는 8자리) + 달력 팝업. 자재·소모품 사용량·교육·인사관리·자격증 화면이 같이 씁니다.
 import { useEffect, useRef, useState } from 'react';
 import { isInTopLayer } from '@/components/TopLayer';
 import { AppSelect, YEAR_OPTIONS, MONTH_OPTIONS } from '@/components/AppSelect';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar as CalendarIcon, CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export default function CalendarDatePicker({
   value,
   onChange,
-  className = 'w-full px-2.5 py-1.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]',
+  soft = false,
+  className = soft ? 'w-full p-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-lg text-xs text-[#1F2937] focus:bg-white focus:border-[#243B5A] outline-none' : 'w-full px-2.5 py-1.5 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-[#1F2937]',
   label,
 }: {
   value: string;
   onChange: (value: string) => void;
   className?: string;
   label?: string;
+  /** 인사관리·자격증 화면의 연한 모양 */
+  soft?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const initialDate = value && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -74,8 +77,8 @@ export default function CalendarDatePicker({
   };
 
   return (
-    <div ref={rootRef} className="relative w-full min-w-0 space-y-1">
-      {label && <label className="block text-[11px] font-semibold text-[#1F2937]">{label}</label>}
+    <div ref={rootRef} className={`relative w-full min-w-0 ${soft ? '' : 'space-y-1'}`}>
+      {label && <label className="block text-2xs font-semibold text-[#1F2937]">{label}</label>}
       <div className="flex min-w-0 items-center gap-1">
         <input type="text" inputMode="numeric" value={inputText}
           onChange={event => setInputText(event.target.value)} onBlur={commitTypedDate}
@@ -88,11 +91,11 @@ export default function CalendarDatePicker({
             setViewYear(current.getFullYear()); setViewMonth(current.getMonth());
           }
           setIsOpen(open => !open);
-        }} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E5E9] bg-white text-[#243B5A] transition-colors hover:bg-[#F5F6F8]" aria-label="달력 열기" aria-haspopup="dialog" aria-expanded={isOpen}>
-          <CalendarIcon className="h-4 w-4" />
+        }} className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#E2E5E9] transition-colors ${soft ? 'bg-[#F5F6F8] text-[#64748B] hover:bg-[#EEF2F7]' : 'bg-white text-[#243B5A] hover:bg-[#F5F6F8]'}`} aria-label="달력 열기" aria-haspopup="dialog" aria-expanded={isOpen}>
+          {soft ? <CalendarDays size={16} /> : <CalendarIcon className="h-4 w-4" />}
         </button>
       </div>
-      {isOpen && <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/25 p-4" onClick={() => setIsOpen(false)}>
+      {isOpen && <div className={`fixed inset-0 z-[9999] flex items-center justify-center p-4 ${soft ? 'bg-black/10' : 'bg-slate-900/25'}`} onClick={() => setIsOpen(false)}>
         <div role="dialog" aria-modal="true" aria-label="날짜 선택" onClick={event => event.stopPropagation()}
           className="relative max-h-[calc(100dvh-32px)] w-[min(320px,calc(100vw-32px))] overflow-y-auto rounded-2xl border border-[#E2E5E9] bg-white p-3 text-[#1F2937] shadow-[0_12px_32px_rgba(15,23,42,0.18)]">
           <div className="mb-3 flex items-center justify-between gap-2">
@@ -104,7 +107,7 @@ export default function CalendarDatePicker({
             <button type="button" onClick={() => moveMonth(1)} aria-label="다음 달" className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] text-[#243B5A] hover:bg-[#EEF2F7]"><ChevronRight className="h-4 w-4" /></button>
           </div>
           <div className="grid grid-cols-7 gap-1 text-center">
-            {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => <div key={day} className={`py-1 text-[11px] font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{day}</div>)}
+            {['일', '월', '화', '수', '목', '금', '토'].map((day, index) => <div key={day} className={`py-1 text-2xs font-semibold ${index === 0 ? 'text-[#DC2626]' : index === 6 ? 'text-[#2563EB]' : 'text-[#64748B]'}`}>{day}</div>)}
             {Array.from({ length: firstDay }, (_, index) => <div key={`empty-${index}`} />)}
             {Array.from({ length: daysInMonth }, (_, index) => {
               const day = index + 1;
@@ -116,7 +119,7 @@ export default function CalendarDatePicker({
           <div className="mt-3 flex items-center justify-between border-t border-[#E2E5E9] pt-2">
             <button type="button" onClick={() => { const date = today; setViewYear(now.getFullYear()); setViewMonth(now.getMonth()); onChange(date); setInputText(date); setIsOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#243B5A] hover:bg-[#F5F6F8]">오늘</button>
             <div className="flex items-center gap-1">
-              {selected && <button type="button" onClick={() => { onChange(''); setInputText(''); setIsOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8]">지우기</button>}
+              {selected && <button type="button" onClick={() => { onChange(''); setInputText(''); setIsOpen(false); }} className="rounded-lg px-3 py-2 text-xs font-semibold text-[#64748B] hover:bg-[#F5F6F8]">{soft ? '날짜 지우기' : '지우기'}</button>}
               <button type="button" onClick={() => setIsOpen(false)} className="rounded-lg bg-[#243B5A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1B2F49]">닫기</button>
             </div>
           </div>

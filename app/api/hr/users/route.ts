@@ -118,6 +118,18 @@ export async function POST(request: NextRequest) {
     // 아래 작업은 관리자만 가능합니다.
     if (!actor.isAdmin) return fail('관리자만 처리할 수 있습니다.', 403);
 
+    if (action === 'login-stats') {
+      const { data, error } = await supabase
+        .from('app_users')
+        .select('id, name, department, role, login_count, last_login_at')
+        .order('last_login_at', { ascending: false, nullsFirst: false });
+      if (error) {
+        console.error('로그인 현황 조회 오류:', error.message);
+        return fail('로그인 현황을 불러오지 못했습니다.', 500);
+      }
+      return NextResponse.json({ success: true, loginStats: data || [] }, { headers: { 'Cache-Control': 'no-store' } });
+    }
+
     if (action === 'create') {
       const { fields, error } = pickFields(body?.user, true);
       if (error) return fail(error, 400);

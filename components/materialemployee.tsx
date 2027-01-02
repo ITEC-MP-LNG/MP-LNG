@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import UsageMemoPicker, { rememberUsageMemo } from './UsageMemoPicker';
 import { supabase } from '@/lib/supabase';
+import { isReplacedItem } from '@/lib/calibration';
 import type { AppUser, InventoryItem } from './MaterialManagement';
 
 interface MaterialEmployeeProps {
@@ -90,10 +91,12 @@ async function changeStock(id: string | number, delta: number, label: string) {
 
 export default function MaterialEmployee({
   currentUser,
-  inventoryList = [],
+  inventoryList: allInventory = [],
   loadingInventory,
   fetchInventory,
 }: MaterialEmployeeProps) {
+  // 교정 때 교체되어 나간 자재는 보여주지 않습니다.
+  const inventoryList = useMemo(() => allInventory.filter(item => !isReplacedItem(item)), [allInventory]);
   const me = currentUser?.name || '작업자';
 
   const [mode, setMode] = useState<Mode>('take');

@@ -30,7 +30,8 @@ const idRows = async (action: string, payload: Fields) => {
 };
 
 // ── 직원: 본인 업무만 ──
-export const saveMyTaskStatus = (id: string, status: string, remarks: string) => oneRow('my-status', { id, status, remarks });
+/** notifyBlocked: '진행 안 됨'이면 관리자에게 푸시를 보냅니다. */
+export const saveMyTaskStatus = (id: string, status: string, remarks: string, notifyBlocked = false) => oneRow('my-status', { id, status, remarks, ...(notifyBlocked ? { notifyBlocked } : {}) });
 export const saveMyTaskRemarks = (id: string, remarks: string) => oneRow('my-remarks', { id, remarks });
 export const saveMyNightTask = (task: { id?: string; title: string; description: string; date: string }) => oneRow('my-night', task);
 

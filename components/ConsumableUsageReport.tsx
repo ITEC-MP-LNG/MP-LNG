@@ -119,10 +119,10 @@ export default function ConsumableUsageReport({ open, onClose, items, categories
 
   // 자재 화면의 필터 버튼·팝업·달력과 같은 모양을 씁니다.
   const segBtn = (g: UsageGranularity) =>
-    `flex-1 px-2.5 py-1.5 rounded-md border text-[11px] font-semibold transition ${
+    `flex-1 px-2.5 py-1.5 rounded-md border text-2xs font-semibold transition ${
       granularity === g ? 'bg-[#243B5A] border-[#243B5A] text-white' : 'bg-white border-[#E2E5E9] text-[#64748B] hover:bg-[#F5F6F8]'
     }`;
-  const chip = 'px-2.5 py-1.5 rounded-md border border-[#E2E5E9] bg-white text-[11px] font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition';
+  const chip = 'px-2.5 py-1.5 rounded-md border border-[#E2E5E9] bg-white text-2xs font-semibold text-[#64748B] hover:bg-[#F5F6F8] transition';
   const dateInputClass = 'w-full px-2.5 py-2 bg-[#F5F6F8] border border-[#E2E5E9] rounded-md text-xs text-[#1F2937]';
 
   return (
@@ -136,7 +136,7 @@ export default function ConsumableUsageReport({ open, onClose, items, categories
             <h3 className="text-sm font-bold">소모품 사용량</h3>
             <button type="button" onClick={onClose} aria-label="닫기"><X className="h-4 w-4" /></button>
           </div>
-          <p className="text-[11px] text-[#64748B]">직원이 등록한 소모성 사용 기록을 주별·월별·기간으로 모아 봅니다. Excel로 내려받으면 소모성 현황 뒤에 사용량 시트가 붙습니다.</p>
+          <p className="text-2xs text-[#64748B]">직원이 등록한 소모성 사용 기록을 주별·월별·기간으로 모아 봅니다. Excel로 내려받으면 소모성 현황 뒤에 사용량 시트가 붙습니다.</p>
 
           <div className="flex gap-1.5">
             {(['week', 'month', 'range'] as UsageGranularity[]).map((g) => (
@@ -153,7 +153,7 @@ export default function ConsumableUsageReport({ open, onClose, items, categories
               <CalendarDatePicker label="종료일" value={end} className={dateInputClass}
                 onChange={(v) => { setEnd(v); setReport(null); }} />
               <div className="space-y-1">
-                <label className="block text-[11px] font-semibold text-[#1F2937]">카테고리</label>
+                <label className="block text-2xs font-semibold text-[#1F2937]">카테고리</label>
                 <Select value={category} onValueChange={(v) => { setCategory(v); setReport(null); }}>
                   <SelectTrigger aria-label="소모품 카테고리" className="h-9 w-full border-[#E2E5E9] bg-white text-xs text-[#1F2937]">
                     <SelectValue placeholder="전체" />
@@ -177,7 +177,7 @@ export default function ConsumableUsageReport({ open, onClose, items, categories
               </button>
             </div>
             {granularity === 'week' && weekCount > MAX_WEEK_COLUMNS && (
-              <p className="text-[11px] text-[#B45309]">주별은 최대 {MAX_WEEK_COLUMNS}주까지 볼 수 있습니다. (현재 {weekCount}주)</p>
+              <p className="text-2xs text-[#B45309]">주별은 최대 {MAX_WEEK_COLUMNS}주까지 볼 수 있습니다. (현재 {weekCount}주)</p>
             )}
           </div>
         </div>
@@ -189,7 +189,7 @@ export default function ConsumableUsageReport({ open, onClose, items, categories
           )}
           {report && report.rows.length > 0 && (
             <>
-              <p className="mb-2 text-[11px] text-[#64748B]">
+              <p className="mb-2 text-2xs text-[#64748B]">
                 {report.start} ~ {report.end} · {GRANULARITY_LABEL[report.granularity]} · 사용 {report.details.length}건, 품목 {report.rows.length}개
               </p>
               <div className="overflow-x-auto rounded-lg border border-[#E2E5E9]">
@@ -208,7 +208,7 @@ export default function ConsumableUsageReport({ open, onClose, items, categories
                       <tr key={r.key} className="text-[#1F2937] hover:bg-[#F8FAFC]">
                         <td className="sticky left-0 z-10 border-b border-r border-[#E2E5E9] bg-white px-2.5 py-1.5">
                           <div className="font-semibold">{r.name}</div>
-                          <div className="text-[10px] text-[#94A3B8]">{r.category}</div>
+                          <div className="text-2xs text-[#94A3B8]">{r.category}</div>
                         </td>
                         {report.buckets.map((b) => (
                           <td key={b.key} className={`border-b border-r border-[#E2E5E9] px-2 py-1.5 text-center ${r.byBucket[b.key] ? '' : 'text-[#CBD5E1]'}`}>
@@ -216,7 +216,7 @@ export default function ConsumableUsageReport({ open, onClose, items, categories
                           </td>
                         ))}
                         <td className="border-b border-[#E2E5E9] px-2 py-1.5 text-center font-bold text-[#243B5A]">
-                          {r.total} <span className="text-[10px] font-normal text-[#94A3B8]">{r.unit}</span>
+                          {r.total} <span className="text-2xs font-normal text-[#94A3B8]">{r.unit}</span>
                         </td>
                       </tr>
                     ))}
@@ -230,7 +230,7 @@ export default function ConsumableUsageReport({ open, onClose, items, categories
                   </tbody>
                 </table>
               </div>
-              <p className="mt-2 text-[10px] text-[#94A3B8]">맨 아래 합계는 단위가 다른 품목도 숫자만 더한 값입니다. 품목별 합계를 기준으로 보세요.</p>
+              <p className="mt-2 text-2xs text-[#94A3B8]">맨 아래 합계는 단위가 다른 품목도 숫자만 더한 값입니다. 품목별 합계를 기준으로 보세요.</p>
             </>
           )}
         </div>

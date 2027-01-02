@@ -650,7 +650,7 @@ export default function ProcedureAiModal({
               <h2 className="text-sm font-bold text-[#1F2937] sm:text-base">
                 절차서 AI 질의응답
               </h2>
-              <p className="text-[11px] text-[#64748B]">
+              <p className="text-2xs text-[#64748B]">
                 {isAdmin
                   ? '관리자 모드 · 절차서 질의 및 PDF·동의어 관리'
                   : '직원 모드 · 등록된 절차서 기준 질의'}
@@ -700,7 +700,7 @@ export default function ProcedureAiModal({
                     <Upload className="h-3.5 w-3.5" />
                     관리자 절차서 PDF 업로드
                   </span>
-                  <span className="text-[10px] text-[#64748B]">PDF 전용</span>
+                  <span className="text-2xs text-[#64748B]">PDF 전용</span>
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -740,7 +740,7 @@ export default function ProcedureAiModal({
                   />
                 </label>
 
-                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#475569]">
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-2xs text-[#475569]">
                   <input
                     type="checkbox"
                     checked={analyzeFigures}
@@ -749,13 +749,13 @@ export default function ProcedureAiModal({
                   />
                   <span>
                     그림·도표 분석 포함 (Gemini 1회 사용 · 스캔 PDF도 읽음)
-                    <span className="block text-[10px] text-[#64748B]">
+                    <span className="block text-2xs text-[#64748B]">
                       PDF가 AI 서비스로 전송됩니다. 대외비 문서는 켜지 마세요.
                     </span>
                   </span>
                 </label>
 
-                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#475569]">
+                <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-2xs text-[#475569]">
                   <input
                     type="checkbox"
                     checked={supplementText}
@@ -764,7 +764,7 @@ export default function ProcedureAiModal({
                   />
                   <span>
                     AI 본문 보완 (Gemini 1회 사용 · 글꼴 문제로 빠진 글자 채우기)
-                    <span className="block text-[10px] text-[#64748B]">
+                    <span className="block text-2xs text-[#64748B]">
                       AI가 PDF를 다시 읽어, 텍스트 추출에서 빠진 줄만 추가로 저장합니다. PDF가 AI 서비스로 전송됩니다.
                     </span>
                   </span>
@@ -792,13 +792,13 @@ export default function ProcedureAiModal({
                 )}
 
                 {uploadWarning && (
-                  <div className="rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-[11px] font-medium text-[#243B5A]">
+                  <div className="rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-2xs font-medium text-[#243B5A]">
                     {uploadWarning}
                   </div>
                 )}
 
                 {figurePreview && (
-                  <details className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-[11px] text-[#475569]">
+                  <details className="rounded-lg border border-[#E2E5E9] bg-white px-3 py-2 text-2xs text-[#475569]">
                     <summary className="cursor-pointer font-bold text-[#243B5A]">
                       그림·도표 분석 결과 확인 (AI가 읽은 값이 맞는지 확인하세요)
                     </summary>
@@ -814,13 +814,13 @@ export default function ProcedureAiModal({
                   <span className="text-xs font-bold text-[#1F2937]">
                     등록된 절차서 관리
                   </span>
-                  <span className="text-[11px] text-[#64748B]">
+                  <span className="text-2xs text-[#64748B]">
                     {loadingDocs ? '불러오는 중...' : `${procedures.length}건`}
                   </span>
                 </div>
 
                 {manageMessage && (
-                  <div className="rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-[11px] font-medium text-[#243B5A]">
+                  <div className="rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-2xs font-medium text-[#243B5A]">
                     {manageMessage}
                   </div>
                 )}
@@ -848,7 +848,7 @@ export default function ProcedureAiModal({
                               type="button"
                               disabled={managingCode === proc.docCode}
                               onClick={() => handleRenameProcedure(proc.docCode)}
-                              className="rounded bg-[#243B5A] px-2.5 py-1 text-[11px] font-bold text-white"
+                              className="rounded bg-[#243B5A] px-2.5 py-1 text-2xs font-bold text-white"
                             >
                               저장
                             </button>
@@ -858,7 +858,7 @@ export default function ProcedureAiModal({
                                 setEditingCode(null);
                                 setEditingTitle('');
                               }}
-                              className="rounded border border-[#E2E5E9] bg-white px-2 py-1 text-[11px] text-[#64748B]"
+                              className="rounded border border-[#E2E5E9] bg-white px-2 py-1 text-2xs text-[#64748B]"
                             >
                               취소
                             </button>
@@ -869,7 +869,7 @@ export default function ProcedureAiModal({
                               <div className="truncate font-bold text-[#1F2937]">
                                 {proc.docTitle}
                               </div>
-                              <div className="text-[10px] text-[#64748B]">
+                              <div className="text-2xs text-[#64748B]">
                                 {proc.docCode} · 활성 {proc.activeCount}조각
                               </div>
                             </div>
@@ -911,7 +911,7 @@ export default function ProcedureAiModal({
                     <Tags className="h-3.5 w-3.5 text-[#243B5A]" />
                     동의어·약어 추가 (쉼표로 구분)
                   </span>
-                  <span className="text-[11px] text-[#64748B]">
+                  <span className="text-2xs text-[#64748B]">
                     추가 {synonyms.length}건
                   </span>
                 </div>
@@ -943,7 +943,7 @@ export default function ProcedureAiModal({
                 </form>
 
                 {synMessage && (
-                  <div className="rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-[11px] font-medium text-[#243B5A]">
+                  <div className="rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-2xs font-medium text-[#243B5A]">
                     {synMessage}
                   </div>
                 )}
@@ -953,7 +953,7 @@ export default function ProcedureAiModal({
                     {synonyms.map((syn) => (
                       <div
                         key={syn.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 py-1.5 text-[11px]"
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-2.5 py-1.5 text-2xs"
                       >
                         <span className="truncate text-[#1F2937]">
                           <strong>{syn.group_label || '묶음'}:</strong>{' '}
@@ -979,7 +979,7 @@ export default function ProcedureAiModal({
                     <ImageIcon className="h-3.5 w-3.5 text-[#243B5A]" />
                     절차서 그림 등록 (그래프·플로우차트)
                   </span>
-                  <span className="text-[11px] text-[#64748B]">등록 {figList.length}장</span>
+                  <span className="text-2xs text-[#64748B]">등록 {figList.length}장</span>
                 </div>
 
                 <form onSubmit={handleSaveFigure} className="space-y-2">
@@ -989,13 +989,13 @@ export default function ProcedureAiModal({
                         type="file"
                         accept="image/*"
                         onChange={(e) => void handlePickFigureFile(e.target.files?.[0] || null)}
-                        className="block w-full text-[11px] text-[#1F2937] file:mr-2 file:rounded-lg file:border-0 file:bg-[#243B5A] file:px-3 file:py-1.5 file:text-[11px] file:font-bold file:text-white"
+                        className="block w-full text-2xs text-[#1F2937] file:mr-2 file:rounded-lg file:border-0 file:bg-[#243B5A] file:px-3 file:py-1.5 file:text-2xs file:font-bold file:text-white"
                       />
                       {figPreview && (
                         <div className="mt-1.5 flex items-center gap-2">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={figPreview} alt="미리보기" className="h-16 w-24 rounded border border-[#E2E5E9] bg-white object-contain" />
-                          <span className="text-[10px] text-[#64748B]">{figInfo} (webp로 자동 변환)</span>
+                          <span className="text-2xs text-[#64748B]">{figInfo} (webp로 자동 변환)</span>
                         </div>
                       )}
                     </div>
@@ -1059,7 +1059,7 @@ export default function ProcedureAiModal({
                 </form>
 
                 {figMessage && (
-                  <div className="rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-[11px] font-medium text-[#243B5A]">
+                  <div className="rounded-lg bg-[#F5F6F8] px-2.5 py-1.5 text-2xs font-medium text-[#243B5A]">
                     {figMessage}
                   </div>
                 )}
@@ -1069,7 +1069,7 @@ export default function ProcedureAiModal({
                     {figList.map((fig) => (
                       <div
                         key={fig.id}
-                        className="flex items-center gap-2 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-[11px]"
+                        className="flex items-center gap-2 rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] p-1.5 text-2xs"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
@@ -1081,7 +1081,7 @@ export default function ProcedureAiModal({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-bold text-[#1F2937]">{fig.title}</div>
-                          <div className="truncate text-[10px] text-[#64748B]">
+                          <div className="truncate text-2xs text-[#64748B]">
                             {(fig.keywords || []).join(', ') || '키워드 없음'}
                           </div>
                         </div>
@@ -1188,7 +1188,7 @@ export default function ProcedureAiModal({
                       className="w-full cursor-zoom-in rounded-lg border border-[#E2E5E9] bg-white object-contain"
                     />
                     {(fig.caption || fig.docCode || fig.page) && (
-                      <div className="text-[11px] text-[#64748B]">
+                      <div className="text-2xs text-[#64748B]">
                         {fig.caption}
                         {(fig.docCode || fig.page) && (
                           <span>
@@ -1212,7 +1212,7 @@ export default function ProcedureAiModal({
               </div>
 
               {uniqueSourceTitles.length > 0 && (
-                <div className="border-t border-[#E2E5E9] pt-2 text-[11px] text-[#64748B]">
+                <div className="border-t border-[#E2E5E9] pt-2 text-2xs text-[#64748B]">
                   참고 절차서: {uniqueSourceTitles.join(', ')}
                 </div>
               )}
@@ -1231,11 +1231,11 @@ export default function ProcedureAiModal({
                       key={`${ex.docCode}-${idx}`}
                       className="rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] p-2.5"
                     >
-                      <div className="mb-1 text-[10px] font-bold text-[#64748B]">
+                      <div className="mb-1 text-2xs font-bold text-[#64748B]">
                         {ex.docTitle}
                         {ex.isFigure ? ' · 그림/도표 분석(AI가 읽은 내용)' : ''}
                       </div>
-                      <div className="whitespace-pre-wrap break-words text-[11px] leading-relaxed text-[#1F2937]">
+                      <div className="whitespace-pre-wrap break-words text-2xs leading-relaxed text-[#1F2937]">
                         {ex.content}
                       </div>
                     </div>

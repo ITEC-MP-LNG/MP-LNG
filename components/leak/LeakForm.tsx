@@ -2,7 +2,7 @@
 
 // Leak 등록·수정 화면 (관리자). 사진은 위치/반응/결함 3장, 도면은 TK에 맞게 TK1 / TK2~4 / DF.
 
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Camera, Loader2, Trash2, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { TopLayer } from '@/components/TopLayer';
@@ -83,7 +83,7 @@ function ChipInput({
 }) {
   return (
     <div>
-      <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">{label}</label>
+      <label className="block text-2xs font-semibold text-[#1F2937] mb-1">{label}</label>
       {options && (
         <div className="flex flex-wrap gap-1 mb-1">
           {options.map((o) => (
@@ -91,7 +91,7 @@ function ChipInput({
               key={o}
               type="button"
               onClick={() => onChange(value === o ? '' : o)}
-              className={`min-h-[32px] px-2.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
+              className={`min-h-[32px] px-2.5 rounded-md text-2xs font-semibold border cursor-pointer ${
                 value === o ? 'bg-[#243B5A] text-white border-[#243B5A]' : 'bg-white text-[#475569] border-[#CBD5E1]'
               }`}
             >
@@ -256,7 +256,7 @@ export default function LeakForm({
           <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <div className="col-span-2 sm:col-span-1">
-                <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">호선 (등록된 호선)</label>
+                <label className="block text-2xs font-semibold text-[#1F2937] mb-1">호선 (등록된 호선)</label>
                 <AppSelect
                   ariaLabel="호선 선택"
                   value={shipNo}
@@ -265,10 +265,10 @@ export default function LeakForm({
                   onChange={(v) => setShipNo(v)}
                   className="w-full min-h-[40px] rounded-lg border border-[#E2E5E9] bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#243B5A]"
                 />
-                {ship && <div className="mt-1 text-[10px] text-[#64748B]">구분: {SHIP_KIND_LABEL[kind]}</div>}
+                {ship && <div className="mt-1 text-2xs text-[#64748B]">구분: {SHIP_KIND_LABEL[kind]}</div>}
               </div>
               <div className="col-span-2 sm:col-span-1">
-                <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">구분</label>
+                <label className="block text-2xs font-semibold text-[#1F2937] mb-1">구분</label>
                 <div className="flex rounded-lg border border-[#E2E5E9] overflow-hidden">
                   {[true, false].map((v) => (
                     <button
@@ -287,9 +287,9 @@ export default function LeakForm({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">TK</label>
+              <label className="block text-2xs font-semibold text-[#1F2937] mb-1">TK</label>
               {!ship ? (
-                <div className="text-[11px] text-[#94A3B8]">호선을 먼저 선택하세요.</div>
+                <div className="text-2xs text-[#94A3B8]">호선을 먼저 선택하세요.</div>
               ) : kind !== 'LNG' ? (
                 <div className="text-xs font-semibold text-[#243B5A]">DF ({SHIP_KIND_LABEL[kind]}){hasLeakMap(kind) ? ' — DF He 도면 사용' : ''}</div>
               ) : (
@@ -320,7 +320,7 @@ export default function LeakForm({
             <ChipInput label="비고" value={note} onChange={setNote} placeholder="예: 용접누락" />
 
             <div>
-              <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">사진 (위치 · 반응 · 결함)</label>
+              <label className="block text-2xs font-semibold text-[#1F2937] mb-1">사진 (위치 · 반응 · 결함)</label>
               <div className="grid grid-cols-3 gap-2">
                 {LEAK_SLOTS.map((s) => {
                   const st = slots[s];
@@ -328,7 +328,7 @@ export default function LeakForm({
                   return (
                     <div key={s} className="rounded-lg border border-[#E2E5E9] overflow-hidden">
                       <div className="flex items-center justify-between px-1.5 py-1 bg-slate-50 border-b border-[#E2E5E9]">
-                        <span className="text-[11px] font-semibold text-[#243B5A]">{LEAK_SLOT_LABEL[s]}</span>
+                        <span className="text-2xs font-semibold text-[#243B5A]">{LEAK_SLOT_LABEL[s]}</span>
                         {src && (
                           <button type="button" aria-label={`${LEAK_SLOT_LABEL[s]} 사진 지우기`} onClick={() => clearPhoto(s)} className="h-7 w-7 flex items-center justify-center rounded text-red-500 hover:bg-red-50 cursor-pointer">
                             <Trash2 className="h-3.5 w-3.5" />
@@ -340,7 +340,7 @@ export default function LeakForm({
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={src} alt={`${LEAK_SLOT_LABEL[s]} 사진`} className="w-full h-full object-cover" />
                         ) : (
-                          <span className="w-full h-full flex flex-col items-center justify-center gap-1 text-[#94A3B8] text-[10px]">
+                          <span className="w-full h-full flex flex-col items-center justify-center gap-1 text-[#94A3B8] text-2xs">
                             <Camera className="h-5 w-5" />
                             사진 선택
                           </span>
@@ -354,7 +354,7 @@ export default function LeakForm({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold text-[#1F2937] mb-1">
+              <label className="block text-2xs font-semibold text-[#1F2937] mb-1">
                 도면 위치 {mapId ? `(${LEAK_MAPS[mapId].label} 도면 — 눌러서 ★ 찍기)` : ''}
               </label>
               {mapId ? (
@@ -368,24 +368,24 @@ export default function LeakForm({
                   }}
                   toolbarLeft={
                     position ? (
-                      <button type="button" onClick={() => setPos(null)} className="min-h-[32px] px-2.5 rounded-lg border border-[#E2E5E9] text-[11px] text-[#64748B] cursor-pointer">
+                      <button type="button" onClick={() => setPos(null)} className="min-h-[32px] px-2.5 rounded-lg border border-[#E2E5E9] text-2xs text-[#64748B] cursor-pointer">
                         위치 지우기
                       </button>
                     ) : (
-                      <span className="text-[10px] text-[#94A3B8]">회색 ★은 같은 TK의 다른 Leak</span>
+                      <span className="text-2xs text-[#94A3B8]">회색 ★은 같은 TK의 다른 Leak</span>
                     )
                   }
                 />
               ) : ship && !hasLeakMap(kind) ? (
-                <div className="text-[11px] text-[#94A3B8]">DF NH3 도면은 아직 없습니다. 위치 없이 저장됩니다.</div>
+                <div className="text-2xs text-[#94A3B8]">DF NH3 도면은 아직 없습니다. 위치 없이 저장됩니다.</div>
               ) : (
-                <div className="text-[11px] text-[#94A3B8]">호선과 TK를 고르면 도면이 나옵니다.</div>
+                <div className="text-2xs text-[#94A3B8]">호선과 TK를 고르면 도면이 나옵니다.</div>
               )}
             </div>
           </div>
 
           <div className="px-4 py-3 border-t border-[#E2E5E9] space-y-2">
-            {error && <div className="text-[11px] text-red-600">{error}</div>}
+            {error && <div className="text-2xs text-red-600">{error}</div>}
             <div className="flex gap-2">
               <button type="button" onClick={onClose} disabled={busy} className="flex-1 min-h-[44px] rounded-lg border border-[#CBD5E1] text-xs font-semibold text-[#475569] cursor-pointer">
                 취소

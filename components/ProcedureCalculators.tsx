@@ -18,7 +18,7 @@ import {
 
 const inputClass =
   'h-9 w-full rounded-lg border border-[#E2E5E9] bg-[#F5F6F8] px-3 text-xs text-[#1F2937] outline-none focus:border-[#243B5A] focus:bg-white';
-const labelClass = 'mb-1 block text-[11px] font-bold text-[#475569]';
+const labelClass = 'mb-1 block text-2xs font-bold text-[#475569]';
 
 function toNum(text: string): number {
   // 휴대폰 키보드의 '−'(유니코드 빼기 기호)도 음수로 읽습니다.
@@ -103,7 +103,7 @@ function Segmented<T extends string>({
           role="radio"
           aria-checked={value === v}
           onClick={() => onChange(v)}
-          className={`min-w-0 flex-1 rounded-md px-1 py-1.5 text-[11px] font-bold transition-colors ${
+          className={`min-w-0 flex-1 rounded-md px-1 py-1.5 text-2xs font-bold transition-colors ${
             value === v ? 'bg-white text-[#243B5A] shadow-xs' : 'text-[#64748B] hover:text-[#243B5A]'
           }`}
         >
@@ -151,7 +151,7 @@ function GayLussacCard() {
     <section className="space-y-3 rounded-xl border border-[#E2E5E9] bg-white p-3.5">
       <div>
         <h3 className="text-xs font-bold text-[#1F2937]">게이뤼삭 법칙 (온도에 의한 압력 변화)</h3>
-        <p className="text-[11px] text-[#64748B]">부피 일정: P1/T1 = P2/T2 · 압력은 절대압력, 온도는 켈빈(°C + 273.15)</p>
+        <p className="text-2xs text-[#64748B]">부피 일정: P1/T1 = P2/T2 · 압력은 절대압력, 온도는 켈빈(°C + 273.15)</p>
       </div>
 
       <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F5F6F8] p-1" role="group" aria-label="압력 종류">
@@ -161,7 +161,7 @@ function GayLussacCard() {
             type="button"
             aria-pressed={kind === v}
             onClick={() => setKind(v)}
-            className={`rounded-md py-1.5 text-[11px] font-bold ${kind === v ? 'bg-white text-[#243B5A] shadow-sm' : 'text-[#64748B]'}`}
+            className={`rounded-md py-1.5 text-2xs font-bold ${kind === v ? 'bg-white text-[#243B5A] shadow-sm' : 'text-[#64748B]'}`}
           >
             {label}
           </button>
@@ -205,7 +205,7 @@ function GayLussacCard() {
           )}
         </div>
       ) : (
-        <p className="text-[11px] text-[#64748B]">초기 압력과 두 온도를 입력하면 계산됩니다. (압력은 0보다 커야 하고 온도는 -273.15°C보다 높아야 합니다)</p>
+        <p className="text-2xs text-[#64748B]">초기 압력과 두 온도를 입력하면 계산됩니다. (압력은 0보다 커야 하고 온도는 -273.15°C보다 높아야 합니다)</p>
       )}
     </section>
   );
@@ -236,8 +236,8 @@ function VdrCard() {
     <section className="space-y-3 rounded-xl border border-[#E2E5E9] bg-white p-3.5">
       <div>
         <h3 className="text-xs font-bold text-[#1F2937]">VDR 정규화 및 VDR_max 비교</h3>
-        <p className="text-[11px] text-[#64748B]">VDR_N = 42.18 × VDR_M × (V_IS / A_SB) × C_gas</p>
-        <p className="text-[11px] text-[#64748B]">VDR_max = 60 − 40 / (1 + ((CTC − 0.7) × 4) / 40)</p>
+        <p className="text-2xs text-[#64748B]">VDR_N = 42.18 × VDR_M × (V_IS / A_SB) × C_gas</p>
+        <p className="text-2xs text-[#64748B]">VDR_max = 60 − 40 / (1 + ((CTC − 0.7) × 4) / 40)</p>
       </div>
 
       <div className="grid grid-cols-2 gap-2">
@@ -269,13 +269,13 @@ function VdrCard() {
           )}
         </div>
       ) : (
-        <p className="text-[11px] text-[#64748B]">VDR_M, V_IS, A_SB를 넣으면 VDR_N이, CTC를 넣으면 VDR_max가 계산됩니다.</p>
+        <p className="text-2xs text-[#64748B]">VDR_M, V_IS, A_SB를 넣으면 VDR_N이, CTC를 넣으면 VDR_max가 계산됩니다.</p>
       )}
       {hasN && hasMax && (
-        <p className="text-[10px] text-[#64748B]">수치 비교일 뿐이며, 합격 여부의 최종 판단은 절차서 기준에 따라 담당자가 합니다.</p>
+        <p className="text-2xs text-[#64748B]">수치 비교일 뿐이며, 합격 여부의 최종 판단은 절차서 기준에 따라 담당자가 합니다.</p>
       )}
 
-      <details className="rounded-lg border border-[#E2E5E9] px-3 py-2 text-[11px] text-[#475569]">
+      <details className="rounded-lg border border-[#E2E5E9] px-3 py-2 text-2xs text-[#475569]">
         <summary className="cursor-pointer font-bold text-[#243B5A]">절차서 표 (CTC → VDR_max, 정수 반올림 값)</summary>
         <div className="mt-2 overflow-x-auto">
           <table className="w-full text-center">
@@ -369,12 +369,12 @@ function RunCompareCard() {
     <section className="space-y-3 rounded-xl border border-[#E2E5E9] bg-white p-3.5">
       <div>
         <h3 className="text-xs font-bold text-[#1F2937]">1·2회차 비교 의견 (게이뤼삭 법칙)</h3>
-        <p className="text-[11px] text-[#64748B]">두 회차의 온도 영향과 온도 영향을 제외한 압력 변화를 비교해 의견 문장을 만듭니다.</p>
+        <p className="text-2xs text-[#64748B]">두 회차의 온도 영향과 온도 영향을 제외한 압력 변화를 비교해 의견 문장을 만듭니다.</p>
       </div>
       <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F5F6F8] p-1" role="group" aria-label="압력 입력 방식">
         {([['gauge', 'A.P. + GAUGE 입력'], ['abs', '절대압 입력']] as const).map(([v, label]) => (
           <button key={v} type="button" onClick={() => setKind(v)}
-            className={`rounded-md py-1.5 text-[11px] font-bold ${kind === v ? 'bg-white text-[#243B5A] shadow-xs' : 'text-[#64748B]'}`}>
+            className={`rounded-md py-1.5 text-2xs font-bold ${kind === v ? 'bg-white text-[#243B5A] shadow-xs' : 'text-[#64748B]'}`}>
             {label}
           </button>
         ))}
@@ -389,7 +389,7 @@ function RunCompareCard() {
           </button>
         </div>
       ) : (
-        <p className="text-[11px] text-[#64748B]">두 회차의 시작·종료 압력과 온도를 모두 입력하면 의견이 만들어집니다. 시험 시간을 둘 다 넣으면 시간당 값(ΔP/hr)으로 비교합니다.</p>
+        <p className="text-2xs text-[#64748B]">두 회차의 시작·종료 압력과 온도를 모두 입력하면 의견이 만들어집니다. 시험 시간을 둘 다 넣으면 시간당 값(ΔP/hr)으로 비교합니다.</p>
       )}
     </section>
   );
@@ -398,7 +398,7 @@ function RunCompareCard() {
 export default function ProcedureCalculators() {
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-1.5 text-[11px] text-[#64748B]">
+      <div className="flex items-center gap-1.5 text-2xs text-[#64748B]">
         <Calculator className="h-3.5 w-3.5 text-[#243B5A]" />
         <span>입력한 값으로 브라우저에서 바로 계산합니다. AI·DB 호출이 없습니다.</span>
       </div>

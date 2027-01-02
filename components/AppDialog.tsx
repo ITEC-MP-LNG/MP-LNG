@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { DialogCard } from '@/components/TopLayer';
 
 type DialogState = {

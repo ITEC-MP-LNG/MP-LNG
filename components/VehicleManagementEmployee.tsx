@@ -340,7 +340,7 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
       {showMap && (
         <section className="space-y-1.5 rounded-xl border border-[#E2E5E9] bg-white p-2">
           <VehicleParkingMap pins={allPins} />
-          <p className="px-1 text-[11px] text-[#64748B]">흐린 배지는 운행 중인 차량의 마지막 주차 위치입니다.</p>
+          <p className="px-1 text-2xs text-[#64748B]">흐린 배지는 운행 중인 차량의 마지막 주차 위치입니다.</p>
         </section>
       )}
 
@@ -376,7 +376,7 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
                   )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${inUse ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{inUse ? '운행중' : '주차중'}</span>
+                  <span className={`rounded-full px-2.5 py-1 text-2xs font-bold ${inUse ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>{inUse ? '운행중' : '주차중'}</span>
                   {isAdmin && (
                     <>
                       <button type="button" aria-label="차량 수정" onClick={() => setVehicleForm({ id: vehicle.id, number: vehicle.vehicle_number })} className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E5E9] text-[#475569] hover:bg-[#F5F6F8]"><Pencil className="h-3.5 w-3.5" /></button>
@@ -392,7 +392,7 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
                     <ParkingSquare className="h-5 w-5" /> {latest && !isMine(latest) ? '대리 주차하기' : '주차하기'}
                   </button>
                 ) : (
-                  <div className="border-t border-[#E2E5E9] px-3 py-2 text-[11px] text-[#64748B]">운전자(또는 관리자)만 주차 처리할 수 있습니다.</div>
+                  <div className="border-t border-[#E2E5E9] px-3 py-2 text-2xs text-[#64748B]">운전자(또는 관리자)만 주차 처리할 수 있습니다.</div>
                 )
               ) : (
                 <button type="button" disabled={!eligible} onClick={() => setStartFor(vehicle)} className="flex h-11 w-full items-center justify-center gap-2 bg-[#243B5A] text-sm font-bold text-white active:bg-[#1B2E47] disabled:bg-slate-300">
@@ -413,7 +413,7 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
           <div className="max-h-80 divide-y divide-slate-100 overflow-y-auto border-t border-[#E2E5E9]">
             {isAdmin && usageRows.some((row) => row.is_parked) && (
               <div className="flex justify-end bg-[#F8FAFC] px-3 py-2">
-                <button type="button" onClick={deleteAllHistory} className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-[11px] font-bold text-red-600">전체 삭제</button>
+                <button type="button" onClick={deleteAllHistory} className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-2xs font-bold text-red-600">전체 삭제</button>
               </div>
             )}
             {usageRows.slice(0, 60).map((row) => (
@@ -451,7 +451,7 @@ export default function VehicleManagementEmployee({ currentUser, isAdmin = false
           <div className="space-y-2">
             <p className="text-xs font-bold text-[#475569]">차량번호 / 차량명</p>
             <input autoFocus value={vehicleForm.number} onChange={(event) => setVehicleForm({ ...vehicleForm, number: event.target.value })} placeholder="예: 스타리아 1 (12가 3456)" className="w-full rounded-lg border border-[#E2E5E9] px-3 py-2.5 text-sm outline-none focus:border-[#243B5A]" />
-            <p className="text-[11px] text-[#94A3B8]">'스타리아 1', '스타리아 2', '포터' 등이 들어가면 지도 배지가 차종별 색상으로 표시됩니다.</p>
+            <p className="text-2xs text-[#94A3B8]">'스타리아 1', '스타리아 2', '포터' 등이 들어가면 지도 배지가 차종별 색상으로 표시됩니다.</p>
           </div>
         </Sheet>
       )}
@@ -545,7 +545,7 @@ function StartSheet({ vehicle, busy, safetyOk, onSafety, destChips, purposeChips
           <input type="checkbox" checked={safetyOk} onChange={(event) => onSafety(event.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-[#243B5A]" />
           <span>과속 및 일방통행 안내를 확인했고 안전수칙을 준수하겠습니다. <span className="font-normal text-[#94A3B8]">(오늘 하루 유지)</span></span>
         </label>
-        <button type="button" onClick={() => setShowGuide((v) => !v)} className="w-full border-t border-[#E2E5E9] px-3 py-2 text-left text-[11px] font-bold text-[#64748B]">
+        <button type="button" onClick={() => setShowGuide((v) => !v)} className="w-full border-t border-[#E2E5E9] px-3 py-2 text-left text-2xs font-bold text-[#64748B]">
           {showGuide ? '안내 그림 접기' : '안내 그림 보기'}
         </button>
         {/* 눌렀을 때만 이미지 로드 → 전송량 절약 */}
@@ -576,7 +576,7 @@ function ParkSheet({ row, busy, initial, others, onClose, onSubmit }: {
       }
     >
       <div className="space-y-2">
-        <p className="text-[11px] text-[#64748B]">{initial ? '마지막 주차 위치에서 시작합니다. 같은 자리면 바로 완료를 누르세요.' : '지도에서 주차한 곳을 누르면 배지가 이동합니다.'} 배지를 끌어서 미세 조정할 수 있어요.</p>
+        <p className="text-2xs text-[#64748B]">{initial ? '마지막 주차 위치에서 시작합니다. 같은 자리면 바로 완료를 누르세요.' : '지도에서 주차한 곳을 누르면 배지가 이동합니다.'} 배지를 끌어서 미세 조정할 수 있어요.</p>
         {PARKING_ZONES.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {PARKING_ZONES.map((zone) => (

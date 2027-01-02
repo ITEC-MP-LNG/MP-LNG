@@ -5,7 +5,7 @@
 // - 도면: public/leak/maps/*.svg (TK1 / TK2~4 공통 / DF), 엑셀에서 옮긴 사진: public/leak/photos, 새 사진: leak-photos 버킷
 // - 호선 번호·구분(LNG / DF NH3 / DF He)은 호선 등록 정보(선종 및 프로젝트명)를 그대로 씁니다.
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Download, Image as ImageIcon, Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { AppSelect } from '@/components/AppSelect';
 import { TopLayer } from '@/components/TopLayer';
@@ -266,7 +266,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
             { label: '호선', value: counts.ships, cls: 'text-[#1F2937]' },
           ].map((c) => (
             <div key={c.label} className="rounded-lg border border-[#E2E5E9] bg-slate-50 py-1.5">
-              <div className="text-[10px] font-semibold text-[#64748B]">{c.label}</div>
+              <div className="text-2xs font-semibold text-[#64748B]">{c.label}</div>
               <div className={`text-base font-bold font-mono ${c.cls}`}>{c.value}</div>
             </div>
           ))}
@@ -348,7 +348,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                   setKind(k);
                   resetSelection();
                 }}
-                className={`px-2.5 min-h-[40px] text-[11px] font-semibold cursor-pointer ${kind === k ? 'bg-[#243B5A] text-white' : 'bg-white text-[#64748B] hover:bg-slate-50'}`}
+                className={`px-2.5 min-h-[40px] text-2xs font-semibold cursor-pointer ${kind === k ? 'bg-[#243B5A] text-white' : 'bg-white text-[#64748B] hover:bg-slate-50'}`}
               >
                 {label}
               </button>
@@ -375,14 +375,14 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                   }`}
                 >
                   {t === 'ALL' ? '전체 TK' : t}
-                  <span className={`ml-1 font-mono text-[10px] ${active ? 'text-white/80' : 'text-[#94A3B8]'}`}>{n}</span>
+                  <span className={`ml-1 font-mono text-2xs ${active ? 'text-white/80' : 'text-[#94A3B8]'}`}>{n}</span>
                 </button>
               );
             })}
           </div>
         )}
 
-        <div className="flex flex-wrap gap-1.5 text-[10px]">
+        <div className="flex flex-wrap gap-1.5 text-2xs">
           {defectCounts.length > 0 && <span className="text-[#64748B] font-semibold self-center">결함별</span>}
           {defectCounts.map(([d, n]) => (
             <button
@@ -419,7 +419,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
 
       {/* 도면 (DF NH3 도면은 아직 없음) */}
       {group === 'DF-NH3' ? (
-        <div className="bg-white p-4 rounded-xl border border-dashed border-[#CBD5E1] text-center text-[11px] text-[#64748B]">
+        <div className="bg-white p-4 rounded-xl border border-dashed border-[#CBD5E1] text-center text-2xs text-[#64748B]">
           DF NH3 도면은 아직 없습니다. 목록과 사진만 표시합니다.
         </div>
       ) : (
@@ -440,7 +440,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                 {tank === 'ALL' ? `${LEAK_MAPS[activeMap].label} 도면` : tank}
                 {ship !== 'ALL' ? ` · ${ship}` : ''}
               </h3>
-              <span className="text-[10px] text-[#64748B] shrink-0">{markers.length}건</span>
+              <span className="text-2xs text-[#64748B] shrink-0">{markers.length}건</span>
             </div>
           }
         />
@@ -456,7 +456,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                     type="button"
                     disabled={n === 0}
                     onClick={() => setMapPick(m)}
-                    className={`min-h-[32px] px-3 rounded-lg text-[11px] font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    className={`min-h-[32px] px-3 rounded-lg text-2xs font-semibold border cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                       activeMap === m ? 'bg-[#243B5A]/10 text-[#243B5A] border-[#243B5A]' : 'bg-white text-[#64748B] border-[#E2E5E9]'
                     }`}
                   >
@@ -466,7 +466,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
               })}
           </div>
         )}
-        <p className="text-[10px] text-[#64748B]">
+        <p className="text-2xs text-[#64748B]">
           ★ 누르면 강조, 한 번 더 누르면 상세 · <span className="text-red-600 font-semibold">빨강</span> 공식 · <span className="text-amber-600 font-semibold">주황</span> 비공식
         </p>
       </div>
@@ -481,7 +481,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
           <div className="py-6 text-center text-xs text-[#64748B]">조건에 맞는 Leak이 없습니다.</div>
         ) : (
           <div className="overflow-x-auto -mx-1">
-            <table className="w-full min-w-[520px] border-collapse text-[11px]">
+            <table className="w-full min-w-[520px] border-collapse text-2xs">
               <thead>
                 <tr className="bg-slate-50 text-[#475569]">
                   {['호선', 'TK', 'Lv.', 'Wall', 'Welding', 'Defect', '구분', '사진'].map((h) => (
@@ -520,7 +520,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                           >
                             {r.ship_no}
                           </button>
-                          {k !== 'LNG' && <div className="text-[9px] text-[#64748B]">{SHIP_KIND_LABEL[k]}</div>}
+                          {k !== 'LNG' && <div className="text-2xs text-[#64748B]">{SHIP_KIND_LABEL[k]}</div>}
                         </td>
                       )}
                       <td className="border border-[#E2E5E9] px-1.5 py-1.5 font-semibold text-[#243B5A]">{r.tank}</td>
@@ -529,10 +529,10 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                       <td className="border border-[#E2E5E9] px-1.5 py-1.5 whitespace-nowrap">{r.welding || '-'}</td>
                       <td className="border border-[#E2E5E9] px-1.5 py-1.5 whitespace-nowrap">
                         {r.defect || '-'}
-                        {r.leak_value && <div className="text-[9px] text-[#64748B]">{r.leak_value}</div>}
+                        {r.leak_value && <div className="text-2xs text-[#64748B]">{r.leak_value}</div>}
                       </td>
                       <td className="border border-[#E2E5E9] px-1.5 py-1.5">
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${r.official ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                        <span className={`px-1.5 py-0.5 rounded text-2xs font-semibold ${r.official ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
                           {r.official ? '공식' : '비공식'}
                         </span>
                       </td>
@@ -541,7 +541,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                           <ImageIcon className="h-3 w-3" />
                           {r.photos.length}
                         </span>
-                        {r.map_x === null && <div className="text-[9px] text-amber-600">위치없음</div>}
+                        {r.map_x === null && <div className="text-2xs text-amber-600">위치없음</div>}
                       </td>
                     </tr>
                   );
@@ -567,8 +567,8 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="bg-[#243B5A] text-white text-xs font-mono font-bold px-2 py-0.5 rounded">{detail.ship_no}</span>
                   <span className="text-xs font-bold text-[#243B5A]">{detail.tank}</span>
-                  <span className="text-[10px] text-[#64748B]">{shipNameOf(detail.ship_no)}</span>
-                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${detail.official ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
+                  <span className="text-2xs text-[#64748B]">{shipNameOf(detail.ship_no)}</span>
+                  <span className={`text-2xs font-semibold px-1.5 py-0.5 rounded ${detail.official ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-700'}`}>
                     {detail.official ? '공식' : '비공식'}
                   </span>
                 </div>
@@ -589,7 +589,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                   .filter(([, v]) => v)
                   .map(([k, v]) => (
                     <div key={k} className="rounded-lg bg-slate-50 border border-[#E2E5E9] px-2 py-1.5">
-                      <div className="text-[10px] text-[#64748B]">{k}</div>
+                      <div className="text-2xs text-[#64748B]">{k}</div>
                       <div className="font-semibold text-[#1F2937] break-all">{v}</div>
                     </div>
                   ))}
@@ -606,7 +606,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                       onClick={() => setViewer({ id: detail.id, index: i })}
                       className="text-left rounded-lg border border-[#E2E5E9] overflow-hidden cursor-pointer hover:border-[#243B5A]"
                     >
-                      <div className="px-2 py-1 text-[11px] font-semibold text-[#243B5A] bg-slate-50 border-b border-[#E2E5E9]">{LEAK_SLOT_LABEL[p.slot]} 사진</div>
+                      <div className="px-2 py-1 text-2xs font-semibold text-[#243B5A] bg-slate-50 border-b border-[#E2E5E9]">{LEAK_SLOT_LABEL[p.slot]} 사진</div>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={leakPhotoUrl(p.path)}
@@ -653,7 +653,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                 </button>
               </div>
               {(detail.created_by || detail.updated_by) && (
-                <div className="text-[10px] text-[#94A3B8] text-right">
+                <div className="text-2xs text-[#94A3B8] text-right">
                   {detail.updated_by ? `최종 수정 ${detail.updated_by}` : `등록 ${detail.created_by}`} · {detail.updated_at.slice(0, 10)}
                 </div>
               )}
@@ -686,7 +686,7 @@ export default function LeakStatus({ ships }: { ships: LeakShip[] }) {
                 }}
               />
             </div>
-            <div className="p-3 text-center text-[11px] text-white/70">사진을 누르면 다음 사진, 바깥을 누르면 닫힙니다.</div>
+            <div className="p-3 text-center text-2xs text-white/70">사진을 누르면 다음 사진, 바깥을 누르면 닫힙니다.</div>
           </div>
         </TopLayer>
       )}
