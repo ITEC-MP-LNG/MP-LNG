@@ -469,7 +469,7 @@ function isFormerEmployee(user: HRUser): boolean {
   return values.some(value => /퇴사|퇴직|퇴사자|퇴직자/.test(value));
 }
 
-// 목록 뷰: 정지된 계정은 '계정 정지' 파트로 모아 보여줍니다. 원래 파트는 DB에 남겨 정지를 풀면 그대로 돌아옵니다. (퇴사자는 퇴사자로 유지)
+// 카드 뷰·목록 뷰: 정지된 계정은 '계정 정지' 파트로 모아 보여줍니다. 원래 파트는 DB에 남겨 정지를 풀면 그대로 돌아옵니다. (퇴사자는 퇴사자로 유지)
 const SUSPENDED_PART = '계정 정지';
 const listPart = (user: HRUser) => user.is_suspended && !isFormerEmployee(user) ? SUSPENDED_PART : user.department;
 const LIST_GROUPS = ['', SUSPENDED_PART, '퇴사자'];
@@ -1895,17 +1895,20 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
   });
 
   const activeFilteredUsers = filteredUsers.filter((u) => !u.is_suspended);
+  // 파트별 카드에는 정지 인원도 '계정 정지' 파트에 보여줍니다. 전체 인원수와 직급별 보기에서는 지금처럼 뺍니다.
+  const cardUsers = subGroupType === 'DEPT' ? filteredUsers.filter((u) => !u.is_suspended || listPart(u) === SUSPENDED_PART) : activeFilteredUsers;
 
   const rawSubCategories = Array.from(
     new Set(
-      activeFilteredUsers
-        .map((u) => (subGroupType === 'DEPT' ? u.department || '미지정 파트' : u.position || '미지정 직급'))
+      cardUsers
+        .map((u) => (subGroupType === 'DEPT' ? listPart(u) || '미지정 파트' : u.position || '미지정 직급'))
         .filter(Boolean)
     )
   );
 
   const availableSubCategories = subGroupType === 'DEPT' 
     ? Array.from(new Set([...rawSubCategories, ...managedPartNames])).sort((a, b) => {
+        if (a === SUSPENDED_PART || b === SUSPENDED_PART) return Number(a === SUSPENDED_PART) - Number(b === SUSPENDED_PART);
         const indexA = DEPT_ORDER.indexOf(a);
         const indexB = DEPT_ORDER.indexOf(b);
         if (indexA !== -1 && indexB !== -1) return indexA - indexB;
@@ -2102,9 +2105,9 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
                 options={[
                   { value: 'ALL', label: `전체 보기 (${activeFilteredUsers.length}명)` },
                   ...availableSubCategories.map((subCat) => {
-                    const count = activeFilteredUsers.filter((u) =>
+                    const count = cardUsers.filter((u) =>
                       subGroupType === 'DEPT'
-                        ? (u.department || '미지정 파트') === subCat
+                        ? (listPart(u) || '미지정 파트') === subCat
                         : (u.position || '미지정 직급') === subCat
                     ).length;
                     return { value: subCat, label: `${subCat} (${count}명)` };
@@ -2457,9 +2460,9 @@ const photoUrl = await uploadProfilePhoto(targetUserId, photoFile);
         ) : (
         <div className="space-y-3">
           {displayedCategories.map((catName) => {
-            const groupMembers = activeFilteredUsers.filter((u) =>
+            const groupMembers = cardUsers.filter((u) =>
               subGroupType === 'DEPT'
-                ? (u.department || '미지정 파트') === catName
+                ? (listPart(u) || '미지정 파트') === catName
                 : (u.position || '미지정 직급') === catName
             );
 
@@ -3577,7 +3580,7 @@ function renderMemberCard(
           <div className="truncate">
             <div className="flex items-center space-x-1.5 flex-wrap">
               <span className="font-bold text-xs text-[#1F2937] group-hover:text-[#243B5A] transition-colors">{member.name}</span>
-              <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${member.work_status === '휴무' ? 'bg-blue-100 text-blue-700' : 'bg-emerald-100 text-emerald-700'}`}>{member.work_status === '휴무' ? '휴무' : '근무중'}</span>
+              <StatusBadge user={member} />
               {age && <span className="text-[10px] text-[#243B5A] font-bold">({age}세)</span>}
               {isSelf(member) && (
                 <span className="text-[9px] bg-[#243B5A] text-white font-bold px-1">
